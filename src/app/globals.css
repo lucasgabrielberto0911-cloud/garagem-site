@@ -24,6 +24,8 @@
     #b31216 100%
   );
   --admin-nav-h: 0px;
+  /* Altura do SiteHeader fixo (alinhada a .pt-site-header: 72px + borda no celular, 76px no desktop). */
+  --site-header-h: calc(4.5rem + 2px + env(safe-area-inset-top, 0px));
   /* Barra fixa da ficha. A primeira dobra desconta esta altura para a foto não ficar embaixo. */
   --ficha-sticky-bar: calc(5rem + env(safe-area-inset-bottom, 0px));
   /*
@@ -50,8 +52,49 @@
   }
 }
 
+@media (min-width: 1024px) {
+  :root {
+    --site-header-h: calc(4.75rem + 1px + env(safe-area-inset-top, 0px));
+  }
+}
+
 html {
   scroll-behavior: smooth;
+}
+
+/*
+ * WCAG 2.2 (2.4.11 Focus Not Obscured): foco de teclado e saltos para âncoras
+ * não ficam atrás do SiteHeader fixo nem da barra inferior no celular.
+ * Escopo em `.site-shell` para não vazar ao /admin nem ao /links.
+ */
+html:has(.site-shell) {
+  scroll-padding-top: calc(var(--site-header-h) + 0.75rem);
+  scroll-padding-bottom: 0;
+}
+
+@media (max-width: 1023px) {
+  html:has(.site-shell) {
+    scroll-padding-bottom: calc(
+      var(--site-bottom-nav) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+
+  html:has(.site-shell [data-ficha-page]),
+  html:has(.site-shell [data-vehicle-mobile-bar]) {
+    scroll-padding-bottom: calc(var(--ficha-sticky-bar) + 0.75rem);
+  }
+
+  /* Chat aberto em tela cheia cobre header e barra; evita deslocamento no documento. */
+  html:has(.site-shell .site-chat.is-open) {
+    scroll-padding-top: 0;
+    scroll-padding-bottom: 0;
+  }
+}
+
+/* Teclado virtual no chat ajusta o shell via visualViewport; não deslocar o documento. */
+html:has(body[data-chat-keyboard] .site-shell) {
+  scroll-padding-top: 0;
+  scroll-padding-bottom: 0;
 }
 
 :focus-visible {
@@ -524,6 +567,16 @@ body[data-chat-keyboard] [data-mobile-bottom-nav] {
   row-gap: 0;
   min-width: 0;
   color: var(--cream);
+}
+/* Card usa overflow:hidden — anel interno garante foco visível sem recorte. */
+.listing-card .listing-card-main:focus-visible,
+.listing-card .listing-card-interest a:focus-visible {
+  outline: 2px solid #e8181c;
+  outline-offset: -2px;
+}
+.listing-card .listing-card-interest a[aria-label^="Tenho interesse"]:focus-visible {
+  outline: 2px solid #0d0d0f;
+  outline-offset: -3px;
 }
 /* Fundo neutro suave da foto enquanto carrega ou sem LQIP (sem quadrado preto chapado). */
 .listing-card-photo {
