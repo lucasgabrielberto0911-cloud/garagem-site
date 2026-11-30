@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { jwtVerify } from "jose";
 import { getJwtSecret } from "@/lib/secrets";
+import { resolveStockLegacyRedirect } from "@/lib/stock-legacy-redirect";
 
 const SESSION_COOKIE = "session";
 
@@ -18,6 +19,17 @@ export async function proxy(request: NextRequest) {
     const destination = request.nextUrl.clone();
     destination.pathname = `/estoque/honda-cg-160-start-${repeatedCgSlug[1]}`;
     return NextResponse.redirect(destination, 301);
+  }
+
+  const legacyStockLanding = resolveStockLegacyRedirect(
+    pathname,
+    request.nextUrl.searchParams,
+  );
+  if (legacyStockLanding) {
+    const destination = request.nextUrl.clone();
+    destination.pathname = legacyStockLanding;
+    destination.search = "";
+    return NextResponse.redirect(destination, 308);
   }
 
   if (
@@ -72,5 +84,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/admin/:path*", "/api/admin/:path*", "/estoque/:path*"],
+  matcher: ["/admin/:path*", "/api/admin/:path*", "/estoque", "/estoque/:path*"],
 };
