@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { stockSearchSuggestions, stockSearchWhere } from "@/lib/stock-search";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { brandKey, formatBrandName } from "@/lib/format";
+import { normalizeOfferedBrands } from "@/lib/seo";
 import { extractVehicleIdFromParam, vehicleSlug } from "@/lib/vehicle-slug";
 import { SEED_TESTIMONIALS } from "@/lib/testimonials-seed";
 import { cleanTestimonialField } from "@/lib/testimonials-clean";
@@ -902,6 +903,16 @@ export const getStockCatalogLinks = cache(() =>
     [] as StockCatalogLink[],
   ),
 );
+
+/**
+ * Marcas reais com anúncio público disponível (para JSON-LD AutoDealer).
+ * Reaproveita o cache de `getStockCatalogLinks` (`PUBLIC_CACHE` / `VEHICLES_PUBLIC_CACHE_TAG`),
+ * sem incluir veículos vendidos ou históricos.
+ */
+export const getPublicStockBrands = cache(async (): Promise<string[]> => {
+  const links = await getStockCatalogLinks();
+  return normalizeOfferedBrands(links.map((item) => item.brand));
+});
 
 export const getStockPage = cache(
   (filters: StockFilters): Promise<StockPageResult> =>
