@@ -7,10 +7,11 @@ import { StockCatalogGate } from "@/components/site/StockCatalogGate";
 import { StockCatalogLinks } from "@/components/site/StockCatalogLinks";
 import { RecentlyViewedVehicles } from "@/components/site/RecentlyViewedVehicles";
 import { Container, PageHeader } from "@/components/site/ui";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { breadcrumbJsonLd, buildPageMetadata, itemListJsonLd } from "@/lib/seo";
 import { ESTOQUE_SEO_TITLE, SEO_LOCAL_LOCATION } from "@/lib/seo-local";
 import { site } from "@/lib/site";
+import { STOCK_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getStockCatalogLinks, getStockPage } from "@/lib/vehicles";
 
 export const revalidate = 3600;
@@ -28,7 +29,7 @@ export default async function EstoquePage() {
   ]);
   const initialStock = {
     ...stock,
-    vehicles: await enrichVehiclesWithLqip(stock.vehicles),
+    vehicles: await enrichFirstPaintVehiclesWithLqip(stock.vehicles, STOCK_PRIORITY_COUNT),
   };
   const listed = catalog.length > 0 ? catalog : initialStock.vehicles;
 

@@ -19,8 +19,12 @@ import {
   setCachedPhotoLqip,
 } from "@/lib/photo-lqip-cache";
 import {
+  DEFAULT_LQIP_TIMEOUT_MS,
+  FIRST_PAINT_LQIP_TIMEOUT_MS,
+  enrichFirstPaintVehiclesWithLqip,
   enrichVehiclesWithLqip,
   generatePhotoLqip,
+  getPhotoLqip,
   lqipFromImageBuffer,
 } from "@/lib/photo-lqip";
 import {
@@ -220,27 +224,131 @@ test("cache em memória respeita o teto MAX_LQIP_MEMORY_ENTRIES e attachCachedPh
   clearPhotoLqipMemoryCacheForTests();
 });
 
-test("enrichVehiclesWithLqip limita quantidade em paralelo e preserva lista vazia", async () => {
-  const empty: VehicleCardRecord[] = [];
-  assert.equal(await enrichVehiclesWithLqip(empty), empty);
+test("enrichVehiclesWithLqip limita quantidade em paralelo, preserva lista vazia e aplica cache abaixo do limite", async () => {
+  clearPhotoLqipMemoryCacheForTests();
+  try {
+    const empty: VehicleCardRecord[] = [];
+    assert.equal(await enrichVehiclesWithLqip(empty), empty);
+    assert.equal(await enrichFirstPaintVehiclesWithLqip(empty, STOCK_PRIORITY_COUNT), empty);
 
-  const dummyUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
-  const vehicles = Array.from({ length: 5 }, (_, i) => makeVehicle(i));
-  const seen: string[] = [];
-  const enriched = await enrichVehiclesWithLqip(vehicles, {
-    limit: 3,
-    resolver: async (url) => {
-      seen.push(url);
-      return url.includes("carro-1") ? undefined : dummyUri;
-    },
-  });
+    const dummyUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+    const cachedBelowFoldUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAB=";
+    const vehicles = Array.from({ length: 5 }, (_, i) => makeVehicle(i));
+    // Card 3 está abaixo do limite, mas já tem prévia aquecida em memória.
+    setCachedPhotoLqip(vehicles[3].photos[0].thumbnailUrl!, cachedBelowFoldUri);
 
-  assert.equal(seen.length, 3);
-  assert.equal(enriched[0].photos[0].lqip, dummyUri);
-  assert.equal(enriched[1].photos[0].lqip, undefined);
-  assert.equal(enriched[2].photos[0].lqip, dummyUri);
-  assert.equal(enriched[3].photos[0].lqip, undefined);
-  assert.equal(enriched[4].photos[0].lqip, undefined);
+    const seen: string[] = [];
+    const enriched = await enrichVehiclesWithLqip(vehicles, {
+      limit: 3,
+      resolver: async (url) => {
+        seen.push(url);
+        return url.includes("carro-1") ? undefined : dummyUri;
+      },
+    });
+
+    assert.equal(seen.length, 3);
+    assert.equal(enriched[0].photos[0].lqip, dummyUri);
+    assert.equal(enriched[1].photos[0].lqip, undefined);
+    assert.equal(enriched[2].photos[0].lqip, dummyUri);
+    assert.equal(enriched[3].photos[0].lqip, cachedBelowFoldUri);
+    assert.equal(enriched[4].photos[0].lqip, undefined);
+
+    // limit: 0 não chama o resolver, mas ainda anexa LQIP já em memória.
+    let zeroCalls = 0;
+    const onlyCached = await enrichVehiclesWithLqip(vehicles, {
+      limit: 0,
+      resolver: async () => {
+        zeroCalls += 1;
+        return dummyUri;
+      },
+    });
+    assert.equal(zeroCalls, 0);
+    assert.equal(onlyCached[3].photos[0].lqip, cachedBelowFoldUri);
+    assert.equal(onlyCached[0].photos[0].lqip, undefined);
+  } finally {
+    clearPhotoLqipMemoryCacheForTests();
+  }
+});
+
+test("enrichFirstPaintVehiclesWithLqip aguarda só a 1ª dobra com timeout curto, aplica cache no restante e libera rápido em lentidão", async () => {
+  clearPhotoLqipMemoryCacheForTests();
+  try {
+    assert.ok(FIRST_PAINT_LQIP_TIMEOUT_MS >= 300 && FIRST_PAINT_LQIP_TIMEOUT_MS <= 400);
+    assert.ok(FIRST_PAINT_LQIP_TIMEOUT_MS < DEFAULT_LQIP_TIMEOUT_MS);
+
+    const fastUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+    const cachedUri = "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAB=";
+    const vehicles = Array.from({ length: 16 }, (_, i) => makeVehicle(i));
+    // Cards abaixo da 1ª dobra: apenas o índice 8 está no cache em memória.
+    setCachedPhotoLqip(vehicles[8].photos[0].thumbnailUrl!, cachedUri);
+
+    // 1. Geração rápida: todos da 1ª dobra recebem LQIP; abaixo da dobra só quem já estava em cache.
+    const fastSeen: string[] = [];
+    const fastResult = await enrichFirstPaintVehiclesWithLqip(vehicles, STOCK_PRIORITY_COUNT, {
+      resolver: async (url) => {
+        fastSeen.push(url);
+        return fastUri;
+      },
+    });
+
+    assert.equal(fastSeen.length, STOCK_PRIORITY_COUNT);
+    for (let i = 0; i < STOCK_PRIORITY_COUNT; i++) {
+      assert.equal(fastResult[i].photos[0].lqip, fastUri, `card ${i} da 1ª dobra deve receber LQIP`);
+    }
+    assert.equal(fastResult[6].photos[0].lqip, undefined);
+    assert.equal(fastResult[7].photos[0].lqip, undefined);
+    assert.equal(fastResult[8].photos[0].lqip, cachedUri);
+    assert.equal(fastResult[15].photos[0].lqip, undefined);
+
+    // 2. Timeout curto não trava o HTML quando um card da 1ª dobra fica pendurado, mantendo os rápidos.
+    const startedAt = Date.now();
+    const slowSeen: string[] = [];
+    const timedResult = await enrichFirstPaintVehiclesWithLqip(vehicles, HOME_PRIORITY_COUNT, {
+      timeoutMs: 80,
+      resolver: (url) => {
+        slowSeen.push(url);
+        if (url.includes("carro-1")) {
+          return new Promise<string | undefined>(() => {
+            // Simula origem travada: não resolve nunca, precisa ser liberado pelo timeout curto.
+          });
+        }
+        return Promise.resolve(fastUri);
+      },
+    });
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.equal(slowSeen.length, HOME_PRIORITY_COUNT);
+    assert.ok(elapsedMs < 500, `esperava liberação rápida pelo timeout curto, levou ${elapsedMs} ms`);
+    assert.equal(timedResult[0].photos[0].lqip, fastUri);
+    assert.equal(timedResult[1].photos[0].lqip, undefined);
+    assert.equal(timedResult[2].photos[0].lqip, fastUri);
+    assert.equal(timedResult[3].photos[0].lqip, fastUri);
+    assert.equal(timedResult[8].photos[0].lqip, cachedUri);
+
+    // 3. Cache hit em memória em getPhotoLqip continua imediato mesmo com timeout curto.
+    const hotUrl = vehicles[8].photos[0].thumbnailUrl!;
+    assert.equal(await getPhotoLqip(hotUrl, { timeoutMs: 80 }), cachedUri);
+
+    // 4. Falha isolada em um card não quebra a 1ª dobra nem os demais cards.
+    const partialFail = await enrichFirstPaintVehiclesWithLqip(vehicles.slice(0, 3), 3, {
+      timeoutMs: 80,
+      resolver: async (url) => {
+        if (url.includes("carro-1")) throw new Error("falha simulada");
+        return fastUri;
+      },
+    });
+    assert.equal(partialFail[0].photos[0].lqip, fastUri);
+    assert.equal(partialFail[1].photos[0].lqip, undefined);
+    assert.equal(partialFail[2].photos[0].lqip, fastUri);
+
+    // 5. Contrato SSR: /estoque e home usam o caminho de primeira pintura com suas constantes de dobra.
+    const estoquePage = readSrc("app/(catalog)/estoque/page.tsx");
+    assert.match(estoquePage, /enrichFirstPaintVehiclesWithLqip\(\s*stock\.vehicles\s*,\s*STOCK_PRIORITY_COUNT\s*\)/);
+    const homePage = readSrc("app/(catalog)/page.tsx");
+    assert.match(homePage, /enrichFirstPaintVehiclesWithLqip\(\s*featured\s*,\s*HOME_PRIORITY_COUNT\s*\)/);
+  } finally {
+    clearPhotoLqipMemoryCacheForTests();
+  }
 });
 
 test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload só na 1ª), eager/auto na 1ª dobra e lazy/low no resto", () => {

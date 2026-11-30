@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import sharp from "sharp";
 import { e2ePhotoFixture } from "./e2e-photo-fixture";
 import {
+  attachCachedPhotoLqip,
   getCachedPhotoLqip,
   isAllowedLqipUrl,
   isValidLqipDataUri,
@@ -29,8 +30,14 @@ export const LQIP_WIDTH = 16;
 export const LQIP_HEIGHT = 12;
 export const LQIP_QUALITY = 40;
 export const DEFAULT_LQIP_TIMEOUT_MS = 1500;
+/**
+ * Orçamento curto para a 1ª pintura SSR (web.dev/articles/optimize-lcp):
+ * evita que cache frio de miniaturas segure o TTFB do HTML em 1,5 s.
+ */
+export const FIRST_PAINT_LQIP_TIMEOUT_MS = 350;
 export const MAX_LQIP_SOURCE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_LQIP_CARD_LIMIT = 16;
+const MIN_LQIP_TIMEOUT_MS = 50;
 /** URLs das capas são imutáveis (timestamp/uuid ou sufixo de recorte): 30 dias de cache. */
 const LQIP_CACHE_REVALIDATE_SECONDS = 60 * 60 * 24 * 30;
 
@@ -130,7 +137,7 @@ export async function generatePhotoLqip(
 
       if (!sourceBuffer) {
         const fetcher = options?.fetcher ?? fetch;
-        const timeoutMs = Math.max(50, options?.timeoutMs ?? DEFAULT_LQIP_TIMEOUT_MS);
+        const timeoutMs = Math.max(MIN_LQIP_TIMEOUT_MS, options?.timeoutMs ?? DEFAULT_LQIP_TIMEOUT_MS);
         const controller = new AbortController();
         const timer = setTimeout(
           () => controller.abort(new DOMException("Tempo esgotado", "TimeoutError")),
@@ -187,54 +194,135 @@ const loadPhotoLqipCached = unstable_cache(
   { revalidate: LQIP_CACHE_REVALIDATE_SECONDS },
 );
 
+function resolveWithTimeout<T>(
+  task: Promise<T>,
+  timeoutMs: number,
+  fallback: T,
+): Promise<T> {
+  const bounded = Math.max(MIN_LQIP_TIMEOUT_MS, timeoutMs);
+  return new Promise<T>((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve(fallback);
+    }, bounded);
+    task.then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(fallback);
+      },
+    );
+  });
+}
+
+export type GetPhotoLqipOptions = {
+  timeoutMs?: number;
+};
+
 /** Busca LQIP no cache em memória, depois no Data Cache do Next (30 dias). */
-export async function getPhotoLqip(url: string | null | undefined): Promise<string | undefined> {
+export async function getPhotoLqip(
+  url: string | null | undefined,
+  options?: GetPhotoLqipOptions,
+): Promise<string | undefined> {
   if (!url || !isAllowedLqipUrl(url)) return undefined;
   const cached = getCachedPhotoLqip(url);
   if (cached) return cached;
-  try {
-    const dataUri = await loadPhotoLqipCached(url);
-    if (isValidLqipDataUri(dataUri)) {
-      setCachedPhotoLqip(url, dataUri);
-      return dataUri;
-    }
-    return undefined;
-  } catch (error) {
-    if (error instanceof LqipMissError || (error instanceof Error && error.name === "LqipMissError")) {
+
+  const timeoutMs =
+    options?.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
+      ? options.timeoutMs
+      : undefined;
+
+  const load = (async (): Promise<string | undefined> => {
+    try {
+      const dataUri = await loadPhotoLqipCached(url);
+      if (isValidLqipDataUri(dataUri)) {
+        setCachedPhotoLqip(url, dataUri);
+        return dataUri;
+      }
       return undefined;
+    } catch (error) {
+      if (error instanceof LqipMissError || (error instanceof Error && error.name === "LqipMissError")) {
+        return undefined;
+      }
+      // Fora do runtime do Next (ex.: testes ou scripts), cai na geração direta com cache em memória.
+      return generatePhotoLqip(url, timeoutMs !== undefined ? { timeoutMs } : undefined);
     }
-    // Fora do runtime do Next (ex.: testes ou scripts), cai na geração direta com cache em memória.
-    return generatePhotoLqip(url);
+  })();
+
+  if (timeoutMs === undefined) {
+    return load;
   }
+  return resolveWithTimeout(load, timeoutMs, undefined);
 }
+
+export type EnrichVehiclesWithLqipOptions = {
+  limit?: number;
+  timeoutMs?: number;
+  resolver?: (url: string) => Promise<string | undefined>;
+};
 
 /**
  * Enriquece os cards renderizados no servidor com LQIP em paralelo, limitado
  * aos primeiros `limit` veículos para proteger o tempo de resposta SSR.
+ * Cards além de `limit` recebem apenas LQIP já presente no cache em memória,
+ * sem disparar rede ou bloquear a resposta.
  */
 export async function enrichVehiclesWithLqip<T extends VehicleCardRecord>(
   vehicles: T[],
-  options?: { limit?: number; resolver?: (url: string) => Promise<string | undefined> },
+  options?: EnrichVehiclesWithLqipOptions,
 ): Promise<T[]> {
   if (vehicles.length === 0) return vehicles;
-  const limit = Math.max(0, options?.limit ?? DEFAULT_LQIP_CARD_LIMIT);
-  if (limit === 0) return vehicles;
+  const rawLimit = options?.limit;
+  const limit =
+    rawLimit !== undefined && Number.isFinite(rawLimit)
+      ? Math.max(0, Math.floor(rawLimit))
+      : DEFAULT_LQIP_CARD_LIMIT;
+  if (limit === 0) return attachCachedPhotoLqip(vehicles);
 
-  const resolve = options?.resolver ?? getPhotoLqip;
+  const customResolver = options?.resolver;
+  const timeoutMs =
+    options?.timeoutMs !== undefined && Number.isFinite(options.timeoutMs)
+      ? options.timeoutMs
+      : undefined;
   const sliceCount = Math.min(limit, vehicles.length);
 
   const resolved = await Promise.all(
     vehicles.slice(0, sliceCount).map(async (vehicle) => {
       const source = lqipSourceUrl(vehicle.photos);
       if (!source) return undefined;
-      return resolve(source);
+      if (customResolver) {
+        const task = Promise.resolve()
+          .then(() => customResolver(source))
+          .catch(() => undefined);
+        return timeoutMs !== undefined
+          ? resolveWithTimeout(task, timeoutMs, undefined)
+          : task;
+      }
+      return getPhotoLqip(source, timeoutMs !== undefined ? { timeoutMs } : undefined);
     }),
   );
 
   let changed = false;
   const enriched = vehicles.map((vehicle, index) => {
-    const lqip = index < sliceCount ? resolved[index] : undefined;
-    if (!lqip || !vehicle.photos?.[0]) return vehicle;
+    if (!vehicle.photos?.[0]) return vehicle;
+    const lqip =
+      index < sliceCount
+        ? resolved[index]
+        : (() => {
+            const source = lqipSourceUrl(vehicle.photos);
+            return source ? getCachedPhotoLqip(source) : undefined;
+          })();
+    if (!lqip) return vehicle;
     changed = true;
     const [first, ...rest] = vehicle.photos;
     return {
@@ -244,4 +332,22 @@ export async function enrichVehiclesWithLqip<T extends VehicleCardRecord>(
   });
 
   return changed ? enriched : vehicles;
+}
+
+/**
+ * Caminho de primeira pintura SSR (`/estoque` e home): aguarda geração de LQIP
+ * somente para os `priorityCount` cards da 1ª dobra com orçamento curto
+ * (`FIRST_PAINT_LQIP_TIMEOUT_MS`). Cards abaixo da dobra recebem apenas LQIP
+ * já aquecido em cache, sem atrasar o TTFB.
+ */
+export function enrichFirstPaintVehiclesWithLqip<T extends VehicleCardRecord>(
+  vehicles: T[],
+  priorityCount: number,
+  options?: Omit<EnrichVehiclesWithLqipOptions, "limit">,
+): Promise<T[]> {
+  return enrichVehiclesWithLqip(vehicles, {
+    limit: priorityCount,
+    timeoutMs: options?.timeoutMs ?? FIRST_PAINT_LQIP_TIMEOUT_MS,
+    resolver: options?.resolver,
+  });
 }
