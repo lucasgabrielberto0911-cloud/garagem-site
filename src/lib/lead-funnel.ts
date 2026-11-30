@@ -1,5 +1,6 @@
 import { localDateInput } from "./admin-date";
 import { purchaseSourceLabel } from "./lead-origin";
+import { isPurchaseWhatsAppSource } from "./leads";
 export const PURCHASE_STATUSES = ["conversa", "visita-marcada", "visitou", "fechado", "perdido"] as const;
 export const PURCHASE_STATUS_LABEL = { conversa: "Conversa", "visita-marcada": "Visita marcada", visitou: "Visitou", fechado: "Vendeu", perdido: "Perdeu" };
 export function funnelActivity(status: string) { return `[funil:${status}]`; }
@@ -19,7 +20,7 @@ export function weeklyLeadSummary(leads: FunnelLead[], now = new Date()) {
   const sources = new Map<string, FunnelCounts>();
   const start = leadWeekStart(now);
   for (const lead of leads) {
-    if (!lead.source?.startsWith("whatsapp:") || lead.createdAt < start || lead.createdAt > now) continue;
+    if (!isPurchaseWhatsAppSource(lead.source) || lead.createdAt < start || lead.createdAt > now) continue;
     const stages = new Set([lead.status, ...lead.activities.flatMap(({ note }) => {
       const stage = /^\[funil:([^\]]+)\]/.exec(note)?.[1];
       return stage ? [stage] : [];

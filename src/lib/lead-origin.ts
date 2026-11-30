@@ -76,6 +76,7 @@ export function applyWhatsAppOrigin(href: string, origin?: LeadOrigin | null) {
 }
 export const PURCHASE_SOURCE_PREFIX = "whatsapp:";
 export function purchaseSourceLabel(source: string | null) {
+  if (source === "whatsapp-claw") return "WhatsApp da loja";
   const origin = source?.slice(PURCHASE_SOURCE_PREFIX.length);
   return source?.startsWith(PURCHASE_SOURCE_PREFIX) && isLeadOrigin(origin) ? ORIGIN_LABELS[origin] : source || "Não informada";
 }

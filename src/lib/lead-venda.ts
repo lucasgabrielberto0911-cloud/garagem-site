@@ -1,5 +1,6 @@
 import { withAdminStorageLock } from "@/lib/admin-storage-lock";
 import type { LeadVenda, Prisma } from "@prisma/client";
+import { WHATSAPP_CLAW_SOURCE } from "@/lib/leads";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { prisma } from "@/lib/prisma";
 
@@ -41,12 +42,18 @@ function withLeadDefaults(
         | "nextActionAt"
         | "lostReason"
         | "requestKey"
+        | "phoneNormalized"
+        | "waChatId"
+        | "lastInboundAt"
       >
     >,
 ): LeadVenda {
   return {
     ...row,
     requestKey: row.requestKey ?? null,
+    phoneNormalized: row.phoneNormalized ?? null,
+    waChatId: row.waChatId ?? null,
+    lastInboundAt: row.lastInboundAt ?? null,
     lostReason: row.lostReason ?? null,
     nextAction: row.nextAction ?? null,
     nextActionAt: row.nextActionAt ?? null,
@@ -224,7 +231,13 @@ export async function markLeadContatado(id: string) {
 /** Coorte semanal completa, independente da paginação da lista. */
 export async function findWeeklyPurchaseLeads(start: Date, end: Date) {
   return prisma.leadVenda.findMany({
-    where: { source: { startsWith: "whatsapp:" }, createdAt: { gte: start, lte: end } },
+    where: {
+      OR: [
+        { source: { startsWith: "whatsapp:" } },
+        { source: WHATSAPP_CLAW_SOURCE },
+      ],
+      createdAt: { gte: start, lte: end },
+    },
     select: { createdAt: true, status: true, source: true, interestVehicleId: true, vehicleInfo: true,
       activities: { where: { note: { startsWith: "[funil:" } }, select: { note: true } } },
   });

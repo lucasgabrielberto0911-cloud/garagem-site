@@ -11,6 +11,7 @@ import {
 } from "@/lib/admin-vehicles";
 import { expectedMargin, hasCostBasis } from "@/lib/vehicle-ops";
 import { leadSearchWhere } from "@/lib/admin-lead-search";
+import { isMissingColumnError } from "@/lib/prisma-errors";
 import { salesSearchWhere } from "@/lib/admin-sales-search";
 const headers = { "Cache-Control": "private, no-store" };
 export async function GET(request: Request) {
@@ -20,8 +21,8 @@ export async function GET(request: Request) {
       { status: 401, headers },
     );
   const params = new URL(request.url).searchParams;
-  try {
-    const result = await prisma.$transaction(
+  const runExport = (includePhoneNormalized: boolean) =>
+    prisma.$transaction(
       async (tx) => {
         if (params.get("type") === "sales") {
           const where = { AND: [
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
               status: params.get("status"),
               q: params.get("q"),
               origem: params.get("origem"),
+              includePhoneNormalized,
             });
         const count = await tx.leadVenda.count({ where });
         if (count > 10000) throw new Error("LIMIT");
@@ -111,6 +113,19 @@ export async function GET(request: Request) {
             orderBy: [{ createdAt: "desc" }, { id: "asc" }],
             skip,
             take: 500,
+            select: {
+              name: true,
+              phone: true,
+              vehicleInfo: true,
+              plate: true,
+              km: true,
+              status: true,
+              source: true,
+              notes: true,
+              createdAt: true,
+              nextAction: true,
+              nextActionAt: true,
+            },
           });
           for (const lead of batch)
             rows.push([
@@ -134,6 +149,13 @@ export async function GET(request: Request) {
         timeout: 30000,
       },
     );
+  try {
+    const result = await runExport(true).catch((error) => {
+      if (params.get("type") === "leads" && params.get("q") && isMissingColumnError(error)) {
+        return runExport(false);
+      }
+      throw error;
+    });
     return new Response(result.csv, {
       headers: {
         ...headers,

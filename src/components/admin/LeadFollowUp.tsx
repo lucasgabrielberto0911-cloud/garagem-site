@@ -29,7 +29,7 @@ export function LeadFollowUp({
     nextActionAt ? localTimeInput(new Date(nextActionAt)) : "",
   );
   const [history, setHistory] = useState<
-    Array<{ id: string; note: string; createdAt: string }>
+    Array<{ id: string; note: string; actor?: string | null; createdAt: string }>
   >([]);
   const [timeline, setTimeline] = useState<LeadTimelineItem[]>([]);
   const [partial, setPartial] = useState(false);
@@ -189,12 +189,21 @@ export function LeadFollowUp({
             <ol className="space-y-3">
               {history.map((item) => (
                 <li key={item.id} className="border-l border-white/15 pl-3">
-                  <p className="text-xs text-muted">
-                    {adminDate(new Date(item.createdAt), {
-                      dateStyle: "short",
-                      timeStyle: "short",
-                    })}
-                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {item.actor === "claw" ? (
+                      <span
+                        className={`border px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${TIMELINE_KIND_STYLE.claw}`}
+                      >
+                        Claw
+                      </span>
+                    ) : null}
+                    <p className="text-xs text-muted">
+                      {adminDate(new Date(item.createdAt), {
+                        dateStyle: "short",
+                        timeStyle: "short",
+                      })}
+                    </p>
+                  </div>
                   <p className="mt-1 whitespace-pre-wrap text-sm text-cream">
                     {item.note.replace(/^\[funil:[^\]]+\]\s*/, "")}
                   </p>

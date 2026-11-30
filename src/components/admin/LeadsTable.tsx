@@ -36,7 +36,9 @@ import {
   LEAD_STATUS_LABEL as STATUS_LABEL,
   LEAD_STATUS_STYLE as STATUS_STYLE,
   WANTED_LEAD_SOURCE,
+  WHATSAPP_CLAW_SOURCE,
   isLeadLossReason,
+  isPurchaseWhatsAppSource,
   type LeadLossReason,
   type LeadStatus,
   leadDisplayName,
@@ -269,6 +271,19 @@ export function LeadsTable({
             />
           ))}
           <FilterChip
+            label="WhatsApp da loja"
+            active={origem === WHATSAPP_CLAW_SOURCE}
+            disabled={isPending}
+            onClick={() =>
+              goTo({
+                status,
+                q: query,
+                page: 1,
+                origem: origem === WHATSAPP_CLAW_SOURCE ? "" : WHATSAPP_CLAW_SOURCE,
+              })
+            }
+          />
+          <FilterChip
             label="Não encontrou"
             active={origem === WANTED_LEAD_SOURCE}
             disabled={isPending}
@@ -366,6 +381,7 @@ export function LeadsTable({
       <label className="block text-sm">Filtrar origem
         <select className={`${inputClass} mt-1`} value={origem} onChange={event => goTo({ origem: event.target.value })} disabled={isPending}>
           <option value="">Todas as origens</option>
+          <option value={WHATSAPP_CLAW_SOURCE}>WhatsApp da loja</option>
           <option value="vender">Avaliação</option><option value="chatbot-site">Chatbot do site</option><option value="nao-encontrou">Não encontrou</option>
           {Object.entries(ORIGIN_LABELS).map(([key, label]) => <option key={key} value={`whatsapp:${key}`}>Compra · {label}</option>)}
         </select>
@@ -378,20 +394,24 @@ export function LeadsTable({
               ? "Nenhum lead urgente nesta página"
               : query
                 ? "Nenhum lead para essa busca"
-                : origem === WANTED_LEAD_SOURCE
-                  ? "Nenhum pedido de modelo ainda"
-                  : status
-                    ? "Nenhum lead com esse status"
-                    : "Nenhum lead recebido ainda"
+                : origem === WHATSAPP_CLAW_SOURCE
+                  ? "Nenhuma conversa do WhatsApp da loja ainda"
+                  : origem === WANTED_LEAD_SOURCE
+                    ? "Nenhum pedido de modelo ainda"
+                    : status
+                      ? "Nenhum lead com esse status"
+                      : "Nenhum lead recebido ainda"
           }
           description={
             onlyUrgent
               ? "Os leads que aguardam resposta há +30 min ou +2h aparecem aqui."
               : query
                 ? "Tente outro nome, telefone, placa, e-mail ou modelo."
-                : origem === WANTED_LEAD_SOURCE
-                  ? "Quando alguém não achar o modelo no estoque ou na ficha e enviar o formulário, o pedido aparece aqui."
-                  : "Os pedidos de avaliação da página Vender/Trocar e os de quem não encontrou o modelo aparecem aqui."
+                : origem === WHATSAPP_CLAW_SOURCE
+                  ? "Quando um cliente chamar no WhatsApp da loja, a conversa aparece aqui automaticamente."
+                  : origem === WANTED_LEAD_SOURCE
+                    ? "Quando alguém não achar o modelo no estoque ou na ficha e enviar o formulário, o pedido aparece aqui."
+                    : "Os pedidos de avaliação da página Vender/Trocar e os de quem não encontrou o modelo aparecem aqui."
           }
         />
       ) : (
@@ -464,7 +484,7 @@ function statusBadgeStyle(lead: LeadVenda) {
 }
 
 function statusLabel(lead: LeadVenda) {
-  return lead.source?.startsWith("whatsapp:")
+  return isPurchaseWhatsAppSource(lead.source)
     ? PURCHASE_STATUS_LABEL[lead.status as keyof typeof PURCHASE_STATUS_LABEL] ||
         STATUS_LABEL[lead.status as LeadStatus] ||
         lead.status
@@ -473,15 +493,21 @@ function statusLabel(lead: LeadVenda) {
 
 /** Mesmas opções do select do detalhe e da folha de status do card. */
 function statusOptions(lead: LeadVenda) {
-  return lead.source?.startsWith("whatsapp:")
-    ? PURCHASE_STATUSES.map((value) => ({
-        value,
-        label: PURCHASE_STATUS_LABEL[value as keyof typeof PURCHASE_STATUS_LABEL] || STATUS_LABEL[value],
-      }))
-    : LEAD_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }));
+  if (isPurchaseWhatsAppSource(lead.source)) {
+    const purchaseOptions = PURCHASE_STATUSES.map((value) => ({
+      value,
+      label: PURCHASE_STATUS_LABEL[value as keyof typeof PURCHASE_STATUS_LABEL] || STATUS_LABEL[value],
+    }));
+    if (lead.status === "novo") {
+      return [{ value: "novo", label: STATUS_LABEL.novo }, ...purchaseOptions];
+    }
+    return purchaseOptions;
+  }
+  return LEAD_STATUSES.map((value) => ({ value, label: STATUS_LABEL[value] }));
 }
 
 function originLabel(lead: LeadVenda) {
+  if (lead.source === WHATSAPP_CLAW_SOURCE) return "WhatsApp da loja";
   if (lead.source === "chatbot-site") return "Chatbot do site";
   if (lead.source === "vender") return "Formulário de avaliação";
   if (lead.source === WANTED_LEAD_SOURCE) return "Formulário — não encontrou o modelo";
@@ -489,6 +515,8 @@ function originLabel(lead: LeadVenda) {
 }
 
 function originChip(lead: LeadVenda) {
+  if (lead.source === WHATSAPP_CLAW_SOURCE)
+    return { text: "WhatsApp da loja", className: "border-[#25D366]/50 bg-[#25D366]/15 text-[#25D366]" };
   if (lead.source === "chatbot-site")
     return { text: "Chatbot IA", className: "border-brand/50 bg-brand/20 text-cream" };
   if (lead.source === "vender")
@@ -769,6 +797,12 @@ function LeadCard({
                 <div className="flex gap-2">
                   <dt className="text-muted">Origem</dt>
                   <dd className="text-cream">{originLabel(lead)}</dd>
+                </div>
+              ) : null}
+              {lead.lastInboundAt ? (
+                <div className="flex gap-2">
+                  <dt className="text-muted">Última mensagem</dt>
+                  <dd className="text-cream">{formatDateTime(lead.lastInboundAt)}</dd>
                 </div>
               ) : null}
               {maxPrice !== null ? (

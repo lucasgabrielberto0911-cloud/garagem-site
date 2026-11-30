@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { adminActionDate } from "@/lib/admin-date";
 import { AGENDA_PERIODS, agendaWhere, parseAgendaPeriod } from "@/lib/admin-agenda";
 import { leadSearchWhere } from "@/lib/admin-lead-search";
+import { isMissingColumnError } from "@/lib/prisma-errors";
 import { LeadWhatsAppMenu } from "@/components/admin/LeadWhatsAppMenu";
 import { leadDisplayName, leadHasPhone } from "@/lib/leads";
 import { promissoryPaidNotice } from "@/lib/promissory-notes";
@@ -28,19 +29,27 @@ export default async function AgendaPage({ searchParams }: {
   const q = (first(query.q) ?? "").trim();
   const now = new Date();
   const search = leadSearchWhere({ q });
-  const counts = await Promise.all(AGENDA_PERIODS.map(({ value }) =>
-    prisma.leadVenda.count({ where: { AND: [agendaWhere(value, now), search] } }),
-  ));
-  const total = counts[AGENDA_PERIODS.findIndex(({ value }) => value === period)];
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const requested = Number(first(query.page));
-  const page = Math.min(pages, Number.isFinite(requested) ? Math.max(1, Math.trunc(requested)) : 1);
-  const leads = await prisma.leadVenda.findMany({
-    where: { AND: [agendaWhere(period, now), search] },
-    orderBy: [{ nextActionAt: "asc" }, { id: "asc" }],
-    skip: (page - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-    select: { id: true, name: true, phone: true, vehicleInfo: true, plate: true, source: true, nextAction: true, nextActionAt: true },
+  const legacySearch = leadSearchWhere({ q, includePhoneNormalized: false });
+  const loadAgendaLeads = async (searchWhere: typeof search) => {
+    const counts = await Promise.all(AGENDA_PERIODS.map(({ value }) =>
+      prisma.leadVenda.count({ where: { AND: [agendaWhere(value, now), searchWhere] } }),
+    ));
+    const total = counts[AGENDA_PERIODS.findIndex(({ value }) => value === period)];
+    const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    const requested = Number(first(query.page));
+    const page = Math.min(pages, Number.isFinite(requested) ? Math.max(1, Math.trunc(requested)) : 1);
+    const leads = await prisma.leadVenda.findMany({
+      where: { AND: [agendaWhere(period, now), searchWhere] },
+      orderBy: [{ nextActionAt: "asc" }, { id: "asc" }],
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+      select: { id: true, name: true, phone: true, vehicleInfo: true, plate: true, source: true, nextAction: true, nextActionAt: true },
+    });
+    return { counts, total, pages, page, leads };
+  };
+  const { counts, total, pages, page, leads } = await loadAgendaLeads(search).catch((error) => {
+    if (!q || !isMissingColumnError(error)) throw error;
+    return loadAgendaLeads(legacySearch);
   });
   const taskDate = agendaWhere(period, now).nextActionAt;
   const contains = { contains: q, mode: "insensitive" as const };

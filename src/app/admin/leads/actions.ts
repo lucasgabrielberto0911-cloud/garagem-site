@@ -15,6 +15,7 @@ import {
   WANTED_LEAD_SOURCE,
   isLeadLossReason,
   isLeadStatus,
+  isPurchaseWhatsAppSource,
   lossReasonActivity,
 } from "@/lib/leads";
 import { isMissingColumnError } from "@/lib/prisma-errors";
@@ -242,10 +243,10 @@ export async function convertLeadToCustomer(
           email: emailFromLeadNotes(lead.notes),
           notes: wanted
             ? `Pedido de modelo: ${lead.vehicleInfo}${lead.notes ? ` — ${lead.notes}` : ""}`
-            : `Lead de ${lead.source?.startsWith("whatsapp:") ? "compra" : "venda/troca"}: ${lead.vehicleInfo}${lead.plate ? ` · placa ${lead.plate}` : ""}${lead.notes ? ` — ${lead.notes}` : ""}`,
+            : `Lead de ${isPurchaseWhatsAppSource(lead.source) ? "compra" : "venda/troca"}: ${lead.vehicleInfo}${lead.plate ? ` · placa ${lead.plate}` : ""}${lead.notes ? ` — ${lead.notes}` : ""}`,
         },
       });
-      if (!lead.source?.startsWith("whatsapp:"))
+      if (!isPurchaseWhatsAppSource(lead.source))
         await tx.leadVenda.update({
           where: { id },
           data: { status: "contatado" },
