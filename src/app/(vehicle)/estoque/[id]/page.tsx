@@ -349,17 +349,20 @@ export default async function VehicleDetailPage({
           </div>
         ) : null}
 
-        <div className="hidden lg:block">
+        <div
+          data-ficha-breadcrumb=""
+          className="pb-2 pt-1 lg:py-0"
+        >
           <Suspense fallback={null}>
-            <StockBackLink />
+            <StockBackLink fallbackHref="/estoque" />
           </Suspense>
           <nav
             aria-label="Você está aqui"
-            className="text-sm text-cream/80 sm:text-center"
+            className="overflow-x-auto whitespace-nowrap text-xs leading-snug text-cream/80 scrollbar-hide sm:text-center lg:overflow-visible lg:whitespace-normal lg:text-sm"
           >
             {breadcrumbs.map((item, index) => (
               <span key={item.path}>
-                {index > 0 ? <span className="mx-2" aria-hidden="true">/</span> : null}
+                {index > 0 ? <span className="mx-1.5 lg:mx-2" aria-hidden="true">/</span> : null}
                 {index === breadcrumbs.length - 1 ? (
                   <span aria-current="page" className="text-cream">{item.name}</span>
                 ) : (
@@ -380,13 +383,8 @@ export default async function VehicleDetailPage({
             <div
               id="fotos"
               data-ficha-section="fotos"
-              className="ficha-jump-target ficha-mobile-photo relative min-w-0"
+              className="ficha-jump-target ficha-mobile-photo min-w-0"
             >
-              <div className="absolute left-3 top-3 z-[3] lg:hidden">
-                <Suspense fallback={null}>
-                  <StockBackLink fallbackHref="/estoque" variant="overlay" />
-                </Suspense>
-              </div>
               <VehicleGallery photos={vehicle.photos} alt={galleryAlt} coverLqip={coverLqip} />
             </div>
 

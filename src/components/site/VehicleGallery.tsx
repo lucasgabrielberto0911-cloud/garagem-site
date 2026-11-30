@@ -349,44 +349,50 @@ export function VehicleGallery({
             );
           })}
         </ul>
+      </div>
 
+      {/* Controles fora do palco da foto: nada sobre a capa/LCP. */}
+      <div
+        data-gallery-controls=""
+        className="mt-2 flex items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:px-0"
+      >
         <button
           type="button"
           onClick={() => setZoomOpen(true)}
-          className="absolute bottom-2 left-[max(0.5rem,env(safe-area-inset-left,0px))] z-[2] flex min-h-11 items-center gap-2 rounded-lg border border-asphalt/15 bg-cream/95 px-3.5 font-display text-sm font-semibold text-asphalt shadow-[0_4px_14px_rgba(0,0,0,0.45)] transition touch-manipulation hover:bg-white hover:ring-2 hover:ring-brand active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-asphalt/15 bg-cream/95 px-2.5 font-display text-xs font-semibold text-asphalt transition touch-manipulation hover:bg-white hover:ring-2 hover:ring-brand active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2 sm:px-3.5 sm:text-sm"
         >
           <ExpandIcon />
           {total > 1 ? `Ver as ${total} fotos` : "Ampliar foto"}
         </button>
 
         {total > 1 ? (
-          <>
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => goTo(activeRef.current - 1)}
               aria-label="Foto anterior"
               disabled={active === 0}
-              className="absolute left-[max(0.5rem,env(safe-area-inset-left,0px))] top-1/2 z-[2] flex h-11 w-11 -translate-y-1/2 items-center justify-center border border-white/40 bg-asphalt/90 text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
             >
               <Arrow direction="left" />
             </button>
+            <span
+              data-gallery-counter=""
+              className="min-w-[2.5rem] text-center text-xs font-semibold tabular-nums text-cream/90 sm:text-sm"
+              aria-live="polite"
+            >
+              {active + 1}/{total}
+            </span>
             <button
               type="button"
               onClick={() => goTo(activeRef.current + 1)}
               aria-label="Próxima foto"
               disabled={active === total - 1}
-              className="absolute right-[max(0.5rem,env(safe-area-inset-right,0px))] top-1/2 z-[2] flex h-11 w-11 -translate-y-1/2 items-center justify-center border border-white/40 bg-asphalt/90 text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
             >
               <Arrow direction="right" />
             </button>
-
-            <span
-              className="pointer-events-none absolute bottom-2 right-2 z-[2] rounded-md border border-white/30 bg-asphalt/90 px-2.5 py-1 text-sm font-semibold tabular-nums text-cream lg:bottom-auto lg:top-2"
-              aria-live="polite"
-            >
-              {active + 1}/{total}
-            </span>
-          </>
+          </div>
         ) : null}
       </div>
 
