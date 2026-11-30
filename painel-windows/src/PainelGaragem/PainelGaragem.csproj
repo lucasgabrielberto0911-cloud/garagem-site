@@ -1,0 +1,38 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <!-- Usado apenas pelo NotifyIcon da bandeja do sistema (isolado em Services/TrayIconService.cs) -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- Desabilitado para evitar conflitos de namespace entre WPF e Windows Forms -->
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>PainelGaragem</AssemblyName>
+    <RootNamespace>PainelGaragem</RootNamespace>
+    <ApplicationIcon>Assets\garagem.ico</ApplicationIcon>
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <Version>1.0.0</Version>
+    <Product>Painel de controle Garagem</Product>
+    <Company>Garagem</Company>
+    <Description>Painel nativo em tela cheia para monitor da loja Garagem (somente leitura).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\logo.png" />
+    <Resource Include="Assets\garagem.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="demo\metricas-demo.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Include="config\painel.exemplo.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+
+</Project>

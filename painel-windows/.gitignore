@@ -1,0 +1,10 @@
+bin/
+obj/
+publish/
+.vs/
+*.user
+*.suo
+*.log
+# Nunca commitar configuração local com token real
+painel.json
+ultimo-snapshot.json
