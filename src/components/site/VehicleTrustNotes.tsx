@@ -25,13 +25,13 @@ export function VehicleTrustNotes({
     <ul
       aria-label="Garantia e vistoria"
       data-trust-notes=""
-      className={`grid gap-1.5 ${compact ? "" : "border-y border-white/[0.12] py-3"} ${className}`}
+      className={`grid gap-0.5 lg:gap-1.5 ${compact ? "" : "border-y border-white/[0.12] py-3"} ${className}`}
     >
       {notes.map(({ Icon, label, badge }) => (
         <li
           key={label}
           data-vistoriado-seal={badge ? "" : undefined}
-          className={`flex items-center gap-2 text-left text-sm leading-snug ${
+          className={`flex items-center gap-2 text-left text-sm leading-tight lg:leading-snug ${
             badge
               ? "font-display font-semibold text-cream lg:hidden"
               : compact

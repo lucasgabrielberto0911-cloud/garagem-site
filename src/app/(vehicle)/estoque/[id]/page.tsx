@@ -349,17 +349,20 @@ export default async function VehicleDetailPage({
           </div>
         ) : null}
 
-        <div className="hidden lg:block">
+        <div
+          data-ficha-breadcrumb=""
+          className="flex items-center gap-2 py-0.5 lg:block lg:py-0"
+        >
           <Suspense fallback={null}>
-            <StockBackLink />
+            <StockBackLink fallbackHref="/estoque" />
           </Suspense>
           <nav
             aria-label="Você está aqui"
-            className="text-sm text-cream/80 sm:text-center"
+            className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap border-l border-white/15 pl-2 text-sm leading-tight text-cream/80 scrollbar-hide lg:overflow-visible lg:whitespace-normal lg:border-l-0 lg:pl-0 lg:text-center lg:leading-snug"
           >
             {breadcrumbs.map((item, index) => (
               <span key={item.path}>
-                {index > 0 ? <span className="mx-2" aria-hidden="true">/</span> : null}
+                {index > 0 ? <span className="mx-1.5 lg:mx-2" aria-hidden="true">/</span> : null}
                 {index === breadcrumbs.length - 1 ? (
                   <span aria-current="page" className="text-cream">{item.name}</span>
                 ) : (
@@ -375,18 +378,13 @@ export default async function VehicleDetailPage({
         <FichaSectionAnchors hasDetails={hasDetails} />
 
         {/* Mobile: primeira dobra. Desktop: galeria | ficha. */}
-        <div className="lg:mt-5 lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-8">
+        <div className="lg:mt-2 lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-8">
           <div className="ficha-mobile-fold min-w-0 lg:order-1">
             <div
               id="fotos"
               data-ficha-section="fotos"
-              className="ficha-jump-target ficha-mobile-photo relative min-w-0"
+              className="ficha-jump-target ficha-mobile-photo min-w-0"
             >
-              <div className="absolute left-3 top-3 z-[3] lg:hidden">
-                <Suspense fallback={null}>
-                  <StockBackLink fallbackHref="/estoque" variant="overlay" />
-                </Suspense>
-              </div>
               <VehicleGallery photos={vehicle.photos} alt={galleryAlt} coverLqip={coverLqip} />
             </div>
 
@@ -483,8 +481,8 @@ export default async function VehicleDetailPage({
           <aside className="ficha-aside order-2 min-w-0">
             {/* Sem sticky: o card rola junto com a página (um scroll só).
                 O resumo do topo (com o único h1 visível) serve celular e desktop. */}
-            <div className="pb-3 pt-3 lg:border lg:border-white/20 lg:bg-ink lg:p-5 xl:p-6">
-              <div className="ficha-mobile-sheet flex flex-col gap-2.5 lg:gap-4">
+            <div className="pb-3 pt-0.5 sm:pt-1 lg:border lg:border-white/20 lg:bg-ink lg:p-4 xl:p-5">
+              <div className="ficha-mobile-sheet flex flex-col gap-1 sm:gap-1.5 lg:gap-2.5 xl:gap-3">
               <div className="hidden flex-wrap items-center gap-2 lg:flex">
                 <span className="font-display text-sm font-semibold uppercase tracking-wider text-brand-light">
                   {vehicleCategoryLabel(vehicle.category)}
@@ -517,17 +515,17 @@ export default async function VehicleDetailPage({
               </div>
               <div data-ficha-title-block="">
                 <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 lg:gap-x-3">
-                  <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-snug tracking-tight text-cream lg:text-[1.75rem] lg:leading-tight">
+                  <h1 className="break-normal whitespace-normal font-display text-[1.125rem] font-bold leading-tight tracking-tight text-cream sm:text-[1.25rem] lg:text-[1.75rem] lg:leading-tight">
                     {title}
                   </h1>
                   {yearBadge !== SPEC_EMPTY ? (
-                    <span className="inline-flex shrink-0 items-center border border-white/25 bg-ink px-2 py-0.5 font-display text-sm font-semibold tabular-nums text-cream whitespace-nowrap lg:bg-asphalt/80 lg:px-2.5">
+                    <span className="inline-flex shrink-0 items-center border border-white/25 bg-ink px-2 py-0 font-display text-sm font-semibold leading-tight tabular-nums text-cream whitespace-nowrap sm:py-0.5 lg:bg-asphalt/80 lg:px-2.5">
                       {yearBadge}
                     </span>
                   ) : null}
                 </div>
                 {vehicle.version?.trim() ? (
-                  <p className="mt-1 break-normal whitespace-normal text-sm leading-relaxed text-muted lg:text-[15px] lg:leading-snug">{collapseWhitespace(vehicle.version ?? "")}</p>
+                  <p className="mt-0 break-normal whitespace-normal text-sm leading-tight text-muted sm:mt-0.5 lg:mt-1 lg:text-[15px] lg:leading-snug">{collapseWhitespace(vehicle.version ?? "")}</p>
                 ) : null}
               </div>
 
@@ -540,7 +538,7 @@ export default async function VehicleDetailPage({
               ) : (
                 <p
                   data-ficha-price=""
-                  className="-mt-1 font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-brand-light lg:mt-0 lg:text-[2.25rem]"
+                  className="-mt-1 font-display text-[1.5rem] font-bold leading-none tracking-tight tabular-nums text-brand-light sm:text-[1.75rem] lg:mt-0 lg:text-[2.25rem]"
                 >
                   {sold ? (
                     <span className="text-base text-cream/80">Já vendido</span>

@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { VehicleGallery } from "@/components/site/VehicleGallery";
+
+const gallerySource = readFileSync(
+  join(dirname(fileURLToPath(import.meta.url)), "../components/site/VehicleGallery.tsx"),
+  "utf8",
+);
 
 test("galeria da ficha carrega 1ª, 2ª e 3ª foto com loading eager (sem lazy) e não baixa todas de uma vez", () => {
   const photos = ["a", "b", "c", "d", "e"].map((id) => ({
@@ -69,4 +77,58 @@ test("capa recebe LQIP inline no HTML sem segunda imagem cheia só para o blur",
   assert.match(images[0], /decoding="sync"/);
   assert.match(images[0], /object-contain/);
   assert.doesNotMatch(images[0], /alt=""/);
+});
+
+test("controles da galeria ficam fora do palco da foto, sem cobrir o LCP, e ainda abrem o lightbox", () => {
+  const coverLqip =
+    "data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=";
+  const photos = ["a", "b", "c", "d", "e"].map((id) => ({
+    id,
+    url: `https://pub-teste.r2.dev/${id}-g800.webp`,
+  }));
+
+  const html = renderToStaticMarkup(
+    createElement(VehicleGallery, { photos, alt: "Fiat Strada", coverLqip }),
+  );
+  const controlsStart = html.indexOf('data-gallery-controls=""');
+  assert.ok(controlsStart > 0, "faixa de controles deve existir fora do palco");
+
+  const stageHtml = html.slice(0, controlsStart);
+  const thumbsStart = html.indexOf('hidden h-[4.25rem] lg:block');
+  const controlsHtml = html.slice(controlsStart, thumbsStart > controlsStart ? thumbsStart : undefined);
+
+  // Palco da foto: termina logo depois do </ul>, sem chrome sobreposto.
+  assert.match(stageHtml, /<\/ul><\/div><div\s*$/);
+  assert.doesNotMatch(stageHtml, />Ver as 5 fotos<|>Ampliar foto</);
+  assert.doesNotMatch(stageHtml, /aria-label="Foto anterior"|aria-label="Próxima foto"/);
+  assert.doesNotMatch(stageHtml, /aria-live="polite"|1\/5/);
+  assert.match(stageHtml, /data-photo-lqip=""/);
+  assert.match(stageHtml, /object-contain/);
+
+  // Controles fora da foto: sem absolute/fixed e sem faixa preta chapada.
+  assert.match(controlsHtml, />Ver as 5 fotos</);
+  assert.match(controlsHtml, /aria-label="Foto anterior"/);
+  assert.match(controlsHtml, /aria-label="Próxima foto"/);
+  assert.match(controlsHtml, /aria-live="polite"[^>]*>1\/5</);
+  assert.doesNotMatch(controlsHtml, /\babsolute\b|\bfixed\b/);
+  assert.doesNotMatch(controlsHtml, /\bbg-black\b|\bbg-asphalt\b/);
+  assert.doesNotMatch(controlsHtml, /\btext-xs\b/);
+
+  // Com 1 foto: botão "Ampliar foto" fora do palco, sem setas nem contador.
+  const singleHtml = renderToStaticMarkup(
+    createElement(VehicleGallery, { photos: [photos[0]], alt: "Fiat Strada", coverLqip }),
+  );
+  const singleControlsStart = singleHtml.indexOf('data-gallery-controls=""');
+  assert.ok(singleControlsStart > 0);
+  assert.doesNotMatch(singleHtml.slice(0, singleControlsStart), />Ampliar foto</);
+  assert.match(singleHtml.slice(singleControlsStart), />Ampliar foto</);
+  assert.doesNotMatch(singleHtml.slice(singleControlsStart), /Foto anterior|Próxima foto|aria-live/);
+
+  // Clique no botão continua abrindo o PhotoLightbox.
+  const controlsSrc = gallerySource.slice(gallerySource.indexOf('data-gallery-controls=""'));
+  assert.match(
+    controlsSrc,
+    /onClick=\{\(\) => setZoomOpen\(true\)\}[\s\S]*?Ver as \$\{total\} fotos[\s\S]*?Ampliar foto/,
+  );
+  assert.match(controlsSrc, /\{zoomOpen \? \([\s\S]*?<PhotoLightbox/);
 });

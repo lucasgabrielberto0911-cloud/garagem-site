@@ -13,7 +13,7 @@ async function abrir(page: Page, consent = true) {
   await page.goto(vehiclePath(sample));
 }
 
-test("foto fica em 4:3 e o botão sobre ela abre a tela cheia", async ({ page }) => {
+test("foto fica em 4:3 e o botão da galeria abre a tela cheia", async ({ page }) => {
   await abrir(page);
   const quadro = (await page.locator(".gallery-frame").boundingBox())!;
   expect(Math.abs(quadro.width / quadro.height - 4 / 3)).toBeLessThanOrEqual(0.02);

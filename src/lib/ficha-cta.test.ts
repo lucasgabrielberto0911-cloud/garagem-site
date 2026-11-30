@@ -1009,3 +1009,45 @@ test("ajuste fino de contraste e separação: WhatsApp escuro no verde, preço n
   assert.doesNotMatch(html, /border-t border-white\/\[0\.12\][^"]*" id="detalhes"/);
   assert.match(html, /<section class="py-5 border-t border-white\/\[0\.12\]"><h2[^>]*>Itens e acessórios<\/h2>/);
 });
+
+test("ficha não coloca voltar, breadcrumb nem controles da galeria em cima das fotos", () => {
+  const page = readSrc("app/(vehicle)/estoque/[id]/page.tsx");
+  const gallery = readSrc("components/site/VehicleGallery.tsx");
+
+  // Voltar e breadcrumb visíveis acima da galeria no celular e no desktop, sem overlay na capa.
+  assert.doesNotMatch(page, /variant="overlay"/);
+  const breadcrumbAt = page.indexOf('data-ficha-breadcrumb=""');
+  const fotosAt = page.indexOf('data-ficha-section="fotos"');
+  assert.ok(breadcrumbAt > 0 && fotosAt > breadcrumbAt, "breadcrumb deve ficar acima da seção de fotos");
+
+  const breadcrumbBlock = page.slice(breadcrumbAt, page.indexOf("<FichaSectionAnchors", breadcrumbAt));
+  assert.doesNotMatch(breadcrumbBlock, /\bhidden lg:block\b/);
+  assert.doesNotMatch(breadcrumbBlock, /\btext-xs\b/);
+  assert.match(breadcrumbBlock, /<StockBackLink fallbackHref="\/estoque" \/>/);
+  assert.match(breadcrumbBlock, /aria-label="Você está aqui"/);
+
+  const fotosEnd = page.indexOf("<section", fotosAt);
+  const fotosBlock = page.slice(fotosAt, fotosEnd);
+  assert.doesNotMatch(fotosBlock, /StockBackLink|\babsolute\b/);
+  assert.match(
+    fotosBlock,
+    /<VehicleGallery photos=\{vehicle\.photos\} alt=\{galleryAlt\} coverLqip=\{coverLqip\} \/>/,
+  );
+
+  // Galeria: sem next/image, controles fora do .gallery-frame e lightbox acionado pelo botão.
+  assert.doesNotMatch(gallery, /from "next\/image"/);
+  const frameStart = gallery.lastIndexOf('className="gallery-frame relative aspect-[4/3]');
+  const controlsStart = gallery.indexOf('data-gallery-controls=""');
+  assert.ok(frameStart > 0 && controlsStart > frameStart);
+
+  const frameSrc = gallery.slice(frameStart, controlsStart);
+  assert.doesNotMatch(frameSrc, /Ver as \$\{total\} fotos|"Ampliar foto"|Foto anterior|Próxima foto|aria-live/);
+
+  const controlsSrc = gallery.slice(controlsStart, gallery.indexOf('hidden h-[4.25rem] lg:block'));
+  assert.doesNotMatch(controlsSrc, /\babsolute\b/);
+  assert.doesNotMatch(controlsSrc, /\btext-xs\b/);
+  assert.match(controlsSrc, /onClick=\{\(\) => setZoomOpen\(true\)\}/);
+  assert.match(controlsSrc, /aria-label="Foto anterior"/);
+  assert.match(controlsSrc, /aria-label="Próxima foto"/);
+  assert.match(controlsSrc, /aria-live="polite"/);
+});
