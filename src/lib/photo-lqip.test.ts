@@ -351,6 +351,24 @@ test("enrichFirstPaintVehiclesWithLqip aguarda só a 1ª dobra com timeout curto
   }
 });
 
+test("ficha busca LQIP somente da capa com timeout de primeira pintura e o entrega à galeria", () => {
+  const fichaPage = readSrc("app/(vehicle)/estoque/[id]/page.tsx");
+
+  assert.match(
+    fichaPage,
+    /getPhotoLqip\(\s*lqipSourceUrl\(vehicle\.photos\),\s*\{\s*timeoutMs:\s*FIRST_PAINT_LQIP_TIMEOUT_MS,?\s*\}\s*\)/,
+  );
+  assert.equal(
+    (fichaPage.match(/getPhotoLqip\(/g) ?? []).length,
+    1,
+    "a ficha não pode gerar LQIP das demais fotos",
+  );
+  assert.match(
+    fichaPage,
+    /<VehicleGallery photos=\{vehicle\.photos\} alt=\{galleryAlt\} coverLqip=\{coverLqip\} \/>/,
+  );
+});
+
 test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload só na 1ª), eager/auto na 1ª dobra e lazy/low no resto", () => {
   assert.equal(STOCK_PRIORITY_COUNT, 6);
   assert.equal(HOME_PRIORITY_COUNT, 4);

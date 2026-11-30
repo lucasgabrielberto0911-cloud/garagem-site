@@ -76,6 +76,11 @@ import {
   getPublicVehicleStaticParams,
   getVehicleByParam,
 } from "@/lib/vehicles";
+import {
+  FIRST_PAINT_LQIP_TIMEOUT_MS,
+  getPhotoLqip,
+} from "@/lib/photo-lqip";
+import { lqipSourceUrl } from "@/lib/photo-lqip-cache";
 
 export const revalidate = 3600;
 export const dynamicParams = true;
@@ -204,11 +209,15 @@ export default async function VehicleDetailPage({
   const sameBandTitle = isMoto
     ? "Motos na mesma faixa"
     : "Carros na mesma faixa";
-  const [conditions, verifiedItems, publicSite] = await Promise.all([
+  const [conditions, verifiedItems, publicSite, coverLqip] = await Promise.all([
     getVehicleConditions(),
     // Falha ou tabela ausente = sem seção; carro vendido não mostra.
     awaitingDelivery ? Promise.resolve([]) : sold ? Promise.resolve([]) : getVehicleVerifiedItems(vehicle.id),
     getPublicSite(),
+    // Só a capa participa da primeira pintura; falha ou lentidão liberam a ficha sem LQIP.
+    getPhotoLqip(lqipSourceUrl(vehicle.photos), {
+      timeoutMs: FIRST_PAINT_LQIP_TIMEOUT_MS,
+    }),
   ]);
   const verified = soldOrAwaiting ? [] : publicVerifiedItems(verifiedItems, vehicle.photos, isMoto);
   const seals = soldOrAwaiting ? [] : publicVehicleSeals({ verified, accessories });
@@ -378,7 +387,7 @@ export default async function VehicleDetailPage({
                   <StockBackLink fallbackHref="/estoque" variant="overlay" />
                 </Suspense>
               </div>
-              <VehicleGallery photos={vehicle.photos} alt={galleryAlt} />
+              <VehicleGallery photos={vehicle.photos} alt={galleryAlt} coverLqip={coverLqip} />
             </div>
 
             <section
