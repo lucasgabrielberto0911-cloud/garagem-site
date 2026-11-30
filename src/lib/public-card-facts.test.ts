@@ -326,12 +326,36 @@ test("fato ausente não aparece no HTML do card", () => {
   assert.doesNotMatch(html, /Linhares|Aracruz|Serra/);
 });
 
-test("o coração é independente do link e o anúncio não mostra data de atualização", () => {
+test("o coração é independente do link, fica na área de texto fora da foto e o anúncio não mostra data de atualização", () => {
   const html = renderCard({ updatedAt: "2026-10-01T12:00:00.000Z" });
-  assert.match(html, /vehicle-card-favorite/);
-  assert.match(html, /nos favoritos/);
+  assert.match(html, /class="vehicle-card-favorite"/);
+  assert.doesNotMatch(html, /vehicle-card-favorite--label/);
+  assert.match(html, /aria-label="Salvar Honda HR-V 2016 nos favoritos"/);
   assert.match(html, /aspect-\[4\/3\]/);
   assert.doesNotMatch(html, /Atualizado/);
+
+  // Não entra na foto (.listing-card-photo) nem dentro do link principal (<a>).
+  const photoDiv = html.match(/<div[^>]*data-vehicle-photo[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.doesNotMatch(photoDiv, /vehicle-card-favorite|nos favoritos|<button/);
+
+  // Alvo de toque >= 44x44 (h-11 w-11), touch-manipulation, foco visível e só o ícone (sem texto "Salvar").
+  const favoriteBlock = html.match(/<div class="vehicle-card-favorite">([\s\S]*?)<\/div>/)?.[1] ?? "";
+  assert.ok(favoriteBlock.length > 0);
+  assert.match(favoriteBlock, /\bh-11\b/);
+  assert.match(favoriteBlock, /\bw-11\b/);
+  assert.match(favoriteBlock, /\btouch-manipulation\b/);
+  assert.match(favoriteBlock, /focus-visible:ring-2/);
+  assert.match(favoriteBlock, /\bbg-transparent\b/);
+  assert.doesNotMatch(favoriteBlock, /bg-asphalt\/70|h-10 w-10|>Salvar</);
+
+  // CSS: posicionado na linha da marca (grid-row: 2 do subgrid), nunca absoluto sobre a foto.
+  const css = readSrc("app/globals.css");
+  const favoriteRule = css.match(/\.vehicle-card-favorite\s*\{([\s\S]*?)\}/)?.[1] ?? "";
+  assert.ok(favoriteRule.length > 0);
+  assert.match(favoriteRule, /grid-column:\s*1/);
+  assert.match(favoriteRule, /grid-row:\s*2/);
+  assert.doesNotMatch(favoriteRule, /position:\s*absolute/);
+  assert.doesNotMatch(css, /\.vehicle-card-favorite--label/);
 });
 
 test("o chat continua com WhatsApp mesmo dentro da lista", () => {

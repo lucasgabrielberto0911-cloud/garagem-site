@@ -193,7 +193,7 @@ export function VehicleCard({
           {card.priceLabel ? <p className="listing-card-price font-display text-brand-light">{card.priceLabel}</p> : null}
         </div>
       </StockVehicleLink>
-      <div className="vehicle-card-favorite vehicle-card-favorite--label">
+      <div className="vehicle-card-favorite">
         <FavoriteButton
           vehicleId={vehicle.id}
           label={display.titleWithYear}
@@ -204,8 +204,6 @@ export function VehicleCard({
           snapshot={favoriteSnapshot}
           catalog={vehicle.status === "disponivel" && vehicle.catalog === true}
           appearance="ghost"
-          size="sm"
-          showLabel
         />
       </div>
       {hideInterest ? null : (
