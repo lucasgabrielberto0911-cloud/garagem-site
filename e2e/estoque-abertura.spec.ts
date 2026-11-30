@@ -51,8 +51,25 @@ test("lista do estoque: todos os cards têm Tenho interesse e não há filtros",
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
-test("link antigo com filtro não quebra: ignora a query e mostra a lista toda", async ({ page }) => {
-  for (const query of ["?brand=Honda&category=carro", "?q=Civic&sort=menor-preco", "?marca=Fiat&maxPrice=1"]) {
+test("link antigo com filtro não quebra: redireciona marca/modelo (308) e ignora os demais", async ({ page, request }) => {
+  for (const [query, expectedPath] of [
+    ["?brand=Honda&category=carro", "/marca/honda"],
+    ["?marca=Honda&modelo=Civic", "/modelo/honda-civic"],
+    ["?brand=honda+civic", "/modelo/honda-civic"],
+  ]) {
+    const redirect = await request.get(`/estoque${query}`, { maxRedirects: 0 });
+    expect(redirect.status()).toBe(308);
+    const target = new URL(redirect.headers().location, "http://localhost");
+    expect(target.pathname).toBe(expectedPath);
+    expect(target.search).toBe("");
+  }
+
+  const brandPage = await page.goto("/estoque?marca=Honda");
+  expect(brandPage!.status()).toBe(200);
+  await expect(page).toHaveURL(/\/marca\/honda$/);
+  await expect(page.locator("article.listing-card")).toHaveCount(2);
+
+  for (const query of ["?q=Civic&sort=menor-preco", "?page=2&maxPrice=1"]) {
     const response = await page.goto(`/estoque${query}`);
     expect(response!.status()).toBe(200);
     await expect(page.locator("article.listing-card")).toHaveCount(3);

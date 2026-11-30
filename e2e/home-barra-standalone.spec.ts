@@ -417,7 +417,7 @@ test("estoque: s√≥ a lista de carros, sem filtros, e links antigos com filtro n√
   }
 
   const total = await page.locator("article.listing-card").count();
-  await page.goto("/estoque?brand=Marca-que-nao-existe&body=suv&maxPrice=1&q=xyz");
+  await page.goto("/estoque?body=suv&maxPrice=1&q=xyz");
   await expect(page.locator("article.listing-card")).toHaveCount(total);
   await expect(page.locator("[data-stock-empty]")).toHaveCount(0);
 });
