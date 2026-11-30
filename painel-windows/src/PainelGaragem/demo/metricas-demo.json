@@ -1,0 +1,47 @@
+{
+  "versao": 1,
+  "modo": "demo",
+  "fusoHorario": "America/Sao_Paulo",
+  "atualizadoEm": "2026-11-30T18:30:00-03:00",
+  "anunciadosNoSite": 28,
+  "estoque": {
+    "total": 28,
+    "proprios": 23,
+    "consignados": 5
+  },
+  "emPreparacao": {
+    "total": 6,
+    "prontos": 2,
+    "emPreparo": 4
+  },
+  "valorVendaEstoque": 1845000.00,
+  "vendasNoMes": {
+    "mesReferencia": "2026-11",
+    "quantidade": 9,
+    "valorTotal": 612000.00
+  },
+  "reservados": 2,
+  "paradosMais30Dias": 4,
+  "whatsapp": {
+    "aguardandoResposta": null,
+    "status": "em_breve"
+  },
+  "anuncios": {
+    "site": {
+      "quantidade": 28,
+      "status": "ativo"
+    },
+    "facebook": {
+      "quantidade": null,
+      "status": "em_breve"
+    },
+    "olx": {
+      "quantidade": null,
+      "status": "em_breve"
+    },
+    "instagram": {
+      "quantidade": null,
+      "status": "em_breve"
+    }
+  }
+}
