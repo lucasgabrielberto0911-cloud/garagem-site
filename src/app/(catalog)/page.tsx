@@ -31,7 +31,7 @@ import { buildPageMetadata, itemListJsonLd, localBusinessJsonLd, websiteJsonLd }
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
 import { getGoogleReviews, getPublishedFaq } from "@/lib/site-content";
 import { getPublicSite } from "@/lib/site-settings";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getFeaturedVehicles, getTestimonials } from "@/lib/vehicles";
 import { MAX_HOME_FEATURED } from "@/lib/featured";
@@ -75,7 +75,7 @@ export default async function HomePage() {
     getFeaturedVehicles(MAX_HOME_FEATURED),
     getPublicSite(),
   ]);
-  const featuredWithLqip = await enrichVehiclesWithLqip(featured);
+  const featuredWithLqip = await enrichFirstPaintVehiclesWithLqip(featured, HOME_PRIORITY_COUNT);
 
   return (
     <>
