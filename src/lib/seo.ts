@@ -1,7 +1,12 @@
 import { publicVehicleDescription } from "./public-vehicle-description";
 import type { Metadata } from "next";
 import { publicVehiclePhotoSrc } from "@/lib/public-photo-url";
-import { formatBrandName, formatModelName, vehicleSeoDescription } from "@/lib/format";
+import {
+  brandKey,
+  formatBrandName,
+  formatModelName,
+  vehicleSeoDescription,
+} from "@/lib/format";
 import {
   publicGoogleUrl,
   type GoogleReviews,
@@ -254,10 +259,33 @@ export type ReviewInput = {
 const clampRating = (rating: number) =>
   String(Math.min(5, Math.max(1, Math.round(rating || 5))));
 
+/**
+ * Deduplica e normaliza marcas reais do estoque público para uso em JSON-LD.
+ * Usa o mesmo mapeamento público (`formatBrandName`) e ignora valores vazios/placeholders.
+ */
+export function normalizeOfferedBrands(
+  brands?: Iterable<string | null | undefined>,
+): string[] {
+  if (!brands) return [];
+  const byKey = new Map<string, string>();
+  for (const raw of brands) {
+    const trimmed = (raw ?? "").trim();
+    if (!trimmed || trimmed.includes("[") || trimmed.includes("PREENCHER")) {
+      continue;
+    }
+    const formatted = formatBrandName(trimmed);
+    const key = brandKey(formatted);
+    if (!key || byKey.has(key)) continue;
+    byKey.set(key, formatted);
+  }
+  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b, "pt-BR"));
+}
+
 export function localBusinessJsonLd(
   config: SiteConfig = site,
   reviews?: ReviewInput[],
   google?: GoogleReviews,
+  makesOffered?: Iterable<string | null | undefined>,
 ) {
   const street = isPhysicalAddress(config.address)
     ? real(config.address)
@@ -265,6 +293,11 @@ export function localBusinessJsonLd(
   const weekday = parseHourRange(config.hoursWeekdays);
   const saturday = parseHourRange(config.hoursSaturday);
   const sunday = parseHourRange(config.hoursSunday);
+  const mapsUrl = configuredMapsUrl(
+    "googleMapsUrl" in config ? config.googleMapsUrl : "",
+    publicGoogleUrl(google),
+  );
+  const offeredBrands = normalizeOfferedBrands(makesOffered);
 
   const data: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -278,13 +311,16 @@ export function localBusinessJsonLd(
     logo: absoluteUrl("/icons/icon-512.png"),
     description: config.tagline,
     telephone: PHONES.map((phone) => `+${phone.digits}`),
-    sameAs: [
-      config.instagramUrl,
-      configuredMapsUrl(
-        "googleMapsUrl" in config ? config.googleMapsUrl : "",
-        publicGoogleUrl(google),
-      ),
-    ].filter(Boolean),
+    sameAs: [config.instagramUrl, mapsUrl].filter(Boolean),
+    ...(mapsUrl ? { hasMap: mapsUrl } : {}),
+    ...(offeredBrands.length > 0
+      ? {
+          makesOffered: offeredBrands.map((name) => ({
+            "@type": "Brand",
+            name,
+          })),
+        }
+      : {}),
     priceRange: "$$",
     areaServed: [
       {

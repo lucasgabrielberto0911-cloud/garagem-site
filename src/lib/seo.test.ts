@@ -1,16 +1,27 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { getServiceCity } from "./service-cities";
+import { site } from "./site";
 import {
   VEHICLE_SELLER_AREA_SERVED,
   hasPublishablePrice,
   localBusinessJsonLd,
+  normalizeOfferedBrands,
   pageCanonicalPath,
   serviceCityJsonLd,
   vehicleAvailabilityUrl,
   vehicleJsonLd,
   vehicleSchemaTransmission,
 } from "./seo";
+
+const srcRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+function readSrc(rel: string) {
+  return readFileSync(join(srcRoot, rel), "utf8");
+}
 
 const hb20 = {
   id: "cmtseo0000000000000000001",
@@ -248,4 +259,162 @@ test("JSON-LD nunca expõe parcelas, placa, chassi, RENAVAM, marchas, cv nem ter
     serialized,
     /XYZ-?0000|XYZ0A00|9BWZZZ000VT000000|12345678900|48x|1\.290|\b990\b|parcela|placa|chassi|renavam|80\s*cv|marchas|fipe|67000|serra|loja digital|hora marcada/i,
   );
+});
+
+test("AutoDealer emite makesOffered normalizado e deduplicado só quando há marcas reais", () => {
+  const fixtureBrands = [
+    "honda",
+    "HONDA",
+    "vw",
+    "Volkswagen",
+    "citroen",
+    "Fiat",
+    "  ",
+    null,
+    undefined,
+    "[MARCA]",
+    "PREENCHER",
+  ];
+
+  assert.deepEqual(normalizeOfferedBrands(fixtureBrands), [
+    "Citroën",
+    "Fiat",
+    "Honda",
+    "Volkswagen",
+  ]);
+
+  const withBrands = localBusinessJsonLd(
+    site,
+    undefined,
+    undefined,
+    fixtureBrands,
+  ) as {
+    "@type": string;
+    name: string;
+    telephone: string[];
+    address: Record<string, unknown>;
+    makesOffered?: Array<{ "@type": string; name: string }>;
+    aggregateRating?: unknown;
+    review?: unknown;
+  };
+
+  assert.equal(withBrands["@type"], "AutoDealer");
+  assert.equal(withBrands.name, site.name);
+  assert.deepEqual(withBrands.telephone, ["+5527996330706"]);
+  assert.deepEqual(withBrands.address, {
+    "@type": "PostalAddress",
+    addressLocality: "Linhares",
+    addressRegion: "ES",
+    addressCountry: "BR",
+  });
+  assert.deepEqual(withBrands.makesOffered, [
+    { "@type": "Brand", name: "Citroën" },
+    { "@type": "Brand", name: "Fiat" },
+    { "@type": "Brand", name: "Honda" },
+    { "@type": "Brand", name: "Volkswagen" },
+  ]);
+  assert.equal("aggregateRating" in withBrands, false);
+  assert.equal("review" in withBrands, false);
+
+  for (const empty of [undefined, [], ["", "   ", "[PREENCHER]", null]]) {
+    const data = localBusinessJsonLd(site, undefined, undefined, empty);
+    assert.equal("makesOffered" in data, false);
+  }
+});
+
+test("AutoDealer só inclui hasMap com URL real e nunca inventa geo, CEP ou rua", () => {
+  const prevEnv = process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL;
+  delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL;
+
+  try {
+    const withoutUrl = localBusinessJsonLd(
+      { ...site, googleMapsUrl: "" },
+      undefined,
+      { rating: 0, reviewCount: 0, profileUrl: "" },
+    ) as {
+      hasMap?: string;
+      geo?: unknown;
+      sameAs: string[];
+      address: Record<string, unknown>;
+      openingHoursSpecification: unknown[];
+    };
+
+    assert.equal("hasMap" in withoutUrl, false);
+    assert.equal("geo" in withoutUrl, false);
+    assert.equal("streetAddress" in withoutUrl.address, false);
+    assert.equal("postalCode" in withoutUrl.address, false);
+    assert.deepEqual(withoutUrl.sameAs, [site.instagramUrl]);
+    assert.equal(withoutUrl.openingHoursSpecification.length, 3);
+
+    for (const invalidUrl of ["PREENCHER", "[LINK_MAPS]", "maps.google.com/sem-protocolo"]) {
+      const invalid = localBusinessJsonLd(
+        { ...site, googleMapsUrl: invalidUrl },
+        undefined,
+        { rating: 0, reviewCount: 0, profileUrl: invalidUrl },
+      );
+      assert.equal("hasMap" in invalid, false);
+      assert.equal("geo" in invalid, false);
+    }
+
+    const fromConfigUrl = "https://maps.google.com/?cid=1234567890";
+    const withConfigMap = localBusinessJsonLd(
+      { ...site, googleMapsUrl: fromConfigUrl },
+      undefined,
+      { rating: 0, reviewCount: 0, profileUrl: "" },
+      ["Hyundai", "Toyota"],
+    ) as {
+      hasMap?: string;
+      geo?: unknown;
+      sameAs: string[];
+      address: Record<string, unknown>;
+      makesOffered?: Array<{ "@type": string; name: string }>;
+    };
+
+    assert.equal(withConfigMap.hasMap, fromConfigUrl);
+    assert.deepEqual(withConfigMap.sameAs, [site.instagramUrl, fromConfigUrl]);
+    assert.equal("geo" in withConfigMap, false);
+    assert.equal("streetAddress" in withConfigMap.address, false);
+    assert.equal("postalCode" in withConfigMap.address, false);
+    assert.deepEqual(withConfigMap.makesOffered, [
+      { "@type": "Brand", name: "Hyundai" },
+      { "@type": "Brand", name: "Toyota" },
+    ]);
+
+    const fromGoogleProfile = "https://g.page/r/garagem-linhares";
+    const withGoogleProfile = localBusinessJsonLd(
+      { ...site, googleMapsUrl: "" },
+      undefined,
+      { rating: 4.9, reviewCount: 42, profileUrl: fromGoogleProfile },
+    ) as { hasMap?: string; geo?: unknown; sameAs: string[] };
+
+    assert.equal(withGoogleProfile.hasMap, fromGoogleProfile);
+    assert.deepEqual(withGoogleProfile.sameAs, [site.instagramUrl, fromGoogleProfile]);
+    assert.equal("geo" in withGoogleProfile, false);
+  } finally {
+    if (prevEnv === undefined) {
+      delete process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL;
+    } else {
+      process.env.NEXT_PUBLIC_GOOGLE_MAPS_URL = prevEnv;
+    }
+  }
+});
+
+test("layout público e home passam marcas cacheadas do estoque público ao JSON-LD AutoDealer", () => {
+  const layout = readSrc("app/(site)/layout.tsx");
+  const home = readSrc("app/(catalog)/page.tsx");
+  const vehicles = readSrc("lib/vehicles.ts");
+
+  assert.match(layout, /getPublicStockBrands\(\)/);
+  assert.match(layout, /localBusinessJsonLd\(publicSite,\s*undefined,\s*google,\s*offeredBrands\)/);
+
+  assert.match(home, /getPublicStockBrands\(\)/);
+  assert.match(home, /localBusinessJsonLd\([\s\S]*google,\s*offeredBrands\)/);
+
+  // getPublicStockBrands reaproveita o cache de getStockCatalogLinks (PUBLIC_SITEMAP_VEHICLE_WHERE + PUBLIC_CACHE)
+  const helperBlock = vehicles.slice(
+    vehicles.indexOf("export const getPublicStockBrands"),
+    vehicles.indexOf("export const getPublicStockBrands") + 320,
+  );
+  assert.match(helperBlock, /getStockCatalogLinks\(\)/);
+  assert.match(helperBlock, /normalizeOfferedBrands/);
 });

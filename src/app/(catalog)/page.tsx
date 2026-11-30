@@ -33,7 +33,7 @@ import { getGoogleReviews, getPublishedFaq } from "@/lib/site-content";
 import { getPublicSite } from "@/lib/site-settings";
 import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
-import { getFeaturedVehicles, getTestimonials } from "@/lib/vehicles";
+import { getFeaturedVehicles, getPublicStockBrands, getTestimonials } from "@/lib/vehicles";
 import { MAX_HOME_FEATURED } from "@/lib/featured";
 import { HOME_SEO_DESCRIPTION, HOME_SEO_TITLE } from "@/lib/seo-local";
 
@@ -444,12 +444,16 @@ export default async function HomePage() {
 
 // Dados abaixo da dobra não bloqueiam a busca e as capas do estoque.
 async function HomeTestimonials({ publicSite }: { publicSite: Awaited<ReturnType<typeof getPublicSite>> }) {
-  const data = await Promise.all([getTestimonials(6), getGoogleReviews()]).catch(error => {
+  const data = await Promise.all([
+    getTestimonials(6),
+    getGoogleReviews(),
+    getPublicStockBrands(),
+  ]).catch(error => {
     console.error("[home] falha ao carregar depoimentos:", error);
     return null;
   });
   if (!data) return null;
-  const [testimonials, google] = data;
+  const [testimonials, google, offeredBrands] = data;
   const reviews = testimonials.filter(item => !String(item.id).startsWith("seed-"));
   return <>
     {reviews.length > 0 ? <JsonLd data={localBusinessJsonLd(publicSite, reviews.map(item => ({
@@ -457,7 +461,7 @@ async function HomeTestimonials({ publicSite }: { publicSite: Awaited<ReturnType
       city: item.city,
       message: item.message,
       rating: item.rating,
-    })), google)} /> : null}
+    })), google, offeredBrands)} /> : null}
     <div className="mt-4"><Testimonials items={testimonials} /></div>
   </>;
 }
