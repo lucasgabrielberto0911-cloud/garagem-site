@@ -16,11 +16,13 @@ test("card do estoque: WhatsApp largo com 44 px e coração discreto sem texto",
   expect(waBox.height).toBeGreaterThanOrEqual(44);
   expect(waBox.width).toBeGreaterThanOrEqual(cardBox.width - 2);
   expect(await whatsapp.evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(14);
+  const photoBox = (await card.locator(".listing-card-photo").boundingBox())!;
   const save = card.getByRole("button", { name: /^Salvar/ });
   await expect(save).toHaveText("");
   const saveBox = (await save.boundingBox())!;
-  expect(saveBox.height).toBeGreaterThanOrEqual(40);
-  expect(saveBox.width).toBeGreaterThanOrEqual(40);
+  expect(saveBox.height).toBeGreaterThanOrEqual(44);
+  expect(saveBox.width).toBeGreaterThanOrEqual(44);
+  expect(saveBox.y).toBeGreaterThanOrEqual(photoBox.y + photoBox.height - 1);
   await save.click();
   await expect(card.getByRole("button", { name: /^Remover/ })).toHaveAttribute("aria-pressed", "true");
 });
