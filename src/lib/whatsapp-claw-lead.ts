@@ -2,6 +2,7 @@ import { formatPhoneBR } from "@/lib/format";
 import {
   WANTED_LEAD_SOURCE,
   WHATSAPP_CLAW_SOURCE,
+  isPurchaseFunnelSource,
 } from "@/lib/leads";
 import { normalizeBrazilPhone } from "@/lib/phone-br";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +11,10 @@ const CLOSED_LEAD_STATUSES = ["fechado", "perdido"] as const;
 const DEFAULT_CLAW_VEHICLE_INFO = "Interesse via WhatsApp da loja";
 const CLAW_NOTE_DEDUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 const CLAW_NOTE_DEDUP_TAKE = 15;
+
+function isClosedLeadStatus(status: string): boolean {
+  return (CLOSED_LEAD_STATUSES as readonly string[]).includes(status);
+}
 
 export class WhatsAppClawInputError extends Error {
   constructor(message: string) {
@@ -190,11 +195,27 @@ export async function upsertWhatsAppClawLead(
       const resolvedInterest = input.interest || resolvedVehicleLabel;
 
       let existing: MatchedLead | null = null;
+      let waChatIdToAssign: string | null = input.waChatId;
       if (input.waChatId) {
-        existing = await tx.leadVenda.findUnique({
+        const byWaChatId = await tx.leadVenda.findUnique({
           where: { waChatId: input.waChatId },
           select: LEAD_SELECT,
         });
+        if (byWaChatId) {
+          if (isClosedLeadStatus(byWaChatId.status)) {
+            // Libera o waChatId do lead encerrado na mesma transação para abrir um novo lead de compra.
+            await tx.leadVenda.update({
+              where: { id: byWaChatId.id },
+              data: { waChatId: null },
+              select: { id: true },
+            });
+          } else if (isPurchaseFunnelSource(byWaChatId.source)) {
+            existing = byWaChatId;
+          } else {
+            // Nunca mistura lead fora do funil de compra (ex.: avaliação `vender`) com compra.
+            waChatIdToAssign = null;
+          }
+        }
       }
 
       if (!existing && !forceLookupByWaChatId) {
@@ -233,8 +254,8 @@ export async function upsertWhatsAppClawLead(
         if (!existing.phoneNormalized) {
           updateData.phoneNormalized = input.phoneNormalized;
         }
-        if (input.waChatId && !existing.waChatId) {
-          updateData.waChatId = input.waChatId;
+        if (waChatIdToAssign && !existing.waChatId) {
+          updateData.waChatId = waChatIdToAssign;
         }
         if (resolvedInterest) {
           updateData.vehicleInfo = resolvedInterest;
@@ -291,7 +312,7 @@ export async function upsertWhatsAppClawLead(
           name: input.name,
           phone: input.phoneNormalized,
           phoneNormalized: input.phoneNormalized,
-          waChatId: input.waChatId,
+          waChatId: waChatIdToAssign,
           lastInboundAt: input.lastInboundAt,
           vehicleInfo: resolvedInterest || DEFAULT_CLAW_VEHICLE_INFO,
           interestVehicleId: resolvedVehicleId,

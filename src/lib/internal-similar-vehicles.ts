@@ -1,9 +1,13 @@
 import { embedNvidia, rerankNvidia } from "@/lib/admin-ai/nvidia-client";
-import { redactPurchaseText } from "@/lib/admin-ai/redact";
+import {
+  redactPersonNamesForSearch,
+  redactPurchaseText,
+} from "@/lib/admin-ai/redact";
 import { formatCurrencyBRL, formatNumberBR } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import {
   PUBLIC_SITEMAP_VEHICLE_WHERE,
+  isPublicStockVehicle,
   isSoldOrAwaitingDelivery,
 } from "@/lib/public-stock";
 import { site } from "@/lib/site";
@@ -88,17 +92,25 @@ export type SimilarVehicleOutput = {
   url: string;
 };
 
-/** Remove qualquer vestígio de dado pessoal antes de enviar texto livre à NVIDIA. */
+function stripRedactionPlaceholders(value: string): string {
+  return value
+    .replace(/\[[^\]]+\s+removid[oa]\]/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Remove qualquer vestígio de dado pessoal (incluindo nomes próprios) antes de enviar texto livre à NVIDIA. */
 export function sanitizePublicSearchText(value: string, maxLength = 300): string {
   const withoutControls = value
     .replace(/[\u0000-\u001F\u007F]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  const redacted = redactPurchaseText(withoutControls)
-    .replace(/\[[^\]]+\s+removid[oa]\]/gi, " ")
+  const redacted = stripRedactionPlaceholders(redactPurchaseText(withoutControls));
+  const withoutNames = redactPersonNamesForSearch(redacted)
+    .replace(/(?:^|[\s])[,;:]+(?=\s|$)/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return redacted.slice(0, maxLength);
+  return withoutNames.slice(0, maxLength);
 }
 
 export function parseSimilarVehiclesInput(raw: unknown): {
@@ -162,10 +174,20 @@ export function buildPublicVehiclePassage(
     vehicle.accessories.length
       ? `Itens: ${vehicle.accessories.slice(0, 12).join(", ")}`
       : "",
-    vehicle.description ? vehicle.description.slice(0, 240) : "",
+    vehicle.description
+      ? sanitizePublicSearchText(vehicle.description.slice(0, 240), 240)
+      : "",
   ].filter(Boolean);
 
-  return sanitizePublicSearchText(parts.join(" · "), 900);
+  return stripRedactionPlaceholders(
+    redactPurchaseText(
+      parts
+        .join(" · ")
+        .replace(/[\u0000-\u001F\u007F]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim(),
+    ),
+  ).slice(0, 900);
 }
 
 export function cosineSimilarity(a: number[], b: number[]): number {
@@ -192,11 +214,14 @@ export async function findSimilarPublicVehicles(
 
   let referencePassage = "";
   if (vehicleId) {
-    const reference = await prisma.vehicle.findUnique({
-      where: { id: vehicleId },
+    const reference = await prisma.vehicle.findFirst({
+      where: {
+        id: vehicleId,
+        ...PUBLIC_SITEMAP_VEHICLE_WHERE,
+      },
       select: PUBLIC_SIMILAR_VEHICLE_SELECT,
     });
-    if (!reference || reference.historical) {
+    if (!reference || !isPublicStockVehicle(reference)) {
       if (!query) {
         throw new SimilarVehiclesNotFoundError(
           "Veículo de referência não encontrado.",

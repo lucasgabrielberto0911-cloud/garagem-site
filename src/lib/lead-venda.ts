@@ -1,6 +1,7 @@
 import { withAdminStorageLock } from "@/lib/admin-storage-lock";
 import type { LeadVenda, Prisma } from "@prisma/client";
 import { WHATSAPP_CLAW_SOURCE } from "@/lib/leads";
+import { normalizeBrazilPhone } from "@/lib/phone-br";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { prisma } from "@/lib/prisma";
 
@@ -137,6 +138,7 @@ export async function createLeadVenda(data: {
   requestId?: string | null;
 }) {
   const requestKey = normalizeRequestKey(data.requestKey ?? data.requestId);
+  const phoneNormalized = normalizeBrazilPhone(data.phone);
   try {
     if (requestKey) {
       const existing = await prisma.leadVenda.findUnique({
@@ -152,6 +154,7 @@ export async function createLeadVenda(data: {
           requestKey,
           name: data.name,
           phone: data.phone,
+          phoneNormalized,
           vehicleInfo: data.vehicleInfo,
           plate: data.plate ?? undefined,
           km: data.km,

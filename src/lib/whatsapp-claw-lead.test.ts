@@ -146,6 +146,12 @@ function setupInMemoryDb(
       update: async (args: { where: { id: string }; data: Partial<StoredLead> }) => {
         const idx = leads.findIndex((l) => l.id === args.where.id);
         if (idx === -1) throw new Error("NOT_FOUND");
+        if (
+          args.data.waChatId &&
+          leads.some((l, i) => i !== idx && l.waChatId === args.data.waChatId)
+        ) {
+          throw Object.assign(new Error("Unique constraint"), { code: "P2002" });
+        }
         leads[idx] = { ...leads[idx]!, ...args.data };
         return { id: leads[idx]!.id };
       },
@@ -434,6 +440,130 @@ test("se o lead de compra anterior estiver fechado ou perdido, abre novo lead wh
   assert.equal((await resLost.json()).created, true);
 
   assert.equal(db.leads.length, 4);
+});
+
+test("lead fechado ou perdido com o mesmo waChatId libera o waChatId antigo e abre lead novo de compra (sem misturar com vender)", async (t) => {
+  const closedChatId = "5527996665544@s.whatsapp.net";
+  const lostChatId = "5527995554433@s.whatsapp.net";
+  const db = setupInMemoryDb(t, {
+    leads: [
+      {
+        id: "lead-fechado-wa",
+        name: "Ana",
+        phone: "27996665544",
+        phoneNormalized: "27996665544",
+        waChatId: closedChatId,
+        vehicleInfo: "Onix 2020",
+        interestVehicleId: null,
+        status: "fechado",
+        source: WHATSAPP_CLAW_SOURCE,
+        lastInboundAt: new Date("2026-10-10T10:00:00Z"),
+        photoUrls: [],
+        createdAt: new Date("2026-10-10T10:00:00Z"),
+      },
+      {
+        id: "lead-vender-mesmo-fone",
+        name: "Ana Avaliação",
+        phone: "27996665544",
+        phoneNormalized: "27996665544",
+        waChatId: null,
+        vehicleInfo: "Celta 2015",
+        interestVehicleId: null,
+        status: "novo",
+        source: "vender",
+        lastInboundAt: null,
+        photoUrls: [],
+        createdAt: new Date("2026-11-25T10:00:00Z"),
+      },
+      {
+        id: "lead-perdido-wa",
+        name: "Bruno",
+        phone: "27995554433",
+        phoneNormalized: "27995554433",
+        waChatId: lostChatId,
+        vehicleInfo: "Polo 2021",
+        interestVehicleId: null,
+        status: "perdido",
+        source: WHATSAPP_CLAW_SOURCE,
+        lastInboundAt: new Date("2026-10-12T10:00:00Z"),
+        photoUrls: [],
+        createdAt: new Date("2026-10-12T10:00:00Z"),
+      },
+    ],
+  });
+
+  // 1. Lead fechado com waChatId preenchido -> libera waChatId do antigo e cria lead novo de compra (sem tocar no vender).
+  const resClosed = await POST(
+    clawRequest({
+      name: "Ana",
+      phone: "27996665544",
+      waChatId: closedChatId,
+      interest: "Tracker 2023",
+      note: "Voltou no WhatsApp querendo outro carro",
+    }),
+  );
+  assert.equal(resClosed.status, 201);
+  const closedJson = await resClosed.json();
+  assert.equal(closedJson.ok, true);
+  assert.equal(closedJson.created, true);
+  assert.equal(closedJson.duplicate, false);
+  assert.notEqual(closedJson.id, "lead-fechado-wa");
+  assert.notEqual(closedJson.id, "lead-vender-mesmo-fone");
+
+  const oldClosed = db.leads.find((l) => l.id === "lead-fechado-wa")!;
+  assert.equal(oldClosed.waChatId, null);
+  assert.equal(oldClosed.status, "fechado");
+  assert.equal(oldClosed.vehicleInfo, "Onix 2020");
+
+  const venderLead = db.leads.find((l) => l.id === "lead-vender-mesmo-fone")!;
+  assert.equal(venderLead.source, "vender");
+  assert.equal(venderLead.waChatId, null);
+
+  const newFromClosed = db.leads.find((l) => l.id === closedJson.id)!;
+  assert.equal(newFromClosed.waChatId, closedChatId);
+  assert.equal(newFromClosed.source, WHATSAPP_CLAW_SOURCE);
+  assert.equal(newFromClosed.status, "novo");
+  assert.equal(newFromClosed.vehicleInfo, "Tracker 2023");
+
+  // 2. Nova mensagem na mesma conversa (agora aberta) continua fazendo dedupe no novo lead.
+  const resFollowUp = await POST(
+    clawRequest({
+      phone: "27996665544",
+      waChatId: closedChatId,
+      note: "Tem Tracker branco?",
+    }),
+  );
+  assert.equal(resFollowUp.status, 200);
+  const followUpJson = await resFollowUp.json();
+  assert.equal(followUpJson.id, closedJson.id);
+  assert.equal(followUpJson.created, false);
+  assert.equal(followUpJson.duplicate, true);
+
+  // 3. Lead perdido com waChatId preenchido -> libera waChatId do antigo e cria lead novo.
+  const resLost = await POST(
+    clawRequest({
+      name: "Bruno",
+      phone: "27995554433",
+      waChatId: lostChatId,
+      interest: "Virtus 2022",
+      note: "Retomou interesse",
+    }),
+  );
+  assert.equal(resLost.status, 201);
+  const lostJson = await resLost.json();
+  assert.equal(lostJson.created, true);
+  assert.equal(lostJson.duplicate, false);
+  assert.notEqual(lostJson.id, "lead-perdido-wa");
+
+  const oldLost = db.leads.find((l) => l.id === "lead-perdido-wa")!;
+  assert.equal(oldLost.waChatId, null);
+  assert.equal(oldLost.status, "perdido");
+
+  const newFromLost = db.leads.find((l) => l.id === lostJson.id)!;
+  assert.equal(newFromLost.waChatId, lostChatId);
+  assert.equal(newFromLost.source, WHATSAPP_CLAW_SOURCE);
+  assert.equal(newFromLost.status, "novo");
+  assert.equal(db.leads.length, 5);
 });
 
 test("waChatId existente atualiza o mesmo lead e nota idêntica repetida é idempotente", async (t) => {

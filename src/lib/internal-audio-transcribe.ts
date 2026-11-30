@@ -91,7 +91,86 @@ function resolveSafeAudioFilename(
   return `audio.${ext}`;
 }
 
-function validateAudioBlob(file: Blob, rawName?: string): string {
+const UNSUPPORTED_AUDIO_MESSAGE =
+  "Formato não suportado. Envie apenas arquivo de áudio.";
+
+function hasPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
+  if (bytes.length < prefix.length) return false;
+  for (let i = 0; i < prefix.length; i++) {
+    if (bytes[i] !== prefix[i]) return false;
+  }
+  return true;
+}
+
+/**
+ * Rejeita documentos óbvios (PDF, ZIP/DOCX/XLSX, DOC/OLE2, RTF, imagens e HTML/XML)
+ * mesmo quando enviados com extensão ou MIME de áudio.
+ */
+function isDisguisedDocumentBytes(head: Uint8Array): boolean {
+  if (head.length === 0) return false;
+
+  // PDF (%PDF) no início do arquivo.
+  if (hasPrefix(head, [0x25, 0x50, 0x44, 0x46])) return true;
+  // ZIP / DOCX / XLSX / PPTX / ODT (PK\x03\x04, PK\x05\x06, PK\x07\x08).
+  if (
+    hasPrefix(head, [0x50, 0x4b, 0x03, 0x04]) ||
+    hasPrefix(head, [0x50, 0x4b, 0x05, 0x06]) ||
+    hasPrefix(head, [0x50, 0x4b, 0x07, 0x08])
+  ) {
+    return true;
+  }
+  // Office antigo (DOC/XLS/PPT - OLE2).
+  if (hasPrefix(head, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) {
+    return true;
+  }
+  // RTF ({\rtf).
+  if (hasPrefix(head, [0x7b, 0x5c, 0x72, 0x74, 0x66])) return true;
+  // Imagens comuns (CNH/CRLV/RG foto disfarçada): PNG, JPEG, GIF, WebP (sem confundir com RIFF/WAVE).
+  if (
+    hasPrefix(head, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) ||
+    hasPrefix(head, [0xff, 0xd8, 0xff]) ||
+    hasPrefix(head, [0x47, 0x49, 0x46, 0x38, 0x37, 0x61]) ||
+    hasPrefix(head, [0x47, 0x49, 0x46, 0x38, 0x39, 0x61])
+  ) {
+    return true;
+  }
+  if (
+    head.length >= 12 &&
+    hasPrefix(head, [0x52, 0x49, 0x46, 0x46]) &&
+    head[8] === 0x57 &&
+    head[9] === 0x45 &&
+    head[10] === 0x42 &&
+    head[11] === 0x50
+  ) {
+    return true;
+  }
+
+  // Ignora BOM UTF-8 e espaços iniciais para pegar %PDF ou HTML/XML/SVG com prefixo em branco.
+  let offset = 0;
+  if (hasPrefix(head, [0xef, 0xbb, 0xbf])) offset = 3;
+  while (
+    offset < head.length &&
+    (head[offset] === 0x20 ||
+      head[offset] === 0x09 ||
+      head[offset] === 0x0a ||
+      head[offset] === 0x0d)
+  ) {
+    offset++;
+  }
+  if (offset < head.length) {
+    const ascii = String.fromCharCode(...head.subarray(offset, Math.min(head.length, offset + 16)));
+    if (
+      ascii.startsWith("%PDF") ||
+      /^(?:<!doctype|<html|<\?xml|<svg)/i.test(ascii)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function validateAudioBlob(file: Blob, rawName?: string): Promise<string> {
   if (file.size <= 0) {
     throw new AudioTranscribeInputError("Arquivo de áudio vazio.");
   }
@@ -107,10 +186,14 @@ function validateAudioBlob(file: Blob, rawName?: string): string {
     (mime === "" || mime === "application/octet-stream") &&
     ALLOWED_AUDIO_EXTENSIONS.has(ext);
   if (!mimeAllowed && !octetStreamWithAudioExt) {
-    throw new AudioTranscribeInputError(
-      "Formato não suportado. Envie apenas arquivo de áudio.",
-    );
+    throw new AudioTranscribeInputError(UNSUPPORTED_AUDIO_MESSAGE);
   }
+
+  const head = new Uint8Array(await file.slice(0, 32).arrayBuffer());
+  if (isDisguisedDocumentBytes(head)) {
+    throw new AudioTranscribeInputError(UNSUPPORTED_AUDIO_MESSAGE);
+  }
+
   return resolveSafeAudioFilename(rawName, mime);
 }
 
@@ -122,7 +205,7 @@ export async function transcribeAudioWithOpenAI(
   file: Blob,
   rawFilename?: string,
 ): Promise<{ text: string }> {
-  const safeFilename = validateAudioBlob(file, rawFilename);
+  const safeFilename = await validateAudioBlob(file, rawFilename);
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
     throw new AudioTranscribeUnavailableError(

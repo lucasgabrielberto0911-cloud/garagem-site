@@ -89,6 +89,23 @@ test("transcrição valida multipart, arquivo vazio e rejeita documentos/PDF (40
   });
   assert.equal((await POST(multipartAudioRequest("file", pdfDoc))).status, 400);
 
+  // PDF disfarçado com nome audio.ogg e MIME audio/ogg deve ser rejeitado sem chamar OpenAI/NVIDIA.
+  const disguisedPdf = new File(["%PDF-1.4\n1 0 obj\n<<>>\nendobj"], "audio.ogg", {
+    type: "audio/ogg",
+  });
+  const disguisedPdfRes = await POST(multipartAudioRequest("file", disguisedPdf));
+  assert.equal(disguisedPdfRes.status, 400);
+  const disguisedPdfJson = await disguisedPdfRes.json();
+  assert.match(disguisedPdfJson.error, /Formato não suportado/);
+
+  // Documento ZIP/DOCX disfarçado como audio.ogg também é rejeitado.
+  const disguisedDocx = new File(
+    [new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x14, 0x00, 0x06, 0x00])],
+    "audio.ogg",
+    { type: "audio/ogg" },
+  );
+  assert.equal((await POST(multipartAudioRequest("file", disguisedDocx))).status, 400);
+
   assert.equal(fetchSpy.mock.callCount(), 0);
 });
 

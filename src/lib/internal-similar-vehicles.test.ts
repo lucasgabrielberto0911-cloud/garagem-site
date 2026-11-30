@@ -10,6 +10,7 @@ import {
 } from "./admin-ai/nvidia-client";
 import {
   buildPublicVehiclePassage,
+  sanitizePublicSearchText,
   type PublicSimilarVehicleRow,
 } from "./internal-similar-vehicles";
 import { prisma } from "./prisma";
@@ -183,14 +184,63 @@ test("parecidos usa Embed + Rerank apenas no estoque disponível e devolve forma
   assert.equal(calls.length, 3);
 });
 
-test("parecidos nunca envia dados pessoais de cliente nem preço de veículo vendido para a NVIDIA", async (t) => {
+test("sanitizePublicSearchText remove nomes próprios típicos e PII preservando marca/modelo", () => {
+  const kicksQuery = sanitizePublicSearchText("João Silva quer um Kicks");
+  assert.ok(!kicksQuery.includes("João"), kicksQuery);
+  assert.ok(!kicksQuery.includes("Silva"), kicksQuery);
+  assert.ok(kicksQuery.includes("Kicks"), kicksQuery);
+
+  const civicQuery = sanitizePublicSearchText(
+    "Maria da Silva procura Honda Civic Touring automático",
+  );
+  assert.ok(!civicQuery.includes("Maria"), civicQuery);
+  assert.ok(!civicQuery.includes("Silva"), civicQuery);
+  assert.ok(civicQuery.includes("Honda Civic Touring"), civicQuery);
+
+  const hb20Query = sanitizePublicSearchText(
+    "Pedro Henrique de Souza quer HB20 2022 telefone (27) 99999-1234 maria@exemplo.com CPF 123.456.789-01",
+  );
+  for (const forbidden of [
+    "Pedro",
+    "Henrique",
+    "Souza",
+    "99999",
+    "maria@exemplo.com",
+    "123.456",
+  ]) {
+    assert.ok(!hb20Query.includes(forbidden), `Vazou ${forbidden} em: ${hb20Query}`);
+  }
+  assert.ok(hb20Query.includes("HB20"), hb20Query);
+
+  const uncommonName = sanitizePublicSearchText(
+    "Waldemar Mendonça procura Nissan Kicks Advance 1.6 CVT",
+  );
+  assert.ok(!uncommonName.includes("Waldemar"), uncommonName);
+  assert.ok(!uncommonName.includes("Mendonça"), uncommonName);
+  assert.ok(uncommonName.includes("Nissan Kicks Advance 1.6 CVT"), uncommonName);
+
+  const lowerName = sanitizePublicSearchText("joão silva quer um kicks");
+  assert.ok(!lowerName.includes("joão"), lowerName);
+  assert.ok(!lowerName.includes("silva"), lowerName);
+  assert.ok(lowerName.includes("kicks"), lowerName);
+
+  const introName = sanitizePublicSearchText("meu nome é Carlos Eduardo quero um Corolla");
+  assert.ok(!introName.includes("Carlos"), introName);
+  assert.ok(!introName.includes("Eduardo"), introName);
+  assert.ok(introName.includes("Corolla"), introName);
+});
+
+test("parecidos nunca envia nome de cliente, PII nem texto de veículo vendido para a NVIDIA", async (t) => {
   const soldRef: PublicSimilarVehicleRow = {
     ...stock[0]!,
     id: "cm00000000000000000000099",
+    brand: "Renault",
+    model: "Captur",
+    description: "Texto secreto de carro vendido",
     status: "vendido",
     price: 99999,
   };
-  mockPrismaMethod(t, prisma.vehicle, "findUnique", async () => soldRef);
+  const findFirst = mockPrismaMethod(t, prisma.vehicle, "findFirst", async () => soldRef);
   mockPrismaMethod(t, prisma.vehicle, "findMany", async () => [stock[1]!]);
 
   const sentBodies: string[] = [];
@@ -203,11 +253,11 @@ test("parecidos nunca envia dados pessoais de cliente nem preço de veículo ven
     return Response.json({ rankings: [{ index: 0, logit: 2.5 }] });
   });
 
-  // Passa dado pessoal misturado na query e campos extras proibidos no JSON.
+  // Passa nome solto sem prefixo, dado pessoal misturado na query, vehicleId vendido e campos extras proibidos.
   const res = await POST(
     req({
       query:
-        "SUV automático Cliente: João Silva CPF 123.456.789-01 (27) 99999-1234 teste@exemplo.com placa ABC1D23",
+        "João Silva quer um Kicks automático CPF 123.456.789-01 (27) 99999-1234 teste@exemplo.com placa ABC1D23",
       vehicleId: soldRef.id,
       name: "Maria Secreta",
       phone: "27988887777",
@@ -216,7 +266,14 @@ test("parecidos nunca envia dados pessoais de cliente nem preço de veículo ven
   );
   assert.equal(res.status, 200);
 
+  // Confirma que a busca da referência exige estoque público disponível (status disponivel, historical false).
+  const refWhere = (findFirst.mock.calls[0]!.arguments[0] as { where: Record<string, unknown> }).where;
+  assert.equal(refWhere.id, soldRef.id);
+  assert.equal(refWhere.status, "disponivel");
+  assert.equal(refWhere.historical, false);
+
   const combined = sentBodies.join("\n");
+  assert.ok(combined.includes("Kicks"), "Modelo da busca deve ser preservado");
   for (const forbidden of [
     "João",
     "Silva",
@@ -228,11 +285,36 @@ test("parecidos nunca envia dados pessoais de cliente nem preço de veículo ven
     "teste@exemplo.com",
     "ABC1D23",
     "99.999",
-    "99999",
+    "Captur",
+    "Texto secreto de carro vendido",
   ]) {
     assert.ok(!combined.includes(forbidden), `Dado proibido enviado à NVIDIA: ${forbidden}`);
   }
   assert.ok(!buildPublicVehiclePassage(soldRef).includes("99.999"));
+});
+
+test("parecidos com vehicleId vendido e sem query responde 404 sem chamar a NVIDIA", async (t) => {
+  const soldRef: PublicSimilarVehicleRow = {
+    ...stock[0]!,
+    id: "cm00000000000000000000088",
+    status: "vendido",
+    historical: false,
+  };
+  const findFirst = mockPrismaMethod(t, prisma.vehicle, "findFirst", async () => soldRef);
+  const fetchSpy = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("Não deveria chamar NVIDIA para referência vendida");
+  });
+
+  const res = await POST(req({ vehicleId: soldRef.id }));
+  assert.equal(res.status, 404);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.match(body.error, /não encontrado/i);
+  assert.equal(fetchSpy.mock.callCount(), 0);
+
+  const refWhere = (findFirst.mock.calls[0]!.arguments[0] as { where: Record<string, unknown> }).where;
+  assert.equal(refWhere.status, "disponivel");
+  assert.equal(refWhere.historical, false);
 });
 
 test("parecidos retorna 503 claro sem chave NVIDIA ou quando provedor falha, sem vazar segredo", async (t) => {

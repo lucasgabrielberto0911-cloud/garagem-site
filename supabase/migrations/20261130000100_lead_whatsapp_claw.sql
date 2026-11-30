@@ -8,6 +8,40 @@ BEGIN;
 ALTER TABLE "LeadVenda"
   ADD COLUMN IF NOT EXISTS "phoneNormalized" TEXT;
 
+-- Backfill idempotente dos leads já existentes sem alterar "phone" original.
+-- Mesma regra de normalizeBrazilPhone (src/lib/phone-br.ts):
+-- só dígitos; 12/13 dígitos começando com 55 removem o 55; só 10 ou 11 dígitos;
+-- DDD 11-99 (não começa com 0); 11 dígitos com 9 após DDD; 10 dígitos com 3º dígito 2-5.
+-- Linhas inválidas permanecem NULL.
+WITH normalized AS (
+  SELECT
+    id,
+    CASE
+      WHEN char_length(digits) IN (12, 13) AND left(digits, 2) = '55'
+        THEN substr(digits, 3)
+      ELSE digits
+    END AS national
+  FROM (
+    SELECT
+      id,
+      regexp_replace(coalesce("phone", ''), '[^0-9]', '', 'g') AS digits
+    FROM "LeadVenda"
+    WHERE "phoneNormalized" IS NULL
+      AND "phone" IS NOT NULL
+      AND "phone" <> ''
+  ) raw_digits
+)
+UPDATE "LeadVenda" AS l
+SET "phoneNormalized" = n.national
+FROM normalized AS n
+WHERE l.id = n.id
+  AND l."phoneNormalized" IS NULL
+  AND left(n.national, 2) <> '10'
+  AND (
+    n.national ~ '^[1-9][0-9]9[0-9]{8}$'
+    OR n.national ~ '^[1-9][0-9][2-5][0-9]{7}$'
+  );
+
 -- Identificador estável da conversa no WhatsApp (JID), quando o Claw informar.
 ALTER TABLE "LeadVenda"
   ADD COLUMN IF NOT EXISTS "waChatId" TEXT;
