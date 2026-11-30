@@ -73,6 +73,16 @@ export function cardImageLoadingPlan(index: number, priorityCount: number): Card
   };
 }
 
+/**
+ * Prefetch automático da ficha só para os cards da 1ª dobra (`index < priorityCount`).
+ * Os demais cards ficam com `prefetch={false}` para não baixar 12+ fichas no scroll.
+ */
+export function shouldPrefetchCardLink(index: number, priorityCount: number): boolean {
+  if (!Number.isFinite(index) || !Number.isFinite(priorityCount)) return false;
+  const safeCount = Math.max(0, Math.floor(priorityCount));
+  return safeCount > 0 && index >= 0 && index < safeCount;
+}
+
 export type VehicleCardPhoto = {
   url: string;
   thumbnailUrl?: string | null;

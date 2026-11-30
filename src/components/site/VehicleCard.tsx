@@ -67,6 +67,7 @@ export function VehicleCard({
   eager = false,
   preloadImage,
   decoding,
+  prefetch = false,
   returnTo,
   showDestaque = false,
   hideInterest = false,
@@ -77,6 +78,8 @@ export function VehicleCard({
   eager?: boolean;
   preloadImage?: boolean;
   decoding?: "sync" | "async" | "auto";
+  /** Habilita prefetch da ficha só para os cards da 1ª dobra (padrão: desligado). */
+  prefetch?: boolean;
   returnTo?: string;
   showDestaque?: boolean;
   /** Ficha: o card só abre o anúncio, sem a faixa "Tenho interesse". */
@@ -123,6 +126,7 @@ export function VehicleCard({
       <StockVehicleLink
         href={display.path}
         returnTo={returnTo}
+        prefetch={prefetch}
         className="listing-card-main"
       >
         <div className="listing-card-photo relative aspect-[4/3] overflow-hidden" data-vehicle-photo="">
