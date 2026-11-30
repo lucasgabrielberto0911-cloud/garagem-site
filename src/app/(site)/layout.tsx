@@ -14,13 +14,19 @@ import { publicPhotoR2Origin } from "@/lib/public-photo-url";
 import { localBusinessJsonLd } from "@/lib/seo";
 import { getGoogleReviews } from "@/lib/site-content";
 import { getPublicSite } from "@/lib/site-settings";
+import { getPublicStockBrands } from "@/lib/vehicles";
 
 async function SiteJsonLd() {
-  const [publicSite, google] = await Promise.all([
+  const [publicSite, google, offeredBrands] = await Promise.all([
     getPublicSite(),
     getGoogleReviews(),
+    getPublicStockBrands(),
   ]);
-  return <JsonLd data={localBusinessJsonLd(publicSite, undefined, google)} />;
+  return (
+    <JsonLd
+      data={localBusinessJsonLd(publicSite, undefined, google, offeredBrands)}
+    />
+  );
 }
 
 export default function SiteLayout({
