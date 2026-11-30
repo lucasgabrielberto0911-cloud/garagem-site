@@ -183,12 +183,12 @@ test("cards no estoque e na home têm botão Tenho interesse fora da foto e fora
     ),
   );
 
-  // Não aninha <a> dentro de <a> e não cobre a foto (.listing-card-photo)
+  // Não aninha <a> dentro de <a> e não cobre a foto (.listing-card-photo) nem com WhatsApp nem com favorito
   const mainLink = stockHtml.match(/<a[^>]*data-stock-card[^>]*>([\s\S]*?)<\/a>/)?.[1] ?? "";
   assert.ok(mainLink.length > 0);
-  assert.doesNotMatch(mainLink, /<a\b|Tenho interesse|wa\.me/);
+  assert.doesNotMatch(mainLink, /<a\b|Tenho interesse|wa\.me|<button/);
   const photoDiv = stockHtml.match(/<div[^>]*data-vehicle-photo[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? "";
-  assert.doesNotMatch(photoDiv, /Tenho interesse|wa\.me/);
+  assert.doesNotMatch(photoDiv, /Tenho interesse|wa\.me|vehicle-card-favorite|nos favoritos|<button/);
 
   // Acessibilidade e mensagem no card do estoque
   const stockWaHref = stockHtml.match(/href="(https:\/\/wa\.me\/5527996330706\?[^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
