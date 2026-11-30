@@ -847,22 +847,32 @@ export function getStockVehicles(filters: StockFilters) {
 
 const STOCK_CATALOG_SELECT = {
   id: true,
+  category: true,
   brand: true,
   model: true,
   version: true,
   yearModel: true,
   price: true,
+  status: true,
   createdAt: true,
+  photos: {
+    orderBy: { order: "asc" as const },
+    take: 1,
+    select: { url: true },
+  },
 } as const;
 
 export type StockCatalogLink = {
   id: string;
+  category?: string;
   brand: string;
   model: string;
   version: string | null;
   yearModel: number;
   price: number;
+  status?: string;
   createdAt: Date | string;
+  photos?: Array<{ url: string }>;
 };
 
 /**

@@ -32,7 +32,11 @@ import {
   formatVehicleDisplay,
 } from "@/lib/vehicle-display";
 import { vehiclePath } from "@/lib/vehicle-slug";
-import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
+import {
+  isPublicStockVehicle,
+  isSoldOrAwaitingDelivery,
+  PUBLIC_STOCK_STATUS,
+} from "@/lib/public-stock";
 
 export {
   CITIES_DIRECTORY_PATH,
@@ -154,6 +158,31 @@ const VIN_CHASSIS_TOKEN =
   /\b(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/gi;
 
 const RENAVAM_DIGITS_TOKEN = /\b\d{9,11}\b/g;
+
+const CPF_TOKEN = /\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g;
+
+const PHONE_TOKEN =
+  /(?:\+?55[\s.-]?)?(?:\(\d{2}\)|\b\d{2}\b)[\s.-]*9?\d{4}[\s.-]\d{4}\b|\b9\d{4}[-\s]\d{4}\b|\b55\d{10,11}\b/g;
+
+function sanitizeItemListName(raw: string): string {
+  return collapseWhitespace(
+    raw
+      .replace(BRAZIL_PLATE_TOKEN, "")
+      .replace(VIN_CHASSIS_TOKEN, "")
+      .replace(CPF_TOKEN, "")
+      .replace(PHONE_TOKEN, "")
+      .replace(RENAVAM_DIGITS_TOKEN, ""),
+  );
+}
+
+function itemListCoverImage(
+  photos?: Array<{ url?: string | null }> | null,
+): string | undefined {
+  const raw = photos?.find((photo) => photo?.url?.trim())?.url?.trim();
+  if (!raw || /^(?:data|javascript|blob):/i.test(raw)) return undefined;
+  const resolved = absoluteHttpsUrl(publicVehiclePhotoSrc(raw));
+  return /^https?:\/\//i.test(resolved) ? resolved : undefined;
+}
 
 export function sanitizeVehicleJsonLdDescription(
   text: string | null | undefined,
@@ -469,29 +498,93 @@ export function websiteJsonLd() {
   };
 }
 
+export type ItemListVehicleInput = {
+  id: string;
+  brand: string;
+  model: string;
+  version: string | null;
+  yearModel: number;
+  price: number;
+  status?: string | null;
+  historical?: boolean | null;
+  category?: string | null;
+  photos?: Array<{ url?: string | null }> | null;
+};
+
+export type ItemListOffer = {
+  "@type": "Offer";
+  price: number;
+  priceCurrency: "BRL";
+  availability: string;
+  itemCondition: "https://schema.org/UsedCondition";
+  url: string;
+};
+
+export type ItemListVehicleItem = {
+  "@type": "Car" | "Motorcycle";
+  "@id": string;
+  name: string;
+  url: string;
+  image?: string;
+  offers: ItemListOffer;
+};
+
+export type ItemListElement = {
+  "@type": "ListItem";
+  position: number;
+  url: string;
+  name: string;
+  image?: string;
+  item?: ItemListVehicleItem;
+};
+
 export function itemListJsonLd(
-  items: Array<{
-    id: string;
-    brand: string;
-    model: string;
-    version: string | null;
-    yearModel: number;
-    price: number;
-  }>,
+  items: ItemListVehicleInput[],
   opts?: { name?: string; path?: string },
 ) {
   return {
     "@context": "https://schema.org",
     "@type": "ItemList",
     name: opts?.name ?? `Estoque em destaque — ${site.name}`,
-    url: absoluteUrl(opts?.path ?? "/estoque"),
+    url: absoluteHttpsUrl(opts?.path ?? "/estoque"),
     numberOfItems: items.length,
-    itemListElement: items.map((vehicle, index) => {
+    itemListElement: items.map((vehicle, index): ItemListElement => {
+      const path = vehiclePath(vehicle);
+      const url = absoluteHttpsUrl(path);
+      const name = sanitizeItemListName(buildVehicleFullLabel(vehicle));
+      const effectiveStatus = vehicle.status ?? PUBLIC_STOCK_STATUS;
+      const available = isPublicStockVehicle({
+        status: effectiveStatus,
+        historical: vehicle.historical,
+      });
+      const priceOk = available && hasPublishablePrice(vehicle.price);
+      const image = available ? itemListCoverImage(vehicle.photos) : undefined;
+
       return {
         "@type": "ListItem",
         position: index + 1,
-        url: absoluteUrl(vehiclePath(vehicle)),
-        name: buildVehicleFullLabel(vehicle),
+        url,
+        name,
+        ...(image ? { image } : {}),
+        ...(priceOk
+          ? {
+              item: {
+                "@type": vehicle.category === "moto" ? "Motorcycle" : "Car",
+                "@id": absoluteHttpsUrl(`${path}#veiculo`),
+                name,
+                url,
+                ...(image ? { image } : {}),
+                offers: {
+                  "@type": "Offer",
+                  price: vehicle.price,
+                  priceCurrency: "BRL",
+                  availability: vehicleAvailabilityUrl(effectiveStatus),
+                  itemCondition: "https://schema.org/UsedCondition",
+                  url,
+                },
+              },
+            }
+          : {}),
       };
     }),
   };
