@@ -112,6 +112,7 @@ test("controles da galeria ficam fora do palco da foto, sem cobrir o LCP, e aind
   assert.match(controlsHtml, /aria-live="polite"[^>]*>1\/5</);
   assert.doesNotMatch(controlsHtml, /\babsolute\b|\bfixed\b/);
   assert.doesNotMatch(controlsHtml, /\bbg-black\b|\bbg-asphalt\b/);
+  assert.doesNotMatch(controlsHtml, /\btext-xs\b/);
 
   // Com 1 foto: botão "Ampliar foto" fora do palco, sem setas nem contador.
   const singleHtml = renderToStaticMarkup(

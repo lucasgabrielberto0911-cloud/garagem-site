@@ -1022,6 +1022,7 @@ test("ficha não coloca voltar, breadcrumb nem controles da galeria em cima das 
 
   const breadcrumbBlock = page.slice(breadcrumbAt, page.indexOf("<FichaSectionAnchors", breadcrumbAt));
   assert.doesNotMatch(breadcrumbBlock, /\bhidden lg:block\b/);
+  assert.doesNotMatch(breadcrumbBlock, /\btext-xs\b/);
   assert.match(breadcrumbBlock, /<StockBackLink fallbackHref="\/estoque" \/>/);
   assert.match(breadcrumbBlock, /aria-label="Você está aqui"/);
 
@@ -1044,6 +1045,7 @@ test("ficha não coloca voltar, breadcrumb nem controles da galeria em cima das 
 
   const controlsSrc = gallery.slice(controlsStart, gallery.indexOf('hidden h-[4.25rem] lg:block'));
   assert.doesNotMatch(controlsSrc, /\babsolute\b/);
+  assert.doesNotMatch(controlsSrc, /\btext-xs\b/);
   assert.match(controlsSrc, /onClick=\{\(\) => setZoomOpen\(true\)\}/);
   assert.match(controlsSrc, /aria-label="Foto anterior"/);
   assert.match(controlsSrc, /aria-label="Próxima foto"/);
