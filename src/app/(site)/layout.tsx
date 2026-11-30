@@ -34,7 +34,7 @@ export default function SiteLayout({
       <div className="site-shell flex min-h-app-screen flex-col" data-stock-scroll="">
         <a
           href="#conteudo"
-          className="fixed left-4 top-0 z-[80] -translate-y-full bg-brand px-4 py-3 font-display text-sm font-semibold text-cream outline-none transition focus:translate-y-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
+          className="fixed left-4 top-0 z-[80] inline-flex min-h-11 -translate-y-full items-center bg-brand px-4 py-3 font-display text-sm font-semibold text-cream outline-none transition focus:translate-y-[calc(1rem+env(safe-area-inset-top,0px))] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cream"
         >
           Pular para o conteúdo
         </a>
