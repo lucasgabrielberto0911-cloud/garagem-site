@@ -4,12 +4,13 @@ import { JsonLd } from "@/components/JsonLd";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { Container, PageHeader, ButtonLink, WhatsAppButton } from "@/components/site/ui";
 import { getStockLandingHistory } from "@/lib/stock-landing-data";
+import { buildStockLandingMetadata } from "@/lib/stock-landing-metadata";
 import { canonicalSlugRedirect, stockLandingLinks, stockLandingCopy } from "@/lib/stock-landings";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getFeaturedVehicles, getVehiclesByIds } from "@/lib/vehicles";
 import { WantedVehicleCta } from "@/components/site/WantedVehicleCta";
-import { breadcrumbJsonLd, buildPageMetadata, faqJsonLd, itemListJsonLd, SERVICE_CITIES } from "@/lib/seo";
+import { breadcrumbJsonLd, faqJsonLd, itemListJsonLd, SERVICE_CITIES } from "@/lib/seo";
 import { site } from "@/lib/site";
 import { wantedVehicleHref } from "@/lib/wanted-vehicle-page";
 import { vehiclePath } from "@/lib/vehicle-slug";
@@ -32,24 +33,19 @@ export async function stockLandingMetadata(kind: "marca" | "modelo", slug: strin
     permanentRedirect(redirect);
   }
   const { path, link, rows } = await landing(kind, slug);
-  const copy = stockLandingCopy(kind, link.label, rows);
-  return buildPageMetadata({
-    title: `${link.label} seminovo em Linhares/ES | Garagem`,
-    description: `${copy.description} Confira ano, km e preço nas fichas.`,
-    path,
-    // Sem veículo disponível a página é fraca (só histórico): fora do índice.
-    noIndex: !rows.some(row => row.status === "disponivel"),
-  });
+  const ids = rows.filter(row => row.status === "disponivel").map(row => row.id);
+  const vehicles = ids.length ? await getVehiclesByIds(ids) : [];
+  return buildStockLandingMetadata({ kind, label: link.label, path, rows, vehicles });
 }
 export async function StockLanding({ kind, slug }: { kind: "marca" | "modelo"; slug: string }) {
   const { path, link, rows } = await landing(kind, slug);
   const copy = stockLandingCopy(kind, link.label, rows);
   const pedidoHref = wantedVehicleHref({ q: link.label });
   const ids = new Set(rows.filter(row => row.status === "disponivel").map(row => row.id));
-  const vehicles = ids.size ? await enrichVehiclesWithLqip(await getVehiclesByIds([...ids])) : [];
+  const vehicles = ids.size ? await enrichFirstPaintVehiclesWithLqip(await getVehiclesByIds([...ids]), HOME_PRIORITY_COUNT) : [];
   const sold = rows.filter(row => row.status === "vendido");
   // Sem estoque: mostra "Avise-me" no topo e opções parecidas em destaque.
-  const alternatives = vehicles.length ? [] : await enrichVehiclesWithLqip(await getFeaturedVehicles(3));
+  const alternatives = vehicles.length ? [] : await enrichFirstPaintVehiclesWithLqip(await getFeaturedVehicles(3), HOME_PRIORITY_COUNT);
   const faqs = [
     { question: `Como encontrar ${link.label} na Garagem?`, answer: copy.introduction },
     { question: "Os anúncios vendidos ainda estão à venda?", answer: "Não. O histórico registra veículos que já passaram pela loja, sem preço. Consulte o estoque para ver as opções atuais." },

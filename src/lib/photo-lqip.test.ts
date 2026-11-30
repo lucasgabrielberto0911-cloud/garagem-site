@@ -341,11 +341,21 @@ test("enrichFirstPaintVehiclesWithLqip aguarda só a 1ª dobra com timeout curto
     assert.equal(partialFail[1].photos[0].lqip, undefined);
     assert.equal(partialFail[2].photos[0].lqip, fastUri);
 
-    // 5. Contrato SSR: /estoque e home usam o caminho de primeira pintura com suas constantes de dobra.
+    // 5. Contrato SSR: /estoque, home e landings usam o caminho de primeira pintura com suas constantes de dobra.
     const estoquePage = readSrc("app/(catalog)/estoque/page.tsx");
     assert.match(estoquePage, /enrichFirstPaintVehiclesWithLqip\(\s*stock\.vehicles\s*,\s*STOCK_PRIORITY_COUNT\s*\)/);
     const homePage = readSrc("app/(catalog)/page.tsx");
     assert.match(homePage, /enrichFirstPaintVehiclesWithLqip\(\s*featured\s*,\s*HOME_PRIORITY_COUNT\s*\)/);
+    const landing = readSrc("components/site/StockLanding.tsx");
+    assert.doesNotMatch(landing, /\benrichVehiclesWithLqip\b/);
+    assert.match(
+      landing,
+      /enrichFirstPaintVehiclesWithLqip\(\s*await getVehiclesByIds\(\[\.\.\.ids\]\)\s*,\s*HOME_PRIORITY_COUNT\s*\)/,
+    );
+    assert.match(
+      landing,
+      /enrichFirstPaintVehiclesWithLqip\(\s*await getFeaturedVehicles\(3\)\s*,\s*HOME_PRIORITY_COUNT\s*\)/,
+    );
   } finally {
     clearPhotoLqipMemoryCacheForTests();
   }
