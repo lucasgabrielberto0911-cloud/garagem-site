@@ -779,23 +779,29 @@ test("preço da ficha em vermelho com glow suave e sem reflexo sobre o texto, de
   assert.doesNotMatch(block, /gold|#ffc72c|#ffd700/i);
 });
 
-test("foto grande encaixa inteira sobre a própria foto desfocada, sem faixa de cor sólida; miniaturas cover", () => {
+test("foto grande encaixa inteira sobre LQIP ou degradê, sem faixa de cor sólida; miniaturas cover", () => {
   const gallery = readSrc("components/site/VehicleGallery.tsx");
   assert.match(gallery, /className="object-contain \[-webkit-touch-callout:none\]"/);
   assert.doesNotMatch(gallery, /className="object-cover \[-webkit-touch-callout:none\]"/);
-  // Fundo: mesma foto, desfocada, escondida dos leitores de tela.
-  assert.match(gallery, /aria-hidden="true"[\s\S]{0,120}overflow-hidden[\s\S]{0,400}alt=""[\s\S]{0,300}object-cover blur-2xl/);
+  // Capa: prévia inline ou degradê; os slides seguintes mantêm a foto desfocada.
+  assert.match(gallery, /data-photo-lqip=""/);
+  assert.match(gallery, /bg-cover bg-center blur-2xl/);
+  assert.match(gallery, /bg-gradient-to-br/);
+  assert.match(gallery, /object-cover blur-2xl/);
   assert.doesNotMatch(gallery, /Sobra vira faixa escura/);
   // Miniaturas seguem cover.
   assert.match(gallery, /sizes="96px"\s+className="object-cover"/);
 });
 
-test("galeria renderiza foto com fundo desfocado atrás da foto inteira", () => {
+test("galeria sem LQIP renderiza foto inteira sobre o degradê, sem imagem cheia duplicada", () => {
   const html = renderToStaticMarkup(
     createElement(VehicleGallery, { photos: [{ id: "a", url: "/fotos/a.webp" }, { id: "b", url: "/fotos/b.webp" }] as never, alt: "Fiat Uno" }),
   );
-  assert.match(html, /<div aria-hidden="true"[^>]*><img[^>]*alt=""[^>]*class="[^"]*blur-2xl/);
-  assert.match(html, /<img[^>]*alt="[^"]*Fiat Uno[^"]*"[^>]*object-contain/);
+  const cover = html.match(/<li\b[\s\S]*?<\/li>/)?.[0] ?? "";
+  assert.match(cover, /bg-gradient-to-br/);
+  assert.doesNotMatch(cover, /data-photo-lqip/);
+  assert.equal((cover.match(/<img\b/g) ?? []).length, 1);
+  assert.match(cover, /<img[^>]*alt="[^"]*Fiat Uno[^"]*"[^>]*object-contain/);
 });
 
 test("Sobre o veículo fica com o gancho; cor, ano e km saem mesmo escritos de outro jeito", () => {

@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { VEHICLE_PLACEHOLDER, VehicleImage } from "@/components/VehicleImage";
 import { vehiclePhotoAlt } from "@/lib/format";
+import { isValidLqipDataUri } from "@/lib/photo-lqip-cache";
 import {
   GALLERY_HERO_SIZES,
   galleryLcpSrc,
@@ -37,9 +38,12 @@ const PhotoLightbox = dynamic(
 export function VehicleGallery({
   photos,
   alt,
+  coverLqip,
 }: {
   photos: GalleryPhoto[];
   alt: string;
+  /** Prévia inline somente da capa, gerada no servidor sem disputar a foto real. */
+  coverLqip?: string;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLUListElement>(null);
@@ -57,6 +61,7 @@ export function VehicleGallery({
   const [showThumbs, setShowThumbs] = useState(false);
   const [zoomOpen, setZoomOpen] = useState(false);
   const total = photos.length;
+  const validCoverLqip = isValidLqipDataUri(coverLqip) ? coverLqip : null;
 
   useEffect(() => {
     if (total === 0) return;
@@ -254,33 +259,45 @@ export function VehicleGallery({
                 </button>
                 {shouldMount ? (
                   <>
-                    {/* Foto fora do 4:3: a sobra mostra a própria foto desfocada (mesma src
-                        montada junto, para o navegador reaproveitar a mesma requisição). */}
+                    {/* Capa: o LQIP inline preenche o letterbox sem outra requisição cheia.
+                        Sem LQIP, fica o degradê do contêiner. Os demais slides mantêm o preview. */}
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute inset-0 overflow-hidden bg-ink bg-gradient-to-br from-white/[0.08] via-ink to-white/[0.03]"
                     >
-                      {showPreview ? (
-                        <VehicleImage
-                          src={previewSrc}
-                          alt=""
-                          fill
-                          sizes={GALLERY_HERO_SIZES}
-                          eager
-                          className="scale-125 object-cover blur-2xl"
-                        />
-                      ) : null}
-                      <VehicleImage
-                        src={slideSrc}
-                        alt=""
-                        fill
-                        sizes={GALLERY_HERO_SIZES}
-                        srcSet={slideSrcSet}
-                        eager
-                        className={`scale-125 object-cover blur-2xl transition-opacity duration-150 ${
-                          index === 0 || isReady ? "opacity-100" : "opacity-0"
-                        }`}
-                      />
+                      {index === 0 ? (
+                        validCoverLqip ? (
+                          <div
+                            data-photo-lqip=""
+                            className="absolute inset-0 scale-110 bg-cover bg-center blur-2xl"
+                            style={{ backgroundImage: `url("${validCoverLqip}")` }}
+                          />
+                        ) : null
+                      ) : (
+                        <>
+                          {showPreview ? (
+                            <VehicleImage
+                              src={previewSrc}
+                              alt=""
+                              fill
+                              sizes={GALLERY_HERO_SIZES}
+                              eager
+                              className="scale-125 object-cover blur-2xl"
+                            />
+                          ) : null}
+                          <VehicleImage
+                            src={slideSrc}
+                            alt=""
+                            fill
+                            sizes={GALLERY_HERO_SIZES}
+                            srcSet={slideSrcSet}
+                            eager
+                            className={`scale-125 object-cover blur-2xl transition-opacity duration-150 ${
+                              isReady ? "opacity-100" : "opacity-0"
+                            }`}
+                          />
+                        </>
+                      )}
                     </div>
                     {showPreview ? (
                       <div
