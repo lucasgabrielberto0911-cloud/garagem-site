@@ -1,0 +1,714 @@
+<Window x:Class="PainelGaragem.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Painel de controle Garagem"
+        Background="{StaticResource AsphaltBrush}"
+        Foreground="{StaticResource CreamBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI, sans-serif"
+        WindowStartupLocation="CenterScreen"
+        Icon="pack://application:,,,/Assets/garagem.ico"
+        MinWidth="1024"
+        MinHeight="640"
+        KeyDown="OnWindowKeyDown"
+        Closing="OnWindowClosing">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <!-- Filete vermelho oficial da marca no topo -->
+            <RowDefinition Height="4" />
+            <!-- Cabeçalho -->
+            <RowDefinition Height="Auto" />
+            <!-- Faixa de alerta offline (oculta quando online ou demo) -->
+            <RowDefinition Height="Auto" />
+            <!-- Grade principal de indicadores -->
+            <RowDefinition Height="*" />
+            <!-- Rodapé + lançador discreto no canto -->
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <!-- Filete vermelho Garagem -->
+        <Border Grid.Row="0" Background="{StaticResource BrandRedBrush}" />
+
+        <!-- Cabeçalho: Logo oficial + Título + Relógio + Status + Área de trabalho -->
+        <Border Grid.Row="1"
+                Background="#111114"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="28,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Logo + título oficial -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="52"
+                            Height="52"
+                            CornerRadius="10"
+                            Background="#0D0D0F"
+                            BorderBrush="#2C2C35"
+                            BorderThickness="1"
+                            Padding="4"
+                            Margin="0,0,16,0">
+                        <Image Source="pack://application:,,,/Assets/logo.png"
+                               Stretch="Uniform"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="Painel de controle Garagem"
+                                   FontSize="26"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource CreamBrush}" />
+                        <TextBlock Text="Indicadores da loja · somente leitura"
+                                   FontSize="13"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   Margin="0,2,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <!-- Espaçador central -->
+                <Grid Grid.Column="1" />
+
+                <!-- Lado direito: Relógio, estado e botões -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- Selo de modo / status -->
+                    <Border Background="{Binding ModeBadgeBackground}"
+                            BorderBrush="{Binding ModeBadgeBorder}"
+                            BorderThickness="1"
+                            CornerRadius="14"
+                            Padding="12,6"
+                            Margin="0,0,16,0"
+                            VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="8"
+                                     Height="8"
+                                     Fill="{Binding ModeDotBrush}"
+                                     Margin="0,0,8,0"
+                                     VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding ModeBadgeText}"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Relógio em America/Sao_Paulo -->
+                    <TextBlock Text="{Binding ClockText}"
+                               FontSize="16"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource CreamBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,20,0" />
+
+                    <!-- Botão Atualizar (F5) -->
+                    <Button Content="Atualizar"
+                            ToolTip="Atualizar números agora (F5)"
+                            Style="{StaticResource HeaderButtonStyle}"
+                            Click="OnRefreshClick"
+                            Margin="0,0,10,0" />
+
+                    <!-- Botão Área de trabalho (Esc ou F11) -->
+                    <Button Content="Área de trabalho"
+                            ToolTip="Voltar ao Windows sem fechar o painel (Esc ou F11)"
+                            Style="{StaticResource DesktopButtonStyle}"
+                            Click="OnShowDesktopClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- Alerta de conexão offline (sem apagar últimos números) -->
+        <Border Grid.Row="2"
+                Visibility="{Binding OfflineBannerVisibility}"
+                Background="#2A1113"
+                BorderBrush="{StaticResource BrandRedBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="28,10">
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{StaticResource BrandRedBrush}"
+                        CornerRadius="4"
+                        Padding="8,2"
+                        Margin="0,0,12,0">
+                    <TextBlock Text="SEM CONEXÃO"
+                               FontSize="11"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF" />
+                </Border>
+                <TextBlock Text="{Binding OfflineBannerText}"
+                           FontSize="14"
+                           FontWeight="SemiBold"
+                           Foreground="{StaticResource CreamBrush}"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+        </Border>
+
+        <!-- Grade principal de cards -->
+        <Grid Grid.Row="3" Margin="28,22,28,18">
+            <Grid.RowDefinitions>
+                <!-- Linha 1: 4 números principais grandes -->
+                <RowDefinition Height="1.35*" />
+                <RowDefinition Height="16" />
+                <!-- Linha 2: Operação + Situação do estoque + WhatsApp -->
+                <RowDefinition Height="1.05*" />
+                <RowDefinition Height="16" />
+                <!-- Linha 3: Anúncios por plataforma -->
+                <RowDefinition Height="0.78*" />
+            </Grid.RowDefinitions>
+
+            <!-- LINHA 1: Vitrine, Estoque (próprios vs consignados), Valor de venda, Vendas no mês -->
+            <Grid Grid.Row="0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="1.25*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="1.15*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Card 1: Carros anunciados no site -->
+                <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   Text="CARROS ANUNCIADOS NO SITE"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource MutedBrush}" />
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,8">
+                            <TextBlock Text="{Binding AnunciadosNoSiteText}"
+                                       FontSize="72"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </Viewbox>
+                        <TextBlock Grid.Row="2"
+                                   Text="Vitrine pública ativa"
+                                   FontSize="14"
+                                   Foreground="{StaticResource MutedBrush}" />
+                    </Grid>
+                </Border>
+
+                <!-- Card 2: Carros no estoque (próprios vs consignados) -->
+                <Border Grid.Column="2" Style="{StaticResource KpiCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   Text="CARROS NO ESTOQUE"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource MutedBrush}" />
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,8">
+                            <TextBlock Text="{Binding EstoqueTotalText}"
+                                       FontSize="72"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </Viewbox>
+                        <WrapPanel Grid.Row="2" Orientation="Horizontal">
+                            <Border Background="{StaticResource ChipBgBrush}"
+                                    CornerRadius="6"
+                                    Padding="10,4"
+                                    Margin="0,0,8,4">
+                                <TextBlock Text="{Binding EstoquePropriosText}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                            </Border>
+                            <Border Background="{StaticResource ChipBgBrush}"
+                                    CornerRadius="6"
+                                    Padding="10,4"
+                                    Margin="0,0,0,4">
+                                <TextBlock Text="{Binding EstoqueConsignadosText}"
+                                           FontSize="13"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </Border>
+                        </WrapPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Card 3: Valor de venda do estoque (somente próprios disponíveis) -->
+                <Border Grid.Column="4" Style="{StaticResource HighlightCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Grid.Row="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="4"
+                                    Height="14"
+                                    CornerRadius="2"
+                                    Background="{StaticResource BrandRedBrush}"
+                                    Margin="0,0,10,0" />
+                            <TextBlock Text="VALOR DE VENDA DO ESTOQUE"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </StackPanel>
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,8">
+                            <TextBlock Text="{Binding ValorVendaEstoqueText}"
+                                       FontSize="56"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </Viewbox>
+                        <TextBlock Grid.Row="2"
+                                   Text="Somente carros próprios disponíveis (sem consignados)"
+                                   FontSize="13"
+                                   Foreground="{StaticResource MutedBrush}"
+                                   TextWrapping="Wrap" />
+                    </Grid>
+                </Border>
+
+                <!-- Card 4: Vendas no mês -->
+                <Border Grid.Column="6" Style="{StaticResource KpiCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="VENDAS NO MÊS"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Left" />
+                            <TextBlock Text="{Binding VendasMesReferenciaText}"
+                                       FontSize="13"
+                                       FontWeight="SemiBold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       HorizontalAlignment="Right" />
+                        </Grid>
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,8">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                <TextBlock Text="{Binding VendasMesQuantidadeText}"
+                                           FontSize="68"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                                <TextBlock Text="{Binding VendasMesUnidadeText}"
+                                           FontSize="22"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           VerticalAlignment="Bottom"
+                                           Margin="10,0,0,11" />
+                            </StackPanel>
+                        </Viewbox>
+                        <Border Grid.Row="2"
+                                Background="{StaticResource ChipBgBrush}"
+                                CornerRadius="6"
+                                Padding="12,6"
+                                HorizontalAlignment="Left">
+                            <TextBlock Text="{Binding VendasMesValorText}"
+                                       FontSize="18"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- LINHA 2: Em preparação, Situação do estoque (reservados / parados), WhatsApp -->
+            <Grid Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Card 5: Carros em preparação -->
+                <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   Text="CARROS EM PREPARAÇÃO"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource MutedBrush}" />
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,6">
+                            <TextBlock Text="{Binding EmPreparacaoTotalText}"
+                                       FontSize="58"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                        </Viewbox>
+                        <WrapPanel Grid.Row="2" Orientation="Horizontal">
+                            <Border Background="{StaticResource ChipBgBrush}"
+                                    CornerRadius="6"
+                                    Padding="10,4"
+                                    Margin="0,0,8,0">
+                                <TextBlock Text="{Binding EmPreparacaoProntosText}"
+                                           FontSize="13"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                            </Border>
+                            <Border Background="{StaticResource ChipBgBrush}"
+                                    CornerRadius="6"
+                                    Padding="10,4">
+                                <TextBlock Text="{Binding EmPreparacaoEmPreparoText}"
+                                           FontSize="13"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </Border>
+                        </WrapPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Card 6: Reservados e parados (+30 dias) -->
+                <Border Grid.Column="2" Style="{StaticResource KpiCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0"
+                                   Text="ATENÇÃO NO ESTOQUE"
+                                   FontSize="13"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource MutedBrush}" />
+                        <Grid Grid.Row="1" VerticalAlignment="Center" Margin="0,6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="1" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,14,0">
+                                <TextBlock Text="{Binding ReservadosText}"
+                                           FontSize="50"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                                <TextBlock Text="Reservados"
+                                           FontSize="14"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+
+                            <Border Grid.Column="1" Background="{StaticResource BorderBrush}" Margin="0,8" />
+
+                            <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="20,0,0,0">
+                                <TextBlock Text="{Binding ParadosMais30DiasText}"
+                                           FontSize="50"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                                <TextBlock Text="Parados (+30 dias)"
+                                           FontSize="14"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Grid.Row="2"
+                                   Text="Totais do estoque ativo (sem dados individuais)"
+                                   FontSize="13"
+                                   Foreground="{StaticResource SubtleBrush}" />
+                    </Grid>
+                </Border>
+
+                <!-- Card 7: Clientes esperando resposta no WhatsApp (em breve) -->
+                <Border Grid.Column="4" Style="{StaticResource SoonCardStyle}" Padding="24,20">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="WHATSAPP · ESPERANDO RESPOSTA"
+                                       FontSize="13"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="#22222B"
+                                    BorderBrush="#363642"
+                                    BorderThickness="1"
+                                    CornerRadius="6"
+                                    Padding="8,3">
+                                <TextBlock Text="{Binding WhatsappStatusBadge}"
+                                           FontSize="11"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource MutedBrush}" />
+                            </Border>
+                        </Grid>
+                        <Viewbox Grid.Row="1"
+                                 HorizontalAlignment="Left"
+                                 VerticalAlignment="Center"
+                                 StretchDirection="DownOnly"
+                                 Margin="0,6">
+                            <TextBlock Text="{Binding WhatsappValorText}"
+                                       FontSize="58"
+                                       FontWeight="Bold"
+                                       Foreground="{Binding WhatsappValorBrush}" />
+                        </Viewbox>
+                        <TextBlock Grid.Row="2"
+                                   Text="{Binding WhatsappSubtitulo}"
+                                   FontSize="13"
+                                   Foreground="{StaticResource SubtleBrush}" />
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <!-- LINHA 3: Anúncios por plataforma (Site ativo + Facebook, OLX, Instagram em breve) -->
+            <Grid Grid.Row="4">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Anúncios no site -->
+                <Border Grid.Column="0" Style="{StaticResource KpiCardStyle}" Padding="20,16">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="ANÚNCIOS NO SITE"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="{StaticResource BrandRedTintBrush}"
+                                    BorderBrush="{StaticResource BrandRedBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="5"
+                                    Padding="7,2">
+                                <TextBlock Text="ATIVO"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource CreamBrush}" />
+                            </Border>
+                        </Grid>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,6,0,0">
+                            <TextBlock Text="{Binding AnunciosSiteText}"
+                                       FontSize="40"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource CreamBrush}" />
+                            <TextBlock Text="suagaragem.net"
+                                       FontSize="13"
+                                       Foreground="{StaticResource SubtleBrush}"
+                                       VerticalAlignment="Bottom"
+                                       Margin="12,0,0,8" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Anúncios Facebook / Marketplace -->
+                <Border Grid.Column="2" Style="{StaticResource SoonCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="FACEBOOK / MARKETPLACE"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="#202028"
+                                    CornerRadius="5"
+                                    Padding="7,2">
+                                <TextBlock Text="{Binding AnunciosFacebookBadge}"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource SubtleBrush}" />
+                            </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1"
+                                   Text="{Binding AnunciosFacebookText}"
+                                   FontSize="38"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource SubtleBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,6,0,0" />
+                    </Grid>
+                </Border>
+
+                <!-- Anúncios OLX -->
+                <Border Grid.Column="4" Style="{StaticResource SoonCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="OLX"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="#202028"
+                                    CornerRadius="5"
+                                    Padding="7,2">
+                                <TextBlock Text="{Binding AnunciosOlxBadge}"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource SubtleBrush}" />
+                            </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1"
+                                   Text="{Binding AnunciosOlxText}"
+                                   FontSize="38"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource SubtleBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,6,0,0" />
+                    </Grid>
+                </Border>
+
+                <!-- Anúncios Instagram -->
+                <Border Grid.Column="6" Style="{StaticResource SoonCardStyle}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <Grid Grid.Row="0">
+                            <TextBlock Text="INSTAGRAM (@suagaragem1)"
+                                       FontSize="12"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource MutedBrush}"
+                                       VerticalAlignment="Center" />
+                            <Border HorizontalAlignment="Right"
+                                    Background="#202028"
+                                    CornerRadius="5"
+                                    Padding="7,2">
+                                <TextBlock Text="{Binding AnunciosInstagramBadge}"
+                                           FontSize="10"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource SubtleBrush}" />
+                            </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1"
+                                   Text="{Binding AnunciosInstagramText}"
+                                   FontSize="38"
+                                   FontWeight="Bold"
+                                   Foreground="{StaticResource SubtleBrush}"
+                                   VerticalAlignment="Center"
+                                   Margin="0,6,0,0" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Grid>
+
+        <!-- Rodapé discreto + lançador de aplicativos no canto direito -->
+        <Border Grid.Row="4"
+                Background="#101013"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="28,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <!-- Horário da última atualização e observações -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding LastUpdatedText}"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource MutedBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="  ·  "
+                               FontSize="13"
+                               Foreground="{StaticResource SubtleBrush}"
+                               VerticalAlignment="Center" />
+                    <TextBlock Text="{Binding FooterNoteText}"
+                               FontSize="13"
+                               Foreground="{StaticResource SubtleBrush}"
+                               VerticalAlignment="Center" />
+                    <Border Visibility="{Binding LauncherFeedbackVisibility}"
+                            Background="#241517"
+                            BorderBrush="{StaticResource BrandRedBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Padding="10,3"
+                            Margin="16,0,0,0"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="{Binding LauncherFeedbackText}"
+                                   FontSize="12"
+                                   Foreground="{StaticResource CreamBrush}" />
+                    </Border>
+                </StackPanel>
+
+                <!-- Lançador discreto de aplicativos -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="Abrir:"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource SubtleBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,4,0" />
+                    <ItemsControl ItemsSource="{Binding Shortcuts}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <StackPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Button Style="{StaticResource LauncherButtonStyle}"
+                                        ToolTip="{Binding Descricao}"
+                                        Tag="{Binding}"
+                                        Click="OnShortcutClick">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding Simbolo}"
+                                                   FontFamily="Segoe MDL2 Assets"
+                                                   FontSize="13"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   VerticalAlignment="Center"
+                                                   Margin="0,0,7,0" />
+                                        <TextBlock Text="{Binding Nome}"
+                                                   VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
