@@ -1,0 +1,77 @@
+name: Painel Windows - Build e Print Demo
+
+# Roda somente em pull request (nunca em main, sem deploy, sem release e sem Vercel).
+on:
+  pull_request:
+    paths:
+      - "painel-windows/**"
+      - ".github/workflows/painel-windows-print.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-e-print-demo:
+    name: Build WPF (.NET 8 win-x64) e print demo
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publicar executável WPF self-contained x64
+        shell: powershell
+        run: |
+          & ".\painel-windows\scripts\publicar-windows.ps1" `
+            -Configuration Release `
+            -OutputDir ".\painel-windows\publish\win-x64"
+
+          $exe = ".\painel-windows\publish\win-x64\PainelGaragem.exe"
+          if (-not (Test-Path -LiteralPath $exe)) {
+            throw "PainelGaragem.exe não foi gerado."
+          }
+          Get-ChildItem -LiteralPath ".\painel-windows\publish\win-x64" -Recurse | Select-Object FullName, Length
+
+      - name: Executar em modo demo + janela e capturar print-demo.png
+        shell: powershell
+        run: |
+          & ".\painel-windows\scripts\capturar-print-demo.ps1" `
+            -ExePath ".\painel-windows\publish\win-x64\PainelGaragem.exe" `
+            -OutputPath ".\print-demo.png"
+
+      - name: Validar existência do print-demo.png
+        shell: powershell
+        run: |
+          if (-not (Test-Path -LiteralPath ".\print-demo.png")) {
+            throw "print-demo.png não encontrado."
+          }
+          $item = Get-Item -LiteralPath ".\print-demo.png"
+          if ($item.Length -lt 15000) {
+            throw "print-demo.png inválido (tamanho $($item.Length) bytes)."
+          }
+          Write-Host "print-demo.png validado: $($item.Length) bytes"
+
+      - name: Publicar artefato do print (print-demo.png)
+        uses: actions/upload-artifact@v4
+        with:
+          name: painel-garagem-print-demo
+          path: print-demo.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publicar artefato do executável (win-x64)
+        uses: actions/upload-artifact@v4
+        with:
+          name: painel-garagem-win-x64
+          path: painel-windows/publish/win-x64/**
+          if-no-files-found: error
+          retention-days: 14

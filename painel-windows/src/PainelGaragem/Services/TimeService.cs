@@ -54,17 +54,24 @@ public static class TimeService
 
     public static string FormatHeaderClock(DateTimeOffset now)
     {
-        var dayOfWeek = now.ToString("dddd", PtBr);
-        if (dayOfWeek.Length > 0)
-        {
-            dayOfWeek = char.ToUpper(dayOfWeek[0], PtBr) + dayOfWeek.Substring(1);
-        }
-        return $"{dayOfWeek}, {now.ToString("dd/MM", PtBr)} · {now.ToString("HH:mm", PtBr)}";
+        return $"{FormatClockDate(now)} · {FormatClockTime(now)}";
+    }
+
+    public static string FormatClockTime(DateTimeOffset now)
+    {
+        return now.ToString("HH:mm", PtBr);
+    }
+
+    public static string FormatClockDate(DateTimeOffset now)
+    {
+        var dayOfWeek = CapitalizeFirst(now.ToString("dddd", PtBr));
+        var monthShort = now.ToString("MMM", PtBr).TrimEnd('.');
+        return $"{dayOfWeek}, {now.ToString("dd", PtBr)} de {monthShort}";
     }
 
     public static string FormatUpdatedAt(DateTimeOffset? timestamp)
     {
-        if (timestamp is null) return "Aguardando primeira leitura";
+        if (timestamp is null) return "aguardando primeira leitura";
         var local = TimeZoneInfo.ConvertTime(timestamp.Value, SaoPauloZone);
         return $"{local.ToString("dd/MM/yyyy", PtBr)} às {local.ToString("HH:mm", PtBr)}";
     }
@@ -79,16 +86,25 @@ public static class TimeService
                 DateTimeStyles.None,
                 out var parsed))
         {
-            var label = parsed.ToString("MMMM/yyyy", PtBr);
-            return label.Length > 0 ? char.ToUpper(label[0], PtBr) + label.Substring(1) : label;
+            return CapitalizeFirst(parsed.ToString("MMMM/yyyy", PtBr));
         }
 
-        var fallback = fallbackNow.ToString("MMMM/yyyy", PtBr);
-        return fallback.Length > 0 ? char.ToUpper(fallback[0], PtBr) + fallback.Substring(1) : fallback;
+        return CapitalizeFirst(fallbackNow.ToString("MMMM/yyyy", PtBr));
     }
 
     public static string FormatCurrencyBrl(decimal value)
     {
         return value.ToString("C2", PtBr);
+    }
+
+    public static string FormatCurrencyNumber(decimal value)
+    {
+        return value.ToString("N2", PtBr);
+    }
+
+    private static string CapitalizeFirst(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return text;
+        return char.ToUpper(text[0], PtBr) + text.Substring(1);
     }
 }

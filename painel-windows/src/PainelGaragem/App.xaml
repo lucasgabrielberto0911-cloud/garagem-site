@@ -3,20 +3,77 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              ShutdownMode="OnExplicitShutdown">
     <Application.Resources>
-        <!-- Paleta oficial Garagem: preto asfalto, vermelho da marca e off-white (sem dourado) -->
+        <!-- Paleta oficial Garagem: preto asfalto, vermelho da marca (#E8181C) e off-white (sem dourado) -->
+        <Color x:Key="AsphaltColor">#0D0D0F</Color>
+        <Color x:Key="BrandRedColor">#E8181C</Color>
+        <Color x:Key="CreamColor">#F7F5F2</Color>
+
         <SolidColorBrush x:Key="AsphaltBrush" Color="#0D0D0F" />
-        <SolidColorBrush x:Key="SurfaceBrush" Color="#151519" />
-        <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#111115" />
-        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#202027" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#26262E" />
-        <SolidColorBrush x:Key="BorderMutedBrush" Color="#23232A" />
+        <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#101014" />
+        <SolidColorBrush x:Key="FooterBackgroundBrush" Color="#0F0F13" />
+        <SolidColorBrush x:Key="SurfaceSolidBrush" Color="#15151B" />
+        <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#101015" />
+        <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#111116" />
+        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#202029" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#25252F" />
+        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1E1E27" />
+        <SolidColorBrush x:Key="BorderMutedBrush" Color="#22222C" />
+        <SolidColorBrush x:Key="BorderHighlightBrush" Color="#343442" />
         <SolidColorBrush x:Key="BrandRedBrush" Color="#E8181C" />
         <SolidColorBrush x:Key="BrandRedDarkBrush" Color="#B31216" />
-        <SolidColorBrush x:Key="BrandRedTintBrush" Color="#241113" />
+        <SolidColorBrush x:Key="BrandRedTintBrush" Color="#281114" />
+        <SolidColorBrush x:Key="BrandRedBorderBrush" Color="#661A1D" />
         <SolidColorBrush x:Key="CreamBrush" Color="#F7F5F2" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#A8A8B2" />
-        <SolidColorBrush x:Key="SubtleBrush" Color="#757580" />
-        <SolidColorBrush x:Key="ChipBgBrush" Color="#1F1F26" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#A6A6B2" />
+        <SolidColorBrush x:Key="SubtleBrush" Color="#727280" />
+        <SolidColorBrush x:Key="ChipBgBrush" Color="#1C1C24" />
+        <SolidColorBrush x:Key="ChipBorderBrush" Color="#2A2A35" />
+        <SolidColorBrush x:Key="BarTrackBrush" Color="#22222C" />
+        <SolidColorBrush x:Key="BarSecondaryBrush" Color="#565666" />
+        <SolidColorBrush x:Key="LiveGreenBrush" Color="#22C55E" />
+
+        <!-- Gradientes discretos de superfície (leves em software rendering / i7 3a ger) -->
+        <LinearGradientBrush x:Key="CanvasBackgroundBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#111115" Offset="0" />
+            <GradientStop Color="#0D0D0F" Offset="0.48" />
+            <GradientStop Color="#0A0A0D" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#17171D" Offset="0" />
+            <GradientStop Color="#131318" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="HighlightCardBgBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#1F1215" Offset="0" />
+            <GradientStop Color="#161114" Offset="0.55" />
+            <GradientStop Color="#131217" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="SoonCardBgBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#131318" Offset="0" />
+            <GradientStop Color="#101014" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="TopAccentLineBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#E8181C" Offset="0" />
+            <GradientStop Color="#E8181C" Offset="0.55" />
+            <GradientStop Color="#6E1215" Offset="1" />
+        </LinearGradientBrush>
+
+        <!-- Ícones vetoriais (independentes de fonte do Windows) -->
+        <Geometry x:Key="IconRefreshGeometry">M17.65,6.35A7.958,7.958,0,0,0,12,4A8,8,0,1,0,19.73,14H17.65A6,6,0,1,1,12,6A5.91,5.91,0,0,1,16.22,7.78L13,11H20V4Z</Geometry>
+        <Geometry x:Key="IconDesktopGeometry">M3,4H21A1,1,0,0,1,22,5V16A1,1,0,0,1,21,17H14V19H17V21H7V19H10V17H3A1,1,0,0,1,2,16V5A1,1,0,0,1,3,4M4,6V15H20V6Z</Geometry>
+        <Geometry x:Key="IconOfflineGeometry">M2,5.27L3.28,4L20,20.72L18.73,22L15.65,18.92C14.5,19.6 13.3,20 12,20C9.5,20 7.45,18.2 7.06,15.8C4.74,15.42 3,13.41 3,11C3,9.56 3.63,8.27 4.63,7.38L2,5.27M19.35,10.04C21.39,10.45 23,12.25 23,14.5C23,15.84 22.41,17.04 21.48,17.87L19.97,16.36C20.6,15.9 21,15.24 21,14.5C21,13.12 19.88,12 18.5,12H17V11C17,8.24 14.76,6 12,6C11.12,6 10.29,6.23 9.57,6.63L8.09,5.15C9.24,4.42 10.57,4 12,4C15.64,4 18.65,6.76 19.35,10.04Z</Geometry>
+        <Geometry x:Key="IconFolderGeometry">M10,4H4A2,2,0,0,0,2,6V18A2,2,0,0,0,4,20H20A2,2,0,0,0,22,18V8A2,2,0,0,0,20,6H12Z</Geometry>
+        <Geometry x:Key="IconGlobeGeometry">M12,2A10,10,0,1,0,22,12A10,10,0,0,0,12,2M19.93,11H16.95A15.65,15.65,0,0,0,15.57,5.44A8.03,8.03,0,0,1,19.93,11M12,4.04C13.14,5.42 14.07,7.97 14.43,11H9.57C9.93,7.97 10.86,5.42 12,4.04M4.07,13H7.05A15.65,15.65,0,0,0,8.43,18.56A8.03,8.03,0,0,1,4.07,13M7.05,11H4.07A8.03,8.03,0,0,1,8.43,5.44A15.65,15.65,0,0,0,7.05,11M12,19.96C10.86,18.58 9.93,16.03 9.57,13H14.43C14.07,16.03 13.14,18.58 12,19.96M15.57,18.56A15.65,15.65,0,0,0,16.95,13H19.93A8.03,8.03,0,0,1,15.57,18.56Z</Geometry>
+        <Geometry x:Key="IconChatGeometry">M20,2H4A2,2,0,0,0,2,4V22L6,18H20A2,2,0,0,0,22,16V4A2,2,0,0,0,20,2M20,16H5.17L4,17.17V4H20Z</Geometry>
+        <Geometry x:Key="IconSendGeometry">M2,21L23,12L2,3V10L17,12L2,14Z</Geometry>
+        <Geometry x:Key="IconCarGeometry">M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5,0,1,1,19,14.5A1.5,1.5,0,0,1,17.5,16M6.5,16A1.5,1.5,0,1,1,8,14.5A1.5,1.5,0,0,1,6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.29,5.42 5.08,6L3,12V20A1,1,0,0,0,4,21H5A1,1,0,0,0,6,20V19H18V20A1,1,0,0,0,19,21H20A1,1,0,0,0,21,20V12Z</Geometry>
+        <Geometry x:Key="IconTrendGeometry">M16,6L18.29,8.29L13.41,13.17L9.41,9.17L2,16.59L3.41,18L9.41,12L13.41,16L19.71,9.71L22,12V6Z</Geometry>
+        <Geometry x:Key="IconWrenchGeometry">M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z</Geometry>
+        <Geometry x:Key="IconAlertGeometry">M12,2A10,10,0,1,0,22,12A10,10,0,0,0,12,2M13,17H11V15H13M13,13H11V7H13Z</Geometry>
+        <Geometry x:Key="IconAppGeometry">M4,4H10V10H4V4M14,4H20V10H14V4M4,14H10V20H4V14M14,14H20V20H14V14Z</Geometry>
 
         <!-- Estilo de card principal -->
         <Style x:Key="KpiCardStyle" TargetType="Border">
@@ -24,35 +81,51 @@
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Padding" Value="24,20" />
+            <Setter Property="Padding" Value="22,18" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
         <!-- Estilo de card de destaque (valor de venda do estoque) -->
-        <Style x:Key="HighlightCardStyle" TargetType="Border" BasedOn="{StaticResource KpiCardStyle}">
-            <Setter Property="Background" Value="#181214" />
-            <Setter Property="BorderBrush" Value="#5C181A" />
-            <Setter Property="BorderThickness" Value="1.5" />
+        <Style x:Key="HighlightCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource HighlightCardBgBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BrandRedBorderBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
-        <!-- Estilo de card "em breve" -->
+        <!-- Estilo de card "em breve" bem resolvido -->
         <Style x:Key="SoonCardStyle" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource SurfaceMutedBrush}" />
+            <Setter Property="Background" Value="{StaticResource SoonCardBgBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource BorderMutedBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Padding" Value="20,16" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
-        <!-- Botão de ação no topo ("Área de trabalho" e "Atualizar") -->
-        <Style x:Key="HeaderButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#1C1C22" />
-            <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
-            <Setter Property="BorderBrush" Value="#34343E" />
+        <!-- Chip discreto de quebra (Próprios / Consignados / Prontos / Em preparo) -->
+        <Style x:Key="MetricChipStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource ChipBgBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource ChipBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="16,9" />
-            <Setter Property="FontSize" Value="14" />
+            <Setter Property="CornerRadius" Value="7" />
+            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Botão de ação no topo ("Atualizar") -->
+        <Style x:Key="HeaderButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="#18181F" />
+            <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
+            <Setter Property="BorderBrush" Value="#2D2D38" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="14,9" />
+            <Setter Property="FontSize" Value="13" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -60,17 +133,22 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#272730" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#4A4A57" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#23232E" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#434354" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#15151A" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#14141A" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#363644" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.6" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -81,8 +159,9 @@
         <!-- Botão principal "Área de trabalho" -->
         <Style x:Key="DesktopButtonStyle" TargetType="Button" BasedOn="{StaticResource HeaderButtonStyle}">
             <Setter Property="Background" Value="{StaticResource BrandRedBrush}" />
-            <Setter Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+            <Setter Property="BorderBrush" Value="#F03236" />
             <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Padding" Value="16,9" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -90,17 +169,19 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
+                                CornerRadius="9"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#C91418" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#C91418" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#D01418" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#E8181C" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#A10F13" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#A80F13" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#8F0C10" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -108,17 +189,50 @@
             </Setter>
         </Style>
 
-        <!-- Botão discreto do lançador no canto inferior direito -->
+        <!-- Botão compacto de tentativa na faixa offline -->
+        <Style x:Key="OfflineRetryButtonStyle" TargetType="Button" BasedOn="{StaticResource HeaderButtonStyle}">
+            <Setter Property="Background" Value="#361417" />
+            <Setter Property="BorderBrush" Value="#822226" />
+            <Setter Property="Padding" Value="12,5" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="RootBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="7"
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#4A191D" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="RootBorder" Property="Background" Value="#290F12" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Botão refinado do lançador dock no canto inferior direito -->
         <Style x:Key="LauncherButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#17171C" />
+            <Setter Property="Background" Value="Transparent" />
             <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
-            <Setter Property="BorderBrush" Value="#2A2A33" />
+            <Setter Property="BorderBrush" Value="Transparent" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="Padding" Value="13,7" />
-            <Setter Property="Margin" Value="8,0,0,0" />
+            <Setter Property="Padding" Value="12,7" />
+            <Setter Property="Margin" Value="2,0" />
             <Setter Property="FontSize" Value="13" />
-            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -127,16 +241,29 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="8"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                Padding="{TemplateBinding Padding}"
+                                SnapsToDevicePixels="True">
+                            <Grid>
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                <Border x:Name="HoverAccent"
+                                        Height="2"
+                                        CornerRadius="1"
+                                        Background="{StaticResource BrandRedBrush}"
+                                        VerticalAlignment="Bottom"
+                                        Margin="4,0,4,-5"
+                                        Opacity="0" />
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#23232C" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#21212B" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#343444" />
+                                <Setter TargetName="HoverAccent" Property="Opacity" Value="1" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#121216" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#14141A" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+                                <Setter TargetName="HoverAccent" Property="Opacity" Value="1" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
