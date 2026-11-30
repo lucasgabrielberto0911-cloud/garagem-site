@@ -55,7 +55,7 @@ export function StockBackLink({
       href={target}
       prefetch={false}
       scroll={href ? false : undefined}
-      className="mb-2 inline-flex items-center py-1 text-sm font-medium uppercase tracking-wider text-muted transition hover:text-cream"
+      className="inline-flex shrink-0 items-center whitespace-nowrap text-sm font-medium uppercase leading-tight tracking-wider text-muted transition hover:text-cream lg:mb-1"
     >
       <span className="mr-2 text-brand-light" aria-hidden="true">
         ←

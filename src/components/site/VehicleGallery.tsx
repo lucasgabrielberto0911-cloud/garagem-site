@@ -354,12 +354,12 @@ export function VehicleGallery({
       {/* Controles fora do palco da foto: nada sobre a capa/LCP. */}
       <div
         data-gallery-controls=""
-        className="mt-2 flex items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:px-0"
+        className="mt-0.5 flex items-center justify-between gap-2 pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] sm:mt-1 sm:pl-[max(1.5rem,env(safe-area-inset-left,0px))] sm:pr-[max(1.5rem,env(safe-area-inset-right,0px))] lg:mt-2 lg:px-0"
       >
         <button
           type="button"
           onClick={() => setZoomOpen(true)}
-          className="inline-flex min-h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-asphalt/15 bg-cream/95 px-2.5 font-display text-xs font-semibold text-asphalt transition touch-manipulation hover:bg-white hover:ring-2 hover:ring-brand active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:gap-2 sm:px-3.5 sm:text-sm"
+          className="inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-asphalt/15 bg-cream/95 px-2.5 font-display text-sm font-semibold leading-none text-asphalt transition touch-manipulation hover:bg-white hover:ring-2 hover:ring-brand active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:h-8 lg:h-10 lg:gap-2 lg:px-3.5"
         >
           <ExpandIcon />
           {total > 1 ? `Ver as ${total} fotos` : "Ampliar foto"}
@@ -372,13 +372,13 @@ export function VehicleGallery({
               onClick={() => goTo(activeRef.current - 1)}
               aria-label="Foto anterior"
               disabled={active === 0}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
+              className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream sm:h-8 sm:w-9 lg:h-10 lg:w-10"
             >
               <Arrow direction="left" />
             </button>
             <span
               data-gallery-counter=""
-              className="min-w-[2.5rem] text-center text-xs font-semibold tabular-nums text-cream/90 sm:text-sm"
+              className="min-w-[2.5rem] text-center text-sm font-semibold tabular-nums text-cream/90"
               aria-live="polite"
             >
               {active + 1}/{total}
@@ -388,7 +388,7 @@ export function VehicleGallery({
               onClick={() => goTo(activeRef.current + 1)}
               aria-label="Próxima foto"
               disabled={active === total - 1}
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
+              className="flex h-7 w-8 shrink-0 items-center justify-center rounded-md border border-white/25 bg-ink text-cream transition touch-manipulation hover:border-brand active:border-brand disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream sm:h-8 sm:w-9 lg:h-10 lg:w-10"
             >
               <Arrow direction="right" />
             </button>
