@@ -9,8 +9,9 @@ import {
 } from "@/lib/wanted-vehicle-page";
 
 /**
- * `/estoque` é só a lista de carros (ISR, sem filtros). Parâmetros de busca de links antigos
- * (`?marca=…`) são ignorados: a página mostra o estoque todo, na ordem padrão.
+ * `/estoque` é só a lista de carros (ISR, sem filtros). Links antigos com `?marca=` / `?brand=`
+ * ou modelo são redirecionados no proxy para `/marca/[slug]` ou `/modelo/[slug]`; os demais
+ * parâmetros são ignorados e a página mostra o estoque todo, na ordem padrão.
  */
 export function EstoqueBrowse({ initialStock }: { initialStock: StockPageResult }) {
   const { vehicles, total } = initialStock;
