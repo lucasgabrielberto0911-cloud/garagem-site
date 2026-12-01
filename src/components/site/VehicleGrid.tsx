@@ -1,5 +1,5 @@
 import { VehicleCard, type VehicleCardData } from "@/components/site/VehicleCard";
-import { cardImageLoadingPlan } from "@/lib/stock-query";
+import { cardImageLoadingPlan, shouldPrefetchCardLink } from "@/lib/stock-query";
 import { featuredBadgeIds } from "@/lib/vehicle-display";
 import type { WhatsAppCarPageOrigin } from "@/lib/whatsapp-car-message";
 
@@ -31,6 +31,7 @@ export function VehicleGrid({
     <div className={`listing-card-grid grid grid-cols-2 ${cols}`}>
       {vehicles.map((vehicle, index) => {
         const loadingPlan = cardImageLoadingPlan(index, priorityCount);
+        const prefetch = shouldPrefetchCardLink(index, priorityCount);
         return (
           <div key={vehicle.id} className="listing-card-item min-w-0">
             <VehicleCard
@@ -39,6 +40,7 @@ export function VehicleGrid({
               eager={loadingPlan.eager}
               preloadImage={loadingPlan.preload}
               decoding={loadingPlan.decoding}
+              prefetch={prefetch}
               returnTo={returnTo}
               showDestaque={destaqueIds.has(vehicle.id)}
               hideInterest={hideInterest}
