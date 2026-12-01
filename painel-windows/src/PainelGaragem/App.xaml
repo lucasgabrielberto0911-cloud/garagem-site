@@ -55,6 +55,12 @@
             <GradientStop Color="#101014" Offset="1" />
         </LinearGradientBrush>
 
+        <LinearGradientBrush x:Key="VehicleStudioBgBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#1C1C26" Offset="0" />
+            <GradientStop Color="#13131A" Offset="0.72" />
+            <GradientStop Color="#1B1013" Offset="1" />
+        </LinearGradientBrush>
+
         <LinearGradientBrush x:Key="TopAccentLineBrush" StartPoint="0,0" EndPoint="1,0">
             <GradientStop Color="#E8181C" Offset="0" />
             <GradientStop Color="#E8181C" Offset="0.55" />
@@ -71,9 +77,16 @@
         <Geometry x:Key="IconSendGeometry">M2,21L23,12L2,3V10L17,12L2,14Z</Geometry>
         <Geometry x:Key="IconCarGeometry">M5,11L6.5,6.5H17.5L19,11M17.5,16A1.5,1.5,0,1,1,19,14.5A1.5,1.5,0,0,1,17.5,16M6.5,16A1.5,1.5,0,1,1,8,14.5A1.5,1.5,0,0,1,6.5,16M18.92,6C18.72,5.42 18.16,5 17.5,5H6.5C5.84,5 5.29,5.42 5.08,6L3,12V20A1,1,0,0,0,4,21H5A1,1,0,0,0,6,20V19H18V20A1,1,0,0,0,19,21H20A1,1,0,0,0,21,20V12Z</Geometry>
         <Geometry x:Key="IconTrendGeometry">M16,6L18.29,8.29L13.41,13.17L9.41,9.17L2,16.59L3.41,18L9.41,12L13.41,16L19.71,9.71L22,12V6Z</Geometry>
+        <Geometry x:Key="IconChartGeometry">M3,22V8H7V22H3M10,22V2H14V22H10M17,22V14H21V22H17Z</Geometry>
         <Geometry x:Key="IconWrenchGeometry">M22.7,19L13.6,9.9C14.5,7.6 14,4.9 12.1,3C10.1,1 7.1,0.6 4.7,1.7L9,6L6,9L1.6,4.7C0.4,7.1 0.9,10.1 2.9,12.1C4.8,14 7.5,14.5 9.8,13.6L18.9,22.7C19.3,23.1 19.9,23.1 20.3,22.7L22.6,20.4C23.1,20 23.1,19.3 22.7,19Z</Geometry>
         <Geometry x:Key="IconAlertGeometry">M12,2A10,10,0,1,0,22,12A10,10,0,0,0,12,2M13,17H11V15H13M13,13H11V7H13Z</Geometry>
         <Geometry x:Key="IconAppGeometry">M4,4H10V10H4V4M14,4H20V10H14V4M4,14H10V20H4V14M14,14H20V20H14V14Z</Geometry>
+
+        <!-- Silhuetas limpas de vitrine para modo demo e fallback offline (sem fotos de cliente) -->
+        <Geometry x:Key="SilhouetteSuvGeometry">M10,26 L13,26 C13,22.5 15.8,19.8 19.3,19.8 C22.8,19.8 25.6,22.5 25.6,26 L44.4,26 C44.4,22.5 47.2,19.8 50.7,19.8 C54.2,19.8 57,22.5 57,26 L60,26 C61.5,26 62.5,24.8 62.5,23.3 L62.5,18.2 C62.5,16.5 61.2,15.2 59.5,14.9 L51.5,13.5 L44.8,7.8 C43.8,7 42.5,6.5 41.2,6.5 L21.5,6.5 C19.8,6.5 18.2,7.4 17.3,8.8 L12.8,15 L9.8,15.6 C8.4,15.9 7.5,17.2 7.5,18.6 L7.5,23.3 C7.5,24.8 8.6,26 10,26 Z M19.3,22.3 A3.7,3.7 0 1,0 19.3,29.7 A3.7,3.7 0 1,0 19.3,22.3 Z M50.7,22.3 A3.7,3.7 0 1,0 50.7,29.7 A3.7,3.7 0 1,0 50.7,22.3 Z</Geometry>
+        <Geometry x:Key="SilhouetteSedanGeometry">M9,26 L13,26 C13,22.6 15.8,20 19.2,20 C22.6,20 25.4,22.6 25.4,26 L44.6,26 C44.6,22.6 47.4,20 50.8,20 C54.2,20 57,22.6 57,26 L60.5,26 C61.9,26 63,24.9 63,23.5 L63,19.2 C63,17.5 61.8,16.1 60.1,15.7 L51.8,14 L43.6,8.4 C42.4,7.6 41,7.2 39.5,7.2 L25.5,7.2 C23.8,7.2 22.1,7.9 20.9,9.1 L15.2,14.6 L9.5,15.6 C8.1,15.9 7,17.2 7,18.7 L7,23.5 C7,24.9 7.9,26 9,26 Z M19.2,22.5 A3.5,3.5 0 1,0 19.2,29.5 A3.5,3.5 0 1,0 19.2,22.5 Z M50.8,22.5 A3.5,3.5 0 1,0 50.8,29.5 A3.5,3.5 0 1,0 50.8,22.5 Z</Geometry>
+        <Geometry x:Key="SilhouettePickupGeometry">M9,26 L13,26 C13,22.5 15.8,19.7 19.3,19.7 C22.8,19.7 25.6,22.5 25.6,26 L44.4,26 C44.4,22.5 47.2,19.7 50.7,19.7 C54.2,19.7 57,22.5 57,26 L60.5,26 C61.9,26 63,24.8 63,23.4 L63,18.2 C63,16.5 61.7,15.2 60,14.9 L51.8,13.6 L46.2,7.6 C45.4,6.8 44.3,6.3 43.1,6.3 L31.2,6.3 C29.8,6.3 28.6,7.3 28.4,8.7 L27.6,14.2 L9.8,14.2 C8.3,14.2 7.2,15.4 7.2,16.9 L7.2,23.4 C7.2,24.8 7.9,26 9,26 Z M19.3,22.3 A3.7,3.7 0 1,0 19.3,29.7 A3.7,3.7 0 1,0 19.3,22.3 Z M50.7,22.3 A3.7,3.7 0 1,0 50.7,29.7 A3.7,3.7 0 1,0 50.7,22.3 Z</Geometry>
+        <Geometry x:Key="SilhouetteHatchGeometry">M11,26 L14.2,26 C14.2,22.7 16.9,20 20.2,20 C23.5,20 26.2,22.7 26.2,26 L43.8,26 C43.8,22.7 46.5,20 49.8,20 C53.1,20 55.8,22.7 55.8,26 L59,26 C60.4,26 61.5,24.9 61.5,23.5 L61.5,19 C61.5,17.3 60.3,16 58.6,15.6 L50.8,14 L43.2,8.3 C42.1,7.5 40.8,7 39.4,7 L22.5,7 C20.3,7 18.3,8.1 17.1,9.9 L11.8,16.4 C10.4,17.3 9.5,18.8 9.5,20.5 L9.5,23.5 C9.5,24.9 10,26 11,26 Z M20.2,22.5 A3.5,3.5 0 1,0 20.2,29.5 A3.5,3.5 0 1,0 20.2,22.5 Z M49.8,22.5 A3.5,3.5 0 1,0 49.8,29.5 A3.5,3.5 0 1,0 49.8,22.5 Z</Geometry>
 
         <!-- Estilo de card principal -->
         <Style x:Key="KpiCardStyle" TargetType="Border">
@@ -81,7 +94,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Padding" Value="22,18" />
+            <Setter Property="Padding" Value="18,14" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -95,23 +108,33 @@
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
-        <!-- Estilo de card "em breve" bem resolvido -->
-        <Style x:Key="SoonCardStyle" TargetType="Border">
+        <!-- Estilo de card compacto de canal ("em breve" menor e caprichado) -->
+        <Style x:Key="CompactChannelCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource SoonCardBgBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource BorderMutedBrush}" />
             <Setter Property="BorderThickness" Value="1" />
-            <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Padding" Value="20,16" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="12,8" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
-        <!-- Chip discreto de quebra (Próprios / Consignados / Prontos / Em preparo) -->
+        <!-- Estilo de card interno de veículo anunciado -->
+        <Style x:Key="VehicleCardStyle" TargetType="Border">
+            <Setter Property="Background" Value="{StaticResource SurfaceInsetBrush}" />
+            <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="10" />
+            <Setter Property="Padding" Value="9,8" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Chip discreto de quebra (Próprios / Consignados / Etapas) -->
         <Style x:Key="MetricChipStyle" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource ChipBgBrush}" />
             <Setter Property="BorderBrush" Value="{StaticResource ChipBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Padding" Value="10,4" />
+            <Setter Property="Padding" Value="9,4" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 

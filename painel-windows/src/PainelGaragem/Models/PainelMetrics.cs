@@ -1,10 +1,11 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace PainelGaragem.Models;
 
 /// <summary>
 /// Contrato JSON somente leitura devolvido por GET /api/painel-loja ou pelo arquivo demo local.
-/// Contém apenas totais e somas — nunca placa, CPF, telefone, chassi, cliente ou conversa.
+/// Contém apenas totais agregados e dados públicos de vitrine — nunca placa, CPF, telefone, chassi, cliente ou conversa.
 /// </summary>
 public sealed class PainelMetricsPayload
 {
@@ -34,6 +35,12 @@ public sealed class PainelMetricsPayload
 
     [JsonPropertyName("vendasNoMes")]
     public VendasMesResumo VendasNoMes { get; set; } = new();
+
+    [JsonPropertyName("vendasPorMes")]
+    public List<VendaMensalResumo> VendasPorMes { get; set; } = new();
+
+    [JsonPropertyName("ultimosAnunciados")]
+    public List<UltimoAnunciadoResumo> UltimosAnunciados { get; set; } = new();
 
     [JsonPropertyName("reservados")]
     public int Reservados { get; set; }
@@ -70,6 +77,9 @@ public sealed class PreparacaoResumo
 
     [JsonPropertyName("emPreparo")]
     public int EmPreparo { get; set; }
+
+    [JsonPropertyName("postados")]
+    public int Postados { get; set; }
 }
 
 public sealed class VendasMesResumo
@@ -82,6 +92,39 @@ public sealed class VendasMesResumo
 
     [JsonPropertyName("valorTotal")]
     public decimal ValorTotal { get; set; }
+}
+
+public sealed class VendaMensalResumo
+{
+    [JsonPropertyName("mes")]
+    public string? Mes { get; set; }
+
+    [JsonPropertyName("quantidade")]
+    public int Quantidade { get; set; }
+}
+
+public sealed class UltimoAnunciadoResumo
+{
+    [JsonPropertyName("id")]
+    public string? Id { get; set; }
+
+    [JsonPropertyName("marca")]
+    public string? Marca { get; set; }
+
+    [JsonPropertyName("modelo")]
+    public string? Modelo { get; set; }
+
+    [JsonPropertyName("versao")]
+    public string? Versao { get; set; }
+
+    [JsonPropertyName("anoModelo")]
+    public int AnoModelo { get; set; }
+
+    [JsonPropertyName("preco")]
+    public decimal Preco { get; set; }
+
+    [JsonPropertyName("fotoUrl")]
+    public string? FotoUrl { get; set; }
 }
 
 public sealed class WhatsappResumo

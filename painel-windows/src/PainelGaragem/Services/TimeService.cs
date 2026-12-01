@@ -92,9 +92,30 @@ public static class TimeService
         return CapitalizeFirst(fallbackNow.ToString("MMMM/yyyy", PtBr));
     }
 
+    public static string FormatMonthShort(string? yyyyMm)
+    {
+        if (!string.IsNullOrWhiteSpace(yyyyMm) &&
+            DateTime.TryParseExact(
+                yyyyMm.Trim() + "-01",
+                "yyyy-MM-dd",
+                CultureInfo.InvariantCulture,
+                DateTimeStyles.None,
+                out var parsed))
+        {
+            return CapitalizeFirst(parsed.ToString("MMM", PtBr).TrimEnd('.'));
+        }
+
+        return "—";
+    }
+
     public static string FormatCurrencyBrl(decimal value)
     {
         return value.ToString("C2", PtBr);
+    }
+
+    public static string FormatCurrencyWholeBrl(decimal value)
+    {
+        return value.ToString("C0", PtBr);
     }
 
     public static string FormatCurrencyNumber(decimal value)

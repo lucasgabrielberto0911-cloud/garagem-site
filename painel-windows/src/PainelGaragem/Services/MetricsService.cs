@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media.Imaging;
 using PainelGaragem.Models;
 
 namespace PainelGaragem.Services;
@@ -32,8 +34,13 @@ public sealed class MetricsService : IDisposable
         AllowTrailingCommas = true
     };
 
+    private const int MaxCoverCacheEntries = 16;
+    private const long MaxCoverBytes = 2 * 1024 * 1024;
+
     private readonly PainelConfig _config;
     private readonly HttpClient _httpClient;
+    private readonly object _coverCacheLock = new();
+    private readonly Dictionary<string, BitmapImage> _coverCache = new(StringComparer.Ordinal);
     private PainelMetricsPayload? _lastKnownPayload;
     private DateTimeOffset? _lastKnownTimestamp;
 
@@ -62,6 +69,143 @@ public sealed class MetricsService : IDisposable
         }
 
         return await FetchLiveAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Carrega capa pública de vitrine exclusivamente em modo ao vivo, no mesmo domínio da API,
+    /// com cache em memória (sem baixar novamente a cada refresh de 30 s) e fallback silencioso.
+    /// </summary>
+    public async Task<BitmapImage?> LoadVehicleCoverAsync(string? fotoUrl, CancellationToken cancellationToken)
+    {
+        if (!_config.IsLiveMode || string.IsNullOrWhiteSpace(fotoUrl))
+        {
+            return null;
+        }
+
+        if (!TryResolveSameOriginPhotoUri(fotoUrl, out var targetUri) || targetUri == null)
+        {
+            return null;
+        }
+
+        var cacheKey = targetUri.AbsoluteUri;
+        lock (_coverCacheLock)
+        {
+            if (_coverCache.TryGetValue(cacheKey, out var cached))
+            {
+                return cached;
+            }
+        }
+
+        try
+        {
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(8));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, targetUri);
+            request.Headers.Accept.Clear();
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/jpeg"));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/png"));
+            request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("image/*"));
+
+            using var response = await _httpClient
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                return null;
+            }
+
+            if (response.Content.Headers.ContentLength is > MaxCoverBytes)
+            {
+                return null;
+            }
+
+            var bytes = await response.Content
+                .ReadAsByteArrayAsync(timeoutCts.Token)
+                .ConfigureAwait(false);
+
+            if (bytes.Length == 0 || bytes.Length > MaxCoverBytes)
+            {
+                return null;
+            }
+
+            using var stream = new MemoryStream(bytes, writable: false);
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.DecodePixelWidth = 300;
+            bitmap.StreamSource = stream;
+            bitmap.EndInit();
+            bitmap.Freeze();
+
+            lock (_coverCacheLock)
+            {
+                if (_coverCache.Count >= MaxCoverCacheEntries)
+                {
+                    _coverCache.Clear();
+                }
+                _coverCache[cacheKey] = bitmap;
+            }
+
+            return bitmap;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private bool TryResolveSameOriginPhotoUri(string rawPhotoUrl, out Uri? resolvedUri)
+    {
+        resolvedUri = null;
+        if (!TryValidateApiUrl(_config.ApiUrl, out var apiUri) || apiUri == null)
+        {
+            return false;
+        }
+
+        var trimmed = rawPhotoUrl.Trim();
+        Uri? candidate;
+        if (trimmed.StartsWith("/", StringComparison.Ordinal))
+        {
+            if (!Uri.TryCreate(apiUri, trimmed, out candidate))
+            {
+                return false;
+            }
+        }
+        else if (!Uri.TryCreate(trimmed, UriKind.Absolute, out candidate))
+        {
+            return false;
+        }
+
+        if (candidate == null)
+        {
+            return false;
+        }
+
+        var sameOrigin =
+            string.Equals(candidate.Scheme, apiUri.Scheme, StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(candidate.Host, apiUri.Host, StringComparison.OrdinalIgnoreCase) &&
+            candidate.Port == apiUri.Port;
+
+        if (!sameOrigin)
+        {
+            return false;
+        }
+
+        var path = candidate.AbsolutePath;
+        var allowedPath =
+            path.StartsWith("/api/catalog-jpg/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/fotos/", StringComparison.OrdinalIgnoreCase) ||
+            path.StartsWith("/branding/", StringComparison.OrdinalIgnoreCase);
+
+        if (!allowedPath)
+        {
+            return false;
+        }
+
+        resolvedUri = candidate;
+        return true;
     }
 
     private async Task<MetricsFetchResult> FetchDemoAsync(CancellationToken cancellationToken)
