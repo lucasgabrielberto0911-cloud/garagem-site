@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
 import { JsonLd } from "@/components/JsonLd";
 import { EstoqueBrowse } from "@/components/site/EstoqueBrowse";
 import { SeoInternalLinks } from "@/components/site/SeoInternalLinks";
@@ -8,23 +8,30 @@ import { StockCatalogLinks } from "@/components/site/StockCatalogLinks";
 import { RecentlyViewedVehicles } from "@/components/site/RecentlyViewedVehicles";
 import { Container, PageHeader } from "@/components/site/ui";
 import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
-import { breadcrumbJsonLd, buildPageMetadata, itemListJsonLd } from "@/lib/seo";
+import { breadcrumbJsonLd, itemListJsonLd } from "@/lib/seo";
 import { ESTOQUE_SEO_TITLE, SEO_LOCAL_LOCATION } from "@/lib/seo-local";
 import { site } from "@/lib/site";
+import { buildStockPageMetadata } from "@/lib/stock-page-metadata";
 import { STOCK_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getStockCatalogLinks, getStockPage } from "@/lib/vehicles";
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = buildPageMetadata({
-  title: ESTOQUE_SEO_TITLE,
-  description: `Carros e motos seminovos da ${site.name} para quem compra em ${SEO_LOCAL_LOCATION} e região. Revisados, com garantia e documentação preparada.`,
-  path: "/estoque",
-});
+const getInitialStockPage = cache(() => getStockPage({ page: 1 }));
+
+export async function generateMetadata(): Promise<Metadata> {
+  const stock = await getInitialStockPage();
+  return buildStockPageMetadata({
+    title: ESTOQUE_SEO_TITLE,
+    description: `Carros e motos seminovos da ${site.name} para quem compra em ${SEO_LOCAL_LOCATION} e região. Revisados, com garantia e documentação preparada.`,
+    path: "/estoque",
+    vehicles: stock.vehicles,
+  });
+}
 
 export default async function EstoquePage() {
   const [stock, catalog] = await Promise.all([
-    getStockPage({ page: 1 }),
+    getInitialStockPage(),
     getStockCatalogLinks(),
   ]);
   const initialStock = {
