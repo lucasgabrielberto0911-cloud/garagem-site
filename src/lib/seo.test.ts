@@ -8,6 +8,7 @@ import { site } from "./site";
 import {
   VEHICLE_SELLER_AREA_SERVED,
   hasPublishablePrice,
+  itemListJsonLd,
   localBusinessJsonLd,
   normalizeOfferedBrands,
   pageCanonicalPath,
@@ -417,4 +418,162 @@ test("layout público e home passam marcas cacheadas do estoque público ao JSON
   );
   assert.match(helperBlock, /getStockCatalogLinks\(\)/);
   assert.match(helperBlock, /normalizeOfferedBrands/);
+});
+
+test("itemListJsonLd enriquece veículos disponíveis com capa HTTPS e Offer válida", () => {
+  const moto = {
+    ...hb20,
+    id: "cmtseo0000000000000000002",
+    brand: "Honda",
+    model: "CB 300F",
+    version: "Twister ABS",
+    yearModel: 2024,
+    price: 23900,
+    category: "moto",
+    photos: [{ url: "http://cdn.example/cb300f.jpg" }],
+  };
+  const supabaseCar = {
+    ...hb20,
+    photos: [
+      {
+        url: "https://vesmqhyxautgtvgccweo.supabase.co/storage/v1/object/public/veiculos/hb20-capa.webp",
+      },
+    ],
+  };
+
+  const data = itemListJsonLd([supabaseCar, moto], {
+    name: "Estoque — Garagem",
+    path: "/estoque",
+  });
+
+  assert.equal(data["@context"], "https://schema.org");
+  assert.equal(data["@type"], "ItemList");
+  assert.equal(data.name, "Estoque — Garagem");
+  assert.equal(data.url, "https://www.suagaragem.net/estoque");
+  assert.equal(data.numberOfItems, 2);
+  assert.equal(data.itemListElement.length, 2);
+
+  const [first, second] = data.itemListElement;
+  assert.equal(first["@type"], "ListItem");
+  assert.equal(first.position, 1);
+  assert.match(first.url, /^https:\/\/www\.suagaragem\.net\/estoque\//);
+  assert.equal(first.name, "Hyundai HB20 Evolution 1.0 2022");
+  assert.equal(
+    first.image,
+    "https://www.suagaragem.net/fotos/v1/1280-contain-q78/hb20-capa.webp",
+  );
+  assert.deepEqual(first.item, {
+    "@type": "Car",
+    "@id": `${first.url}#veiculo`,
+    name: first.name,
+    url: first.url,
+    image: first.image,
+    offers: {
+      "@type": "Offer",
+      price: 64900,
+      priceCurrency: "BRL",
+      availability: "https://schema.org/InStock",
+      itemCondition: "https://schema.org/UsedCondition",
+      url: first.url,
+    },
+  });
+
+  assert.equal(second.position, 2);
+  assert.equal(second.image, "https://cdn.example/cb300f.jpg");
+  assert.equal(second.item?.["@type"], "Motorcycle");
+  assert.equal(second.item?.offers.price, 23900);
+  assert.equal(second.item?.offers.priceCurrency, "BRL");
+  assert.equal(second.item?.offers.availability, "https://schema.org/InStock");
+  assert.equal(
+    second.item?.offers.itemCondition,
+    "https://schema.org/UsedCondition",
+  );
+});
+
+test("itemListJsonLd nunca expõe preço ou foto de vendido, aguardando entrega, histórico ou sem preço publicável", () => {
+  const soldPhoto = "https://cdn.example/foto-vendido-sigilosa.webp";
+  const cases = [
+    { ...hb20, id: "cmtseo0000000000000000010", status: "vendido", price: 64900, photos: [{ url: soldPhoto }] },
+    { ...hb20, id: "cmtseo0000000000000000011", status: "aguardando_entrega", price: 64900, photos: [{ url: soldPhoto }] },
+    { ...hb20, id: "cmtseo0000000000000000012", status: "disponivel", historical: true, price: 64900, photos: [{ url: soldPhoto }] },
+    { ...hb20, id: "cmtseo0000000000000000013", status: "reservado", price: 64900, photos: [{ url: soldPhoto }] },
+  ];
+
+  const data = itemListJsonLd(cases);
+  const serialized = JSON.stringify(data);
+
+  assert.equal(data.numberOfItems, cases.length);
+  for (const [index, entry] of data.itemListElement.entries()) {
+    assert.equal(entry["@type"], "ListItem");
+    assert.equal(entry.position, index + 1);
+    assert.match(entry.url, /^https:\/\//);
+    assert.equal("image" in entry, false);
+    assert.equal("item" in entry, false);
+  }
+  assert.doesNotMatch(serialized, /64900|price|priceCurrency|Offer|foto-vendido-sigilosa/);
+
+  for (const invalidPrice of [0, -100, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const noPrice = itemListJsonLd([
+      { ...hb20, status: "disponivel", price: invalidPrice, photos: [{ url: "/fotos/v1/1280-contain-q78/hb20.webp" }] },
+    ]);
+    const entry = noPrice.itemListElement[0];
+    assert.equal(entry.image, "https://www.suagaragem.net/fotos/v1/1280-contain-q78/hb20.webp");
+    assert.equal("item" in entry, false);
+    assert.doesNotMatch(JSON.stringify(noPrice), /price|priceCurrency|Offer/);
+  }
+});
+
+test("itemListJsonLd trata lista vazia, ausência de foto e bloqueia dados sensíveis ou cidade do veículo", () => {
+  const empty = itemListJsonLd([]);
+  assert.equal(empty["@type"], "ItemList");
+  assert.equal(empty.numberOfItems, 0);
+  assert.deepEqual(empty.itemListElement, []);
+
+  const withoutPhoto = itemListJsonLd([
+    { ...hb20, photos: [] },
+    { ...hb20, id: "cmtseo0000000000000000021", photos: [{ url: "   " }] },
+    { ...hb20, id: "cmtseo0000000000000000022", photos: [{ url: "data:image/webp;base64,AAAA" }] },
+    {
+      ...hb20,
+      id: "cmtseo0000000000000000023",
+      version: "Evolution 1.0",
+      locationCity: "serra",
+      plate: "XYZ-0000",
+      chassis: "9BWZZZ000VT000000",
+      renavam: "12345678900",
+      cpf: "111.222.333-44",
+      phone: "(27) 99999-0000",
+      photos: undefined,
+    } as typeof hb20 & {
+      locationCity: string;
+      plate: string;
+      chassis: string;
+      renavam: string;
+      cpf: string;
+      phone: string;
+      photos: undefined;
+    },
+  ]);
+
+  for (const entry of withoutPhoto.itemListElement) {
+    assert.equal("image" in entry, false);
+    assert.equal(entry.item?.offers.price, 64900);
+    assert.equal("image" in (entry.item ?? {}), false);
+  }
+
+  const extraFieldsEntry = withoutPhoto.itemListElement[3];
+  assert.equal(extraFieldsEntry.name, "Hyundai HB20 Evolution 1.0 2022");
+  assert.doesNotMatch(
+    JSON.stringify(extraFieldsEntry),
+    /XYZ-?0000|9BWZZZ000VT000000|12345678900|111\.222\.333-44|99999-0000|serra|locationCity|data:image/i,
+  );
+
+  const dirtyNameList = itemListJsonLd([
+    {
+      ...hb20,
+      version: "Evolution 1.0 XYZ-0000 9BWZZZ000VT000000 12345678900 111.222.333-44 (27) 99999-0000",
+    },
+  ]);
+  assert.equal(dirtyNameList.itemListElement[0].name, "Hyundai HB20 Evolution 1.0 2022");
+  assert.equal(dirtyNameList.itemListElement[0].item?.name, "Hyundai HB20 Evolution 1.0 2022");
 });
