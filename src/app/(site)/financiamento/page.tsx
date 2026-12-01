@@ -21,7 +21,8 @@ import {
 import { breadcrumbJsonLd, buildPageMetadata, faqJsonLd } from "@/lib/seo";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
+import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getFeaturedVehicles } from "@/lib/vehicles";
 import { evenVehicleGridItems } from "@/lib/vehicle-grid-pairs";
 
@@ -138,7 +139,10 @@ const FINANCIAMENTO_FAQ = [
 
 export default async function FinanciamentoPage() {
   const featured = await getFeaturedVehicles(8);
-  const featuredWithLqip = evenVehicleGridItems(await enrichVehiclesWithLqip(featured));
+  const featuredWithLqip = await enrichFirstPaintVehiclesWithLqip(
+    evenVehicleGridItems(featured),
+    HOME_PRIORITY_COUNT,
+  );
 
   return (
     <div>
