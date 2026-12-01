@@ -33,7 +33,15 @@ public sealed class PainelConfig
     [JsonPropertyName("atalhos")]
     public List<LauncherShortcutConfig> Atalhos { get; set; } = CreateDefaultShortcuts();
 
+    /// <summary>
+    /// Ativado apenas via argumento CLI opcional (--offline-demo) para validar o visual offline
+    /// sem tocar na API real. Nunca persistido no painel.json e nunca ativo no --demo padrão.
+    /// </summary>
+    [JsonIgnore]
+    public bool SimularOfflineDemo { get; set; }
+
     public bool IsLiveMode =>
+        !SimularOfflineDemo &&
         string.Equals(Modo?.Trim(), "ao_vivo", System.StringComparison.OrdinalIgnoreCase);
 
     public int GetClampedRefreshSeconds()

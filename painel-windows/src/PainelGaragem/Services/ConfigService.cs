@@ -41,6 +41,7 @@ public static class ConfigService
     public static PainelConfig Load(string[] args)
     {
         var forceDemo = false;
+        var forceOfflineDemo = false;
         var forceWindowed = false;
         string? explicitConfigPath = null;
 
@@ -50,6 +51,10 @@ public static class ConfigService
             if (string.Equals(arg, "--demo", StringComparison.OrdinalIgnoreCase))
             {
                 forceDemo = true;
+            }
+            else if (string.Equals(arg, "--offline-demo", StringComparison.OrdinalIgnoreCase))
+            {
+                forceOfflineDemo = true;
             }
             else if (string.Equals(arg, "--janela", StringComparison.OrdinalIgnoreCase))
             {
@@ -82,6 +87,13 @@ public static class ConfigService
         if (forceDemo)
         {
             config.Modo = "demo";
+            config.SimularOfflineDemo = false;
+        }
+
+        if (forceOfflineDemo)
+        {
+            config.Modo = "demo";
+            config.SimularOfflineDemo = true;
         }
 
         if (forceWindowed)

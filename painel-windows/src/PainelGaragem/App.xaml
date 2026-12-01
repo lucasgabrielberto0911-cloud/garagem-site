@@ -9,56 +9,70 @@
         <Color x:Key="CreamColor">#F7F5F2</Color>
 
         <SolidColorBrush x:Key="AsphaltBrush" Color="#0D0D0F" />
-        <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#101014" />
-        <SolidColorBrush x:Key="FooterBackgroundBrush" Color="#0F0F13" />
-        <SolidColorBrush x:Key="SurfaceSolidBrush" Color="#15151B" />
-        <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#101015" />
-        <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#111116" />
-        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#202029" />
-        <SolidColorBrush x:Key="BorderBrush" Color="#25252F" />
-        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#1E1E27" />
-        <SolidColorBrush x:Key="BorderMutedBrush" Color="#22222C" />
-        <SolidColorBrush x:Key="BorderHighlightBrush" Color="#343442" />
+        <SolidColorBrush x:Key="HeaderBackgroundBrush" Color="#101015" />
+        <SolidColorBrush x:Key="FooterBackgroundBrush" Color="#0F0F14" />
+        <SolidColorBrush x:Key="SurfaceSolidBrush" Color="#15151C" />
+        <SolidColorBrush x:Key="SurfaceInsetBrush" Color="#101016" />
+        <SolidColorBrush x:Key="SurfaceMutedBrush" Color="#111117" />
+        <SolidColorBrush x:Key="SurfaceHoverBrush" Color="#20202A" />
+        <SolidColorBrush x:Key="BorderBrush" Color="#2A2A36" />
+        <SolidColorBrush x:Key="BorderSubtleBrush" Color="#22222E" />
+        <SolidColorBrush x:Key="BorderMutedBrush" Color="#262632" />
+        <SolidColorBrush x:Key="BorderHighlightBrush" Color="#3C3C4C" />
+        <SolidColorBrush x:Key="ClockBorderBrush" Color="#313142" />
         <SolidColorBrush x:Key="BrandRedBrush" Color="#E8181C" />
         <SolidColorBrush x:Key="BrandRedDarkBrush" Color="#B31216" />
-        <SolidColorBrush x:Key="BrandRedTintBrush" Color="#281114" />
-        <SolidColorBrush x:Key="BrandRedBorderBrush" Color="#661A1D" />
+        <SolidColorBrush x:Key="BrandRedTintBrush" Color="#2B1115" />
+        <SolidColorBrush x:Key="BrandRedBorderBrush" Color="#751D21" />
         <SolidColorBrush x:Key="CreamBrush" Color="#F7F5F2" />
-        <SolidColorBrush x:Key="MutedBrush" Color="#A6A6B2" />
-        <SolidColorBrush x:Key="SubtleBrush" Color="#727280" />
-        <SolidColorBrush x:Key="ChipBgBrush" Color="#1C1C24" />
-        <SolidColorBrush x:Key="ChipBorderBrush" Color="#2A2A35" />
-        <SolidColorBrush x:Key="BarTrackBrush" Color="#22222C" />
-        <SolidColorBrush x:Key="BarSecondaryBrush" Color="#565666" />
+        <SolidColorBrush x:Key="CardHeaderBrush" Color="#C8C8D6" />
+        <SolidColorBrush x:Key="MutedBrush" Color="#B6B6C4" />
+        <SolidColorBrush x:Key="SubtleBrush" Color="#8E8E9E" />
+        <SolidColorBrush x:Key="OfflineDetailBrush" Color="#DBC8CB" />
+        <SolidColorBrush x:Key="ChipBgBrush" Color="#1D1D26" />
+        <SolidColorBrush x:Key="ChipBorderBrush" Color="#30303E" />
+        <SolidColorBrush x:Key="BarTrackBrush" Color="#242430" />
+        <SolidColorBrush x:Key="BarSecondaryBrush" Color="#66667A" />
         <SolidColorBrush x:Key="LiveGreenBrush" Color="#22C55E" />
 
         <!-- Gradientes discretos de superfície (leves em software rendering / i7 3a ger) -->
         <LinearGradientBrush x:Key="CanvasBackgroundBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#111115" Offset="0" />
+            <GradientStop Color="#111116" Offset="0" />
             <GradientStop Color="#0D0D0F" Offset="0.48" />
             <GradientStop Color="#0A0A0D" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#17171D" Offset="0" />
-            <GradientStop Color="#131318" Offset="1" />
+            <GradientStop Color="#18181F" Offset="0" />
+            <GradientStop Color="#131319" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="ClockSurfaceBrush" StartPoint="0,0" EndPoint="0,1">
+            <GradientStop Color="#181822" Offset="0" />
+            <GradientStop Color="#121219" Offset="1" />
+        </LinearGradientBrush>
+
+        <LinearGradientBrush x:Key="OfflineBannerBgBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#2B1014" Offset="0" />
+            <GradientStop Color="#1E0E11" Offset="0.52" />
+            <GradientStop Color="#180D10" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="HighlightCardBgBrush" StartPoint="0,0" EndPoint="1,1">
-            <GradientStop Color="#1F1215" Offset="0" />
-            <GradientStop Color="#161114" Offset="0.55" />
-            <GradientStop Color="#131217" Offset="1" />
+            <GradientStop Color="#211216" Offset="0" />
+            <GradientStop Color="#171115" Offset="0.55" />
+            <GradientStop Color="#131218" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="SoonCardBgBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#131318" Offset="0" />
-            <GradientStop Color="#101014" Offset="1" />
+            <GradientStop Color="#14141A" Offset="0" />
+            <GradientStop Color="#101015" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="VehicleStudioBgBrush" StartPoint="0,0" EndPoint="0,1">
-            <GradientStop Color="#1C1C26" Offset="0" />
-            <GradientStop Color="#13131A" Offset="0.72" />
-            <GradientStop Color="#1B1013" Offset="1" />
+            <GradientStop Color="#1D1D28" Offset="0" />
+            <GradientStop Color="#14141B" Offset="0.72" />
+            <GradientStop Color="#1D1114" Offset="1" />
         </LinearGradientBrush>
 
         <LinearGradientBrush x:Key="TopAccentLineBrush" StartPoint="0,0" EndPoint="1,0">
@@ -94,7 +108,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
-            <Setter Property="Padding" Value="18,14" />
+            <Setter Property="Padding" Value="18,13" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -105,6 +119,16 @@
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="Padding" Value="0" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+        </Style>
+
+        <!-- Estilo de contorno de destaque momentâneo quando um card muda de valor -->
+        <Style x:Key="CardUpdatePulseStyle" TargetType="Border">
+            <Setter Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+            <Setter Property="BorderThickness" Value="1.5" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="Opacity" Value="0" />
+            <Setter Property="IsHitTestVisible" Value="False" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -124,7 +148,7 @@
             <Setter Property="BorderBrush" Value="{StaticResource BorderSubtleBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="10" />
-            <Setter Property="Padding" Value="9,8" />
+            <Setter Property="Padding" Value="10,8" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
@@ -134,15 +158,15 @@
             <Setter Property="BorderBrush" Value="{StaticResource ChipBorderBrush}" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="7" />
-            <Setter Property="Padding" Value="9,4" />
+            <Setter Property="Padding" Value="10,4" />
             <Setter Property="SnapsToDevicePixels" Value="True" />
         </Style>
 
         <!-- Botão de ação no topo ("Atualizar") -->
         <Style x:Key="HeaderButtonStyle" TargetType="Button">
-            <Setter Property="Background" Value="#18181F" />
+            <Setter Property="Background" Value="#191922" />
             <Setter Property="Foreground" Value="{StaticResource CreamBrush}" />
-            <Setter Property="BorderBrush" Value="#2D2D38" />
+            <Setter Property="BorderBrush" Value="#313140" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="14,9" />
             <Setter Property="FontSize" Value="13" />
@@ -163,12 +187,12 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#23232E" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#434354" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#252532" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#48485C" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#14141A" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#363644" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#14141B" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#3A3A4A" />
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="RootBorder" Property="Opacity" Value="0.6" />
@@ -212,12 +236,14 @@
             </Setter>
         </Style>
 
-        <!-- Botão compacto de tentativa na faixa offline -->
+        <!-- Botão elegante de nova tentativa na faixa offline -->
         <Style x:Key="OfflineRetryButtonStyle" TargetType="Button" BasedOn="{StaticResource HeaderButtonStyle}">
-            <Setter Property="Background" Value="#361417" />
-            <Setter Property="BorderBrush" Value="#822226" />
-            <Setter Property="Padding" Value="12,5" />
-            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Background" Value="#3D1419" />
+            <Setter Property="BorderBrush" Value="#B22227" />
+            <Setter Property="Foreground" Value="#FFFFFF" />
+            <Setter Property="Padding" Value="14,7" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Bold" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
@@ -225,18 +251,22 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="7"
+                                CornerRadius="8"
                                 Padding="{TemplateBinding Padding}"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#4A191D" />
-                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="{StaticResource BrandRedBrush}" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="{StaticResource BrandRedBrush}" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#F23B3F" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="RootBorder" Property="Background" Value="#290F12" />
+                                <Setter TargetName="RootBorder" Property="Background" Value="#A80F13" />
+                                <Setter TargetName="RootBorder" Property="BorderBrush" Value="#8F0C10" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="RootBorder" Property="Opacity" Value="0.65" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>

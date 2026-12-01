@@ -62,6 +62,11 @@ public static class TimeService
         return now.ToString("HH:mm", PtBr);
     }
 
+    public static string FormatClockSeconds(DateTimeOffset now)
+    {
+        return now.ToString(":ss", PtBr);
+    }
+
     public static string FormatClockDate(DateTimeOffset now)
     {
         var dayOfWeek = CapitalizeFirst(now.ToString("dddd", PtBr));
