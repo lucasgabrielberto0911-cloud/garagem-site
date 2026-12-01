@@ -2255,3 +2255,30 @@ body[data-chat-keyboard] [data-chat-footer] { display: none; }
   0%, 70%, 100% { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(37, 211, 102, 0); }
   80% { box-shadow: 0 6px 18px rgba(0, 0, 0, 0.4), 0 0 0 8px rgba(37, 211, 102, 0.28); }
 }
+
+/*
+ * Blocos longos claramente abaixo da 1ª dobra (home, ficha, FAQ e rodapé):
+ * pula layout e pintura fora da viewport para liberar a pintura inicial e o LCP.
+ * `contain-intrinsic-size` reserva altura aproximada; `contain-intrinsic-block-size: auto ...`
+ * memoriza a altura real após a primeira entrada na tela para evitar saltos no scroll.
+ * PROIBIDO aplicar em `.listing-card` / `.listing-card-item` (a grade usa CSS subgrid).
+ */
+[data-below-fold] {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px var(--below-fold-size, 520px);
+  contain-intrinsic-block-size: auto var(--below-fold-size, 520px);
+}
+
+[data-below-fold="compact"] {
+  --below-fold-size: 360px;
+}
+
+[data-below-fold="tall"] {
+  --below-fold-size: 760px;
+}
+
+@media print {
+  [data-below-fold] {
+    content-visibility: visible;
+  }
+}
