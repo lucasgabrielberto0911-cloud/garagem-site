@@ -25,7 +25,7 @@
             <RowDefinition Height="3" />
             <!-- Cabeçalho -->
             <RowDefinition Height="Auto" />
-            <!-- Faixa de alerta offline (oculta quando online ou demo) -->
+            <!-- Faixa de alerta offline (animada suavemente na entrada e saída) -->
             <RowDefinition Height="Auto" />
             <!-- Grade principal de indicadores -->
             <RowDefinition Height="*" />
@@ -36,12 +36,12 @@
         <!-- Filete vermelho Garagem -->
         <Border Grid.Row="0" Background="{StaticResource TopAccentLineBrush}" />
 
-        <!-- Cabeçalho: Logo oficial + brilho + Título + Indicador de conexão + Relógio integrado + Ações -->
+        <!-- Cabeçalho: Logo oficial + brilho + Título | Relógio e data grandes (Brasília) | Status + Ações -->
         <Border Grid.Row="1"
                 Background="{StaticResource HeaderBackgroundBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="22,12">
+                Padding="22,10">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -49,7 +49,7 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Logo oficial Garagem (wordmark recortado) + reflexo suave + divisor + título -->
+                <!-- Coluna 0: Logo oficial Garagem (wordmark recortado) + reflexo suave + divisor + título -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Grid x:Name="BrandLogoHost"
                           VerticalAlignment="Center"
@@ -57,7 +57,7 @@
                           SnapsToDevicePixels="True">
                         <Image x:Name="BrandLogoImage"
                                Source="pack://application:,,,/Assets/logo.png"
-                               Height="23"
+                               Height="26"
                                Stretch="Uniform"
                                VerticalAlignment="Center"
                                RenderOptions.BitmapScalingMode="HighQuality" />
@@ -95,14 +95,14 @@
                     </Grid>
 
                     <Border Width="1"
-                            Height="34"
+                            Height="36"
                             Background="{StaticResource BorderHighlightBrush}"
-                            Margin="16,0"
+                            Margin="15,0"
                             VerticalAlignment="Center" />
 
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="Painel de controle Garagem"
-                                   FontSize="20"
+                                   FontSize="20.5"
                                    FontWeight="Bold"
                                    Foreground="{StaticResource CreamBrush}"
                                    LineHeight="24" />
@@ -113,19 +113,91 @@
                     </StackPanel>
                 </StackPanel>
 
-                <!-- Espaçador central -->
-                <Grid Grid.Column="1" />
+                <!-- Coluna 1: Relógio e data grandes em America/Sao_Paulo, tabulares e sem pulo de layout -->
+                <Viewbox Grid.Column="1"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Center"
+                         StretchDirection="DownOnly"
+                         Margin="16,0">
+                    <Border Background="{StaticResource ClockSurfaceBrush}"
+                            BorderBrush="{StaticResource ClockBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="12"
+                            Padding="18,6,18,6"
+                            SnapsToDevicePixels="True">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Bloco de hora com largura estável e numerais tabulares -->
+                            <StackPanel Orientation="Horizontal"
+                                        VerticalAlignment="Center"
+                                        MinWidth="128">
+                                <TextBlock Text="{Binding ClockTimeText}"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                           FontSize="36"
+                                           FontWeight="Bold"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="{StaticResource CreamBrush}"
+                                           LineHeight="36"
+                                           VerticalAlignment="Bottom" />
+                                <TextBlock Text="{Binding ClockSecondsText}"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                           FontSize="16"
+                                           FontWeight="SemiBold"
+                                           Typography.NumeralAlignment="Tabular"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           Width="28"
+                                           TextAlignment="Left"
+                                           VerticalAlignment="Bottom"
+                                           Margin="2,0,0,5" />
+                            </StackPanel>
 
-                <!-- Lado direito: Indicador de conexão visível, Relógio/Data Brasília e Botões -->
+                            <Border Width="1"
+                                    Height="30"
+                                    Background="{StaticResource BorderHighlightBrush}"
+                                    Margin="12,0,14,0"
+                                    VerticalAlignment="Center" />
+
+                            <!-- Data e fuso horário claramente subordinados à hora -->
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ClockDateText}"
+                                           FontSize="14.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{StaticResource CreamBrush}"
+                                           LineHeight="17" />
+                                <StackPanel Orientation="Horizontal"
+                                            VerticalAlignment="Center"
+                                            Margin="0,2,0,0">
+                                    <Ellipse Width="5"
+                                             Height="5"
+                                             Fill="{StaticResource BrandRedBrush}"
+                                             Margin="0,0,6,0"
+                                             VerticalAlignment="Center" />
+                                    <TextBlock Text="Brasília · BRT"
+                                               FontSize="11"
+                                               FontWeight="Bold"
+                                               Foreground="{StaticResource MutedBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Viewbox>
+
+                <!-- Coluna 2: Indicador de conexão + Botões Atualizar e Área de trabalho -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- Indicador de conexão destacado (Ao vivo / Offline / Modo demo) -->
-                    <Border Background="{Binding ModeBadgeBackground}"
+                    <Border x:Name="StatusBadgeBorder"
+                            Background="{Binding ModeBadgeBackground}"
                             BorderBrush="{Binding ModeBadgeBorder}"
                             BorderThickness="1.5"
                             CornerRadius="11"
-                            Padding="13,5"
-                            Margin="0,0,12,0"
-                            VerticalAlignment="Center">
+                            Padding="13,6"
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            RenderTransformOrigin="0.5,0.5"
+                            SnapsToDevicePixels="True">
+                        <Border.RenderTransform>
+                            <ScaleTransform x:Name="StatusBadgeScale" ScaleX="1" ScaleY="1" />
+                        </Border.RenderTransform>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Grid Width="14" Height="14" Margin="0,0,9,0" VerticalAlignment="Center">
                                 <Ellipse Width="14"
@@ -150,46 +222,15 @@
 
                             <StackPanel VerticalAlignment="Center">
                                 <TextBlock Text="{Binding ModeBadgeText}"
-                                           FontSize="12"
+                                           FontSize="12.5"
                                            FontWeight="Bold"
                                            Foreground="{Binding ModeBadgeForeground}"
-                                           LineHeight="14" />
+                                           LineHeight="15" />
                                 <TextBlock Text="{Binding ModeStatusSubtitle}"
-                                           FontSize="10.5"
+                                           FontSize="11"
                                            Foreground="{StaticResource MutedBrush}"
                                            Margin="0,1,0,0" />
                             </StackPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- Relógio e data integrados (America/Sao_Paulo) -->
-                    <Border Background="{StaticResource SurfaceInsetBrush}"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1"
-                            CornerRadius="10"
-                            Padding="13,5"
-                            Margin="0,0,12,0"
-                            VerticalAlignment="Center">
-                        <StackPanel VerticalAlignment="Center">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                <TextBlock Text="{Binding ClockTimeText}"
-                                           FontSize="19"
-                                           FontWeight="Bold"
-                                           Typography.NumeralAlignment="Tabular"
-                                           Foreground="{StaticResource CreamBrush}"
-                                           LineHeight="20"
-                                           VerticalAlignment="Bottom" />
-                                <TextBlock Text="BRT"
-                                           FontSize="10"
-                                           FontWeight="Bold"
-                                           Foreground="{StaticResource SubtleBrush}"
-                                           VerticalAlignment="Bottom"
-                                           Margin="6,0,0,2" />
-                            </StackPanel>
-                            <TextBlock Text="{Binding ClockDateText}"
-                                       FontSize="11"
-                                       Foreground="{StaticResource MutedBrush}"
-                                       Margin="0,1,0,0" />
                         </StackPanel>
                     </Border>
 
@@ -236,16 +277,21 @@
             </Grid>
         </Border>
 
-        <!-- Faixa elegante de conexão offline (sem apagar últimos números) -->
+        <!-- Faixa elegante de modo offline (sem apagar últimos números; entra/sai suavemente) -->
         <Border x:Name="OfflineBanner"
                 Grid.Row="2"
-                Visibility="{Binding OfflineBannerVisibility}"
-                Background="#241013"
+                Visibility="Collapsed"
+                Opacity="0"
+                Background="{StaticResource OfflineBannerBgBrush}"
                 BorderBrush="{StaticResource BrandRedBorderBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="22,9">
+                Padding="22,10"
+                SnapsToDevicePixels="True">
+            <Border.LayoutTransform>
+                <ScaleTransform x:Name="OfflineBannerScale" ScaleY="0" />
+            </Border.LayoutTransform>
             <Border.RenderTransform>
-                <TranslateTransform x:Name="OfflineBannerTransform" Y="0" />
+                <TranslateTransform x:Name="OfflineBannerTransform" Y="-8" />
             </Border.RenderTransform>
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -254,23 +300,31 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <Border Background="#3A1418"
+                <!-- Filete vertical vermelho Garagem + selo OFFLINE -->
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,14,0">
+                    <Border Width="4"
+                            Height="34"
+                            CornerRadius="2"
+                            Background="{StaticResource BrandRedBrush}"
+                            Margin="0,0,12,0"
+                            VerticalAlignment="Center" />
+
+                    <Border Background="#3D1419"
                             BorderBrush="{StaticResource BrandRedBrush}"
                             BorderThickness="1"
-                            CornerRadius="6"
-                            Padding="7,4"
-                            Margin="0,0,10,0">
+                            CornerRadius="7"
+                            Padding="10,5"
+                            VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconOfflineGeometry}"
-                                  Width="13"
-                                  Height="13"
+                                  Width="14"
+                                  Height="14"
                                   Stretch="Uniform"
                                   Fill="{StaticResource BrandRedBrush}"
                                   VerticalAlignment="Center"
-                                  Margin="0,0,6,0" />
+                                  Margin="0,0,7,0" />
                             <TextBlock Text="OFFLINE"
-                                       FontSize="11"
+                                       FontSize="12"
                                        FontWeight="Bold"
                                        Foreground="#FFFFFF"
                                        VerticalAlignment="Center" />
@@ -278,31 +332,56 @@
                     </Border>
                 </StackPanel>
 
-                <TextBlock Grid.Column="1"
-                           Text="{Binding OfflineBannerText}"
-                           FontSize="13"
-                           FontWeight="SemiBold"
-                           Foreground="{StaticResource CreamBrush}"
-                           VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis" />
+                <!-- Mensagem clara: mantém últimos números + horário da última atualização boa em Brasília -->
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding OfflineHeadlineText}"
+                               FontSize="14"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding OfflineDetailText}"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{StaticResource OfflineDetailBrush}"
+                               Margin="0,2,0,0"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
 
+                <!-- Botão claro para tentar reconectar agora -->
                 <Button Grid.Column="2"
-                        Content="Tentar agora"
                         Style="{StaticResource OfflineRetryButtonStyle}"
                         Click="OnRefreshClick"
-                        Margin="16,0,0,0"
-                        VerticalAlignment="Center" />
+                        ToolTip="Tentar reconectar com a loja agora (F5)"
+                        Margin="18,0,0,0"
+                        VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Path Data="{StaticResource IconRefreshGeometry}"
+                              Width="13"
+                              Height="13"
+                              Stretch="Uniform"
+                              Fill="#FFFFFF"
+                              VerticalAlignment="Center"
+                              RenderTransformOrigin="0.5,0.5"
+                              Margin="0,0,7,0">
+                            <Path.RenderTransform>
+                                <RotateTransform x:Name="OfflineRetryIconRotate" Angle="0" />
+                            </Path.RenderTransform>
+                        </Path>
+                        <TextBlock Text="{Binding OfflineRetryButtonText}"
+                                   VerticalAlignment="Center" />
+                    </StackPanel>
+                </Button>
             </Grid>
         </Border>
 
         <!-- Grade principal de indicadores -->
-        <Grid Grid.Row="3" Margin="22,14,22,12">
+        <Grid Grid.Row="3" Margin="22,12,22,10">
             <Grid.RowDefinitions>
                 <!-- Linha 1: 4 indicadores-chave gigantes (Estoque, Valor de venda, Vendas no mês, Preparação em etapas) -->
                 <RowDefinition Height="1.36*" />
                 <RowDefinition Height="12" />
                 <!-- Linha 2: Mini gráfico de vendas (6 meses) + Atenção no estoque -->
-                <RowDefinition Height="1.00*" />
+                <RowDefinition Height="1.02*" />
                 <RowDefinition Height="12" />
                 <!-- Linha 3: Faixa dos últimos carros anunciados (vitrine pública sem placa) -->
                 <RowDefinition Height="0.96*" />
@@ -338,16 +417,16 @@
                         <Grid Grid.Row="0">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconCarGeometry}"
-                                      Width="15"
-                                      Height="15"
+                                      Width="16"
+                                      Height="16"
                                       Stretch="Uniform"
-                                      Fill="{StaticResource SubtleBrush}"
+                                      Fill="{StaticResource MutedBrush}"
                                       VerticalAlignment="Center"
                                       Margin="0,0,7,0" />
                                 <TextBlock Text="ESTOQUE ATIVO"
-                                           FontSize="12"
+                                           FontSize="13"
                                            FontWeight="Bold"
-                                           Foreground="{StaticResource MutedBrush}"
+                                           Foreground="{StaticResource CardHeaderBrush}"
                                            VerticalAlignment="Center" />
                             </StackPanel>
 
@@ -357,18 +436,18 @@
                                     BorderBrush="{StaticResource BrandRedBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="6"
-                                    Padding="7,2">
+                                    Padding="8,2.5">
                                 <Border.RenderTransform>
                                     <TranslateTransform Y="0" />
                                 </Border.RenderTransform>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Ellipse Width="5"
-                                             Height="5"
+                                    <Ellipse Width="6"
+                                             Height="6"
                                              Fill="{StaticResource BrandRedBrush}"
                                              Margin="0,0,5,0"
                                              VerticalAlignment="Center" />
                                     <TextBlock Text="{Binding AnunciadosNoSitePillText}"
-                                               FontSize="10.5"
+                                               FontSize="11.5"
                                                FontWeight="Bold"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{StaticResource CreamBrush}" />
@@ -383,7 +462,8 @@
                                  Margin="0,2">
                             <TextBlock x:Name="ValEstoqueTotal"
                                        Text="{Binding EstoqueTotalText}"
-                                       FontSize="94"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                       FontSize="96"
                                        FontWeight="Bold"
                                        Typography.NumeralAlignment="Tabular"
                                        Foreground="{StaticResource CreamBrush}">
@@ -395,8 +475,8 @@
 
                         <StackPanel Grid.Row="2">
                             <!-- Barra proporcional: Próprios (vermelho) vs Consignados (cinza) -->
-                            <Border Height="4"
-                                    CornerRadius="2"
+                            <Border Height="5"
+                                    CornerRadius="2.5"
                                     Background="{StaticResource BarTrackBrush}"
                                     Visibility="{Binding EstoqueBarVisibility}"
                                     Margin="0,0,0,8">
@@ -408,10 +488,10 @@
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0"
                                             Background="{StaticResource BrandRedBrush}"
-                                            CornerRadius="2,0,0,2" />
+                                            CornerRadius="2.5,0,0,2.5" />
                                     <Border Grid.Column="2"
                                             Background="{StaticResource BarSecondaryBrush}"
-                                            CornerRadius="0,2,2,0" />
+                                            CornerRadius="0,2.5,2.5,0" />
                                 </Grid>
                             </Border>
 
@@ -419,13 +499,13 @@
                                 <StackPanel Orientation="Horizontal">
                                     <Border Style="{StaticResource MetricChipStyle}" Margin="0,0,6,0">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6"
-                                                     Height="6"
+                                            <Ellipse Width="6.5"
+                                                     Height="6.5"
                                                      Fill="{StaticResource BrandRedBrush}"
                                                      Margin="0,0,6,0"
                                                      VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding EstoquePropriosText}"
-                                                       FontSize="11.5"
+                                                       FontSize="13"
                                                        FontWeight="SemiBold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}" />
@@ -433,13 +513,14 @@
                                     </Border>
                                     <Border Style="{StaticResource MetricChipStyle}">
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6"
-                                                     Height="6"
+                                            <Ellipse Width="6.5"
+                                                     Height="6.5"
                                                      Fill="{StaticResource BarSecondaryBrush}"
                                                      Margin="0,0,6,0"
                                                      VerticalAlignment="Center" />
                                             <TextBlock Text="{Binding EstoqueConsignadosText}"
-                                                       FontSize="11.5"
+                                                       FontSize="13"
+                                                       FontWeight="SemiBold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource MutedBrush}" />
                                         </StackPanel>
@@ -449,6 +530,7 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulseEstoque" Grid.Column="0" Style="{StaticResource CardUpdatePulseStyle}" />
 
                 <!-- Card 2: Valor de venda do estoque (Hero - somente próprios disponíveis) -->
                 <Border x:Name="CardValorEstoque" Grid.Column="2" Style="{StaticResource HighlightCardStyle}">
@@ -467,7 +549,7 @@
                                 CornerRadius="0,0,2,2"
                                 Margin="16,0,16,0" />
 
-                        <Grid Grid.Row="1" Margin="20,12,20,14">
+                        <Grid Grid.Row="1" Margin="20,11,20,13">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -476,13 +558,13 @@
 
                             <Grid Grid.Row="0">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                    <Border Width="3"
-                                            Height="13"
+                                    <Border Width="3.5"
+                                            Height="14"
                                             CornerRadius="1.5"
                                             Background="{StaticResource BrandRedBrush}"
                                             Margin="0,0,9,0" />
                                     <TextBlock Text="VALOR DE VENDA DO ESTOQUE"
-                                               FontSize="12"
+                                               FontSize="13"
                                                FontWeight="Bold"
                                                Foreground="{StaticResource CreamBrush}"
                                                VerticalAlignment="Center" />
@@ -493,9 +575,9 @@
                                         BorderBrush="{StaticResource BrandRedBorderBrush}"
                                         BorderThickness="1"
                                         CornerRadius="6"
-                                        Padding="8,2">
+                                        Padding="8,2.5">
                                     <TextBlock Text="PRÓPRIOS"
-                                               FontSize="10"
+                                               FontSize="10.5"
                                                FontWeight="Bold"
                                                Foreground="{StaticResource CreamBrush}" />
                                 </Border>
@@ -514,13 +596,15 @@
                                     </StackPanel.RenderTransform>
                                     <TextBlock Text="R$"
                                                Visibility="{Binding ValorVendaPrefixoVisibility}"
-                                               FontSize="28"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                               FontSize="30"
                                                FontWeight="SemiBold"
                                                Foreground="{StaticResource MutedBrush}"
                                                VerticalAlignment="Top"
-                                               Margin="0,12,7,0" />
+                                               Margin="0,12,8,0" />
                                     <TextBlock Text="{Binding ValorVendaEstoqueNumeroText}"
-                                               FontSize="72"
+                                               FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                               FontSize="76"
                                                FontWeight="Bold"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{StaticResource CreamBrush}" />
@@ -529,12 +613,14 @@
 
                             <TextBlock Grid.Row="2"
                                        Text="Somente carros próprios disponíveis (sem consignados)"
-                                       FontSize="12"
+                                       FontSize="12.5"
+                                       FontWeight="SemiBold"
                                        Foreground="{StaticResource MutedBrush}"
                                        TextTrimming="CharacterEllipsis" />
                         </Grid>
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulseValorEstoque" Grid.Column="2" Style="{StaticResource CardUpdatePulseStyle}" />
 
                 <!-- Card 3: Vendas no mês -->
                 <Border x:Name="CardVendasMes" Grid.Column="4" Style="{StaticResource KpiCardStyle}">
@@ -550,9 +636,9 @@
 
                         <Grid Grid.Row="0">
                             <TextBlock Text="VENDAS NO MÊS"
-                                       FontSize="12"
+                                       FontSize="13"
                                        FontWeight="Bold"
-                                       Foreground="{StaticResource MutedBrush}"
+                                       Foreground="{StaticResource CardHeaderBrush}"
                                        VerticalAlignment="Center"
                                        HorizontalAlignment="Left" />
                             <Border HorizontalAlignment="Right"
@@ -560,11 +646,11 @@
                                     BorderBrush="{StaticResource ChipBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="6"
-                                    Padding="7,2">
+                                    Padding="8,2.5">
                                 <TextBlock Text="{Binding VendasMesReferenciaText}"
-                                           FontSize="10.5"
+                                           FontSize="11.5"
                                            FontWeight="SemiBold"
-                                           Foreground="{StaticResource MutedBrush}" />
+                                           Foreground="{StaticResource CardHeaderBrush}" />
                             </Border>
                         </Grid>
 
@@ -576,7 +662,8 @@
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
                                 <TextBlock x:Name="ValVendasMesQuantidade"
                                            Text="{Binding VendasMesQuantidadeText}"
-                                           FontSize="92"
+                                           FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                           FontSize="94"
                                            FontWeight="Bold"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="{StaticResource CreamBrush}">
@@ -585,11 +672,11 @@
                                     </TextBlock.RenderTransform>
                                 </TextBlock>
                                 <TextBlock Text="{Binding VendasMesUnidadeText}"
-                                           FontSize="22"
+                                           FontSize="23"
                                            FontWeight="SemiBold"
                                            Foreground="{StaticResource MutedBrush}"
                                            VerticalAlignment="Bottom"
-                                           Margin="9,0,0,16" />
+                                           Margin="9,0,0,17" />
                             </StackPanel>
                         </Viewbox>
 
@@ -598,18 +685,18 @@
                                     BorderBrush="{StaticResource ChipBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="8"
-                                    Padding="10,5">
+                                    Padding="11,5">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <Path Data="{StaticResource IconTrendGeometry}"
-                                          Width="14"
-                                          Height="14"
+                                          Width="15"
+                                          Height="15"
                                           Stretch="Uniform"
                                           Fill="{StaticResource BrandRedBrush}"
                                           VerticalAlignment="Center"
                                           Margin="0,0,8,0" />
                                     <TextBlock x:Name="ValVendasMesValor"
                                                Text="{Binding VendasMesValorText}"
-                                               FontSize="18"
+                                               FontSize="20.5"
                                                FontWeight="Bold"
                                                Typography.NumeralAlignment="Tabular"
                                                Foreground="{StaticResource CreamBrush}">
@@ -622,6 +709,7 @@
                         </Viewbox>
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulseVendasMes" Grid.Column="4" Style="{StaticResource CardUpdatePulseStyle}" />
 
                 <!-- Card 4: Carros em preparação (etapas reais de PreparationVehicle: Em preparo · Prontos · Postados) -->
                 <Border x:Name="CardPreparacao" Grid.Column="6" Style="{StaticResource KpiCardStyle}">
@@ -637,15 +725,15 @@
 
                         <Grid Grid.Row="0">
                             <TextBlock Text="EM PREPARAÇÃO"
-                                       FontSize="12"
+                                       FontSize="13"
                                        FontWeight="Bold"
-                                       Foreground="{StaticResource MutedBrush}"
+                                       Foreground="{StaticResource CardHeaderBrush}"
                                        VerticalAlignment="Center" />
                             <Path Data="{StaticResource IconWrenchGeometry}"
-                                  Width="14"
-                                  Height="14"
+                                  Width="15"
+                                  Height="15"
                                   Stretch="Uniform"
-                                  Fill="{StaticResource SubtleBrush}"
+                                  Fill="{StaticResource MutedBrush}"
                                   HorizontalAlignment="Right"
                                   VerticalAlignment="Center" />
                         </Grid>
@@ -657,7 +745,8 @@
                                  Margin="0,0,0,2">
                             <TextBlock x:Name="ValEmPreparacaoTotal"
                                        Text="{Binding EmPreparacaoTotalText}"
-                                       FontSize="80"
+                                       FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                       FontSize="84"
                                        FontWeight="Bold"
                                        Typography.NumeralAlignment="Tabular"
                                        Foreground="{StaticResource CreamBrush}">
@@ -699,18 +788,18 @@
                                         BorderBrush="{StaticResource BorderSubtleBrush}"
                                         BorderThickness="1"
                                         CornerRadius="7"
-                                        Padding="7,4"
+                                        Padding="8,5"
                                         Margin="0,0,4,0">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6"
-                                                     Height="6"
+                                            <Ellipse Width="6.5"
+                                                     Height="6.5"
                                                      Fill="{StaticResource BarSecondaryBrush}"
-                                                     Margin="0,0,5,0"
+                                                     Margin="0,0,6,0"
                                                      VerticalAlignment="Center" />
                                             <TextBlock x:Name="ValEmPreparacaoEmPreparo"
                                                        Text="{Binding EmPreparacaoEmPreparoCountText}"
-                                                       FontSize="16"
+                                                       FontSize="20"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}">
@@ -720,7 +809,8 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <TextBlock Text="Em preparo"
-                                                   FontSize="10"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
                                                    Foreground="{StaticResource MutedBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
@@ -730,18 +820,18 @@
                                         BorderBrush="{StaticResource BorderSubtleBrush}"
                                         BorderThickness="1"
                                         CornerRadius="7"
-                                        Padding="7,4"
+                                        Padding="8,5"
                                         Margin="2,0">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6"
-                                                     Height="6"
+                                            <Ellipse Width="6.5"
+                                                     Height="6.5"
                                                      Fill="{StaticResource CreamBrush}"
-                                                     Margin="0,0,5,0"
+                                                     Margin="0,0,6,0"
                                                      VerticalAlignment="Center" />
                                             <TextBlock x:Name="ValEmPreparacaoProntos"
                                                        Text="{Binding EmPreparacaoProntosCountText}"
-                                                       FontSize="16"
+                                                       FontSize="20"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}">
@@ -751,7 +841,8 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <TextBlock Text="Prontos"
-                                                   FontSize="10"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
                                                    Foreground="{StaticResource MutedBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
@@ -761,18 +852,18 @@
                                         BorderBrush="{StaticResource BorderSubtleBrush}"
                                         BorderThickness="1"
                                         CornerRadius="7"
-                                        Padding="7,4"
+                                        Padding="8,5"
                                         Margin="4,0,0,0">
                                     <StackPanel>
                                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Ellipse Width="6"
-                                                     Height="6"
+                                            <Ellipse Width="6.5"
+                                                     Height="6.5"
                                                      Fill="{StaticResource BrandRedBrush}"
-                                                     Margin="0,0,5,0"
+                                                     Margin="0,0,6,0"
                                                      VerticalAlignment="Center" />
                                             <TextBlock x:Name="ValEmPreparacaoPostados"
                                                        Text="{Binding EmPreparacaoPostadosCountText}"
-                                                       FontSize="16"
+                                                       FontSize="20"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}">
@@ -782,7 +873,8 @@
                                             </TextBlock>
                                         </StackPanel>
                                         <TextBlock Text="Postados"
-                                                   FontSize="10"
+                                                   FontSize="11.5"
+                                                   FontWeight="SemiBold"
                                                    Foreground="{StaticResource MutedBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </StackPanel>
@@ -791,6 +883,7 @@
                         </StackPanel>
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulsePreparacao" Grid.Column="6" Style="{StaticResource CardUpdatePulseStyle}" />
             </Grid>
 
             <!-- LINHA 2: Mini gráfico de vendas (6 meses, só totais) + Atenção no estoque -->
@@ -802,7 +895,7 @@
                 </Grid.ColumnDefinitions>
 
                 <!-- Card 5: Mini gráfico de vendas (últimos 6 meses, somente totais agregados) -->
-                <Border x:Name="CardVendasHistorico" Grid.Column="0" Style="{StaticResource KpiCardStyle}" Padding="18,13">
+                <Border x:Name="CardVendasHistorico" Grid.Column="0" Style="{StaticResource KpiCardStyle}" Padding="18,11">
                     <Border.RenderTransform>
                         <TranslateTransform Y="0" />
                     </Border.RenderTransform>
@@ -813,19 +906,19 @@
                             <RowDefinition Height="Auto" />
                         </Grid.RowDefinitions>
 
-                        <Grid Grid.Row="0" Margin="0,0,0,6">
+                        <Grid Grid.Row="0" Margin="0,0,0,4">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <Path Data="{StaticResource IconChartGeometry}"
-                                      Width="14"
-                                      Height="14"
+                                      Width="15"
+                                      Height="15"
                                       Stretch="Uniform"
                                       Fill="{StaticResource BrandRedBrush}"
                                       VerticalAlignment="Center"
                                       Margin="0,0,8,0" />
                                 <TextBlock Text="VENDAS · ÚLTIMOS 6 MESES"
-                                           FontSize="12"
+                                           FontSize="13"
                                            FontWeight="Bold"
-                                           Foreground="{StaticResource MutedBrush}"
+                                           Foreground="{StaticResource CardHeaderBrush}"
                                            VerticalAlignment="Center" />
                             </StackPanel>
 
@@ -834,20 +927,20 @@
                                     BorderBrush="{StaticResource ChipBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="6"
-                                    Padding="8,2">
+                                    Padding="9,2.5">
                                 <TextBlock Text="{Binding SalesSixMonthSummaryText}"
-                                           FontSize="11"
-                                           FontWeight="SemiBold"
+                                           FontSize="12"
+                                           FontWeight="Bold"
                                            Typography.NumeralAlignment="Tabular"
                                            Foreground="{StaticResource CreamBrush}" />
                             </Border>
                         </Grid>
 
                         <!-- Barras mensais proporcionais (somente totais) -->
-                        <Grid Grid.Row="1" Visibility="{Binding SalesChartVisibility}">
-                            <Border BorderBrush="{StaticResource BorderSubtleBrush}"
+                        <Grid x:Name="SalesChartContainer" Grid.Row="1" Visibility="{Binding SalesChartVisibility}">
+                            <Border BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="0,0,0,1"
-                                    Margin="6,0,6,21"
+                                    Margin="6,0,6,23"
                                     VerticalAlignment="Bottom" />
 
                             <ItemsControl ItemsSource="{Binding MonthlySalesBars}">
@@ -874,7 +967,7 @@
 
                                             <TextBlock Grid.Row="1"
                                                        Text="{Binding QuantidadeText}"
-                                                       FontSize="13.5"
+                                                       FontSize="16"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{Binding CountBrush}"
@@ -884,16 +977,16 @@
                                             <Border Grid.Row="2"
                                                     Background="{Binding BarBrush}"
                                                     CornerRadius="6,6,2,2"
-                                                    MaxWidth="48"
-                                                    MinWidth="22"
-                                                    MinHeight="4"
-                                                    Margin="10,0"
+                                                    MaxWidth="56"
+                                                    MinWidth="24"
+                                                    MinHeight="6"
+                                                    Margin="8,0"
                                                     HorizontalAlignment="Stretch"
                                                     SnapsToDevicePixels="True" />
 
                                             <TextBlock Grid.Row="3"
                                                        Text="{Binding MesAbrev}"
-                                                       FontSize="11.5"
+                                                       FontSize="13"
                                                        FontWeight="SemiBold"
                                                        Foreground="{Binding LabelBrush}"
                                                        HorizontalAlignment="Center"
@@ -907,22 +1000,23 @@
                         <TextBlock Grid.Row="1"
                                    Visibility="{Binding SalesChartEmptyVisibility}"
                                    Text="Aguardando totais mensais de vendas."
-                                   FontSize="12"
-                                   Foreground="{StaticResource SubtleBrush}"
+                                   FontSize="13"
+                                   Foreground="{StaticResource MutedBrush}"
                                    HorizontalAlignment="Center"
                                    VerticalAlignment="Center" />
 
                         <TextBlock Grid.Row="2"
                                    Text="Totais mensais agregados · sem lista de vendas ou clientes"
-                                   FontSize="11"
+                                   FontSize="11.5"
                                    Foreground="{StaticResource SubtleBrush}"
                                    Margin="0,4,0,0"
                                    TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulseVendasHistorico" Grid.Column="0" Style="{StaticResource CardUpdatePulseStyle}" />
 
                 <!-- Card 6: Atenção no estoque (Reservados e Parados +30 dias) -->
-                <Border x:Name="CardAtencao" Grid.Column="2" Style="{StaticResource KpiCardStyle}" Padding="18,13">
+                <Border x:Name="CardAtencao" Grid.Column="2" Style="{StaticResource KpiCardStyle}" Padding="18,11">
                     <Border.RenderTransform>
                         <TranslateTransform Y="0" />
                     </Border.RenderTransform>
@@ -935,20 +1029,20 @@
 
                         <Grid Grid.Row="0">
                             <TextBlock Text="ATENÇÃO NO ESTOQUE"
-                                       FontSize="12"
+                                       FontSize="13"
                                        FontWeight="Bold"
-                                       Foreground="{StaticResource MutedBrush}"
+                                       Foreground="{StaticResource CardHeaderBrush}"
                                        VerticalAlignment="Center" />
                             <Path Data="{StaticResource IconAlertGeometry}"
                                   Width="15"
                                   Height="15"
                                   Stretch="Uniform"
-                                  Fill="{StaticResource SubtleBrush}"
+                                  Fill="{StaticResource MutedBrush}"
                                   HorizontalAlignment="Right"
                                   VerticalAlignment="Center" />
                         </Grid>
 
-                        <Grid Grid.Row="1" Margin="0,8,0,6">
+                        <Grid Grid.Row="1" Margin="0,6,0,5">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="10" />
@@ -961,17 +1055,17 @@
                                     BorderBrush="{StaticResource BorderSubtleBrush}"
                                     BorderThickness="1"
                                     CornerRadius="10"
-                                    Padding="13,8">
+                                    Padding="14,7">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="4" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0"
                                             Background="{StaticResource BarSecondaryBrush}"
-                                            CornerRadius="1.5"
+                                            CornerRadius="2"
                                             Margin="0,2" />
-                                    <Grid Grid.Column="1" Margin="11,0,0,0">
+                                    <Grid Grid.Column="1" Margin="12,0,0,0">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
@@ -982,7 +1076,8 @@
                                                  StretchDirection="DownOnly">
                                             <TextBlock x:Name="ValReservados"
                                                        Text="{Binding ReservadosText}"
-                                                       FontSize="56"
+                                                       FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                                       FontSize="64"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}">
@@ -993,9 +1088,9 @@
                                         </Viewbox>
                                         <TextBlock Grid.Row="1"
                                                    Text="Reservados"
-                                                   FontSize="12.5"
+                                                   FontSize="14"
                                                    FontWeight="SemiBold"
-                                                   Foreground="{StaticResource MutedBrush}"
+                                                   Foreground="{StaticResource CardHeaderBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Grid>
@@ -1004,20 +1099,20 @@
                             <!-- Sub-bloco Parados (+30 dias) -->
                             <Border Grid.Column="2"
                                     Background="{StaticResource SurfaceInsetBrush}"
-                                    BorderBrush="{StaticResource BorderSubtleBrush}"
+                                    BorderBrush="{Binding ParadosCardBorderBrush}"
                                     BorderThickness="1"
                                     CornerRadius="10"
-                                    Padding="13,8">
+                                    Padding="14,7">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="3" />
+                                        <ColumnDefinition Width="4" />
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Border Grid.Column="0"
                                             Background="{Binding ParadosAccentBrush}"
-                                            CornerRadius="1.5"
+                                            CornerRadius="2"
                                             Margin="0,2" />
-                                    <Grid Grid.Column="1" Margin="11,0,0,0">
+                                    <Grid Grid.Column="1" Margin="12,0,0,0">
                                         <Grid.RowDefinitions>
                                             <RowDefinition Height="*" />
                                             <RowDefinition Height="Auto" />
@@ -1028,7 +1123,8 @@
                                                  StretchDirection="DownOnly">
                                             <TextBlock x:Name="ValParados"
                                                        Text="{Binding ParadosMais30DiasText}"
-                                                       FontSize="56"
+                                                       FontFamily="Segoe UI Variable Display, Segoe UI, sans-serif"
+                                                       FontSize="64"
                                                        FontWeight="Bold"
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{StaticResource CreamBrush}">
@@ -1039,9 +1135,9 @@
                                         </Viewbox>
                                         <TextBlock Grid.Row="1"
                                                    Text="Parados (+30 dias)"
-                                                   FontSize="12.5"
+                                                   FontSize="14"
                                                    FontWeight="SemiBold"
-                                                   Foreground="{StaticResource MutedBrush}"
+                                                   Foreground="{StaticResource CardHeaderBrush}"
                                                    TextTrimming="CharacterEllipsis" />
                                     </Grid>
                                 </Grid>
@@ -1050,15 +1146,16 @@
 
                         <TextBlock Grid.Row="2"
                                    Text="Totais do estoque ativo · sem dados individuais"
-                                   FontSize="11"
+                                   FontSize="11.5"
                                    Foreground="{StaticResource SubtleBrush}"
                                    TextTrimming="CharacterEllipsis" />
                     </Grid>
                 </Border>
+                <Border x:Name="CardPulseAtencao" Grid.Column="2" Style="{StaticResource CardUpdatePulseStyle}" />
             </Grid>
 
             <!-- LINHA 3: Faixa com os últimos carros anunciados (foto/capa + marca/modelo/versão + preço público, SEM placa) -->
-            <Border x:Name="CardUltimosAnunciados" Grid.Row="4" Style="{StaticResource KpiCardStyle}" Padding="18,12">
+            <Border x:Name="CardUltimosAnunciados" Grid.Row="4" Style="{StaticResource KpiCardStyle}" Padding="18,11">
                 <Border.RenderTransform>
                     <TranslateTransform Y="0" />
                 </Border.RenderTransform>
@@ -1070,15 +1167,15 @@
 
                     <Grid Grid.Row="0" Margin="0,0,0,8">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Ellipse Width="7"
-                                     Height="7"
+                            <Ellipse Width="7.5"
+                                     Height="7.5"
                                      Fill="{StaticResource BrandRedBrush}"
                                      Margin="0,0,8,0"
                                      VerticalAlignment="Center" />
                             <TextBlock Text="ÚLTIMOS CARROS ANUNCIADOS"
-                                       FontSize="12"
+                                       FontSize="13"
                                        FontWeight="Bold"
-                                       Foreground="{StaticResource MutedBrush}"
+                                       Foreground="{StaticResource CardHeaderBrush}"
                                        VerticalAlignment="Center" />
                         </StackPanel>
 
@@ -1087,15 +1184,16 @@
                                 BorderBrush="{StaticResource ChipBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="6"
-                                Padding="8,2">
+                                Padding="8,2.5">
                             <TextBlock Text="Vitrine pública · sem placa"
-                                       FontSize="10.5"
+                                       FontSize="11.5"
                                        FontWeight="SemiBold"
-                                       Foreground="{StaticResource SubtleBrush}" />
+                                       Foreground="{StaticResource MutedBrush}" />
                         </Border>
                     </Grid>
 
-                    <ItemsControl Grid.Row="1"
+                    <ItemsControl x:Name="RecentVehiclesContainer"
+                                  Grid.Row="1"
                                   Visibility="{Binding RecentVehiclesVisibility}"
                                   ItemsSource="{Binding RecentVehicles}">
                         <ItemsControl.ItemsPanel>
@@ -1114,8 +1212,8 @@
                                 <Border Style="{StaticResource VehicleCardStyle}" Margin="4,0">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="0.95*" MaxWidth="196" MinWidth="84" />
-                                            <ColumnDefinition Width="1.20*" />
+                                            <ColumnDefinition Width="0.92*" MaxWidth="196" MinWidth="86" />
+                                            <ColumnDefinition Width="1.25*" />
                                         </Grid.ColumnDefinitions>
 
                                         <!-- Miniatura da foto de capa (ou estúdio Garagem no modo demo / fallback) -->
@@ -1145,7 +1243,7 @@
                                                     <Path Grid.Row="0"
                                                           Data="{Binding SilhouetteGeometry}"
                                                           Fill="{StaticResource CreamBrush}"
-                                                          Opacity="0.82"
+                                                          Opacity="0.86"
                                                           Stretch="Uniform"
                                                           Margin="2,6,2,2"
                                                           VerticalAlignment="Center"
@@ -1155,7 +1253,7 @@
                                                         <Border Height="2"
                                                                 CornerRadius="1"
                                                                 Background="{StaticResource BrandRedBrush}"
-                                                                Opacity="0.85"
+                                                                Opacity="0.88"
                                                                 VerticalAlignment="Center" />
                                                     </Grid>
                                                 </Grid>
@@ -1164,14 +1262,14 @@
                                                 <Border Visibility="{Binding AnoBadgeVisibility}"
                                                         HorizontalAlignment="Left"
                                                         VerticalAlignment="Top"
-                                                        Background="#CC0D0D0F"
-                                                        BorderBrush="#38FFFFFF"
+                                                        Background="#D90D0D0F"
+                                                        BorderBrush="#48FFFFFF"
                                                         BorderThickness="1"
                                                         CornerRadius="5"
-                                                        Padding="5,1"
+                                                        Padding="6,1.5"
                                                         Margin="5,5,0,0">
                                                     <TextBlock Text="{Binding AnoBadge}"
-                                                               FontSize="9.5"
+                                                               FontSize="11"
                                                                FontWeight="Bold"
                                                                Typography.NumeralAlignment="Tabular"
                                                                Foreground="{StaticResource CreamBrush}" />
@@ -1180,7 +1278,7 @@
                                         </Border>
 
                                         <!-- Nome público (marca/modelo/versão) + preço anunciado -->
-                                        <Grid Grid.Column="1" Margin="11,1,2,1">
+                                        <Grid Grid.Column="1" Margin="12,1,2,1">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
@@ -1189,14 +1287,15 @@
 
                                             <TextBlock Grid.Row="0"
                                                        Text="{Binding Titulo}"
-                                                       FontSize="14.5"
+                                                       FontSize="16.5"
                                                        FontWeight="Bold"
                                                        Foreground="{StaticResource CreamBrush}"
                                                        TextTrimming="CharacterEllipsis" />
 
                                             <TextBlock Grid.Row="1"
                                                        Text="{Binding Subtitulo}"
-                                                       FontSize="11.5"
+                                                       FontSize="12.5"
+                                                       FontWeight="SemiBold"
                                                        Foreground="{StaticResource MutedBrush}"
                                                        Margin="0,2,0,0"
                                                        TextTrimming="CharacterEllipsis"
@@ -1205,13 +1304,13 @@
                                             <StackPanel Grid.Row="2"
                                                         Orientation="Horizontal"
                                                         VerticalAlignment="Bottom">
-                                                <Ellipse Width="5"
-                                                         Height="5"
+                                                <Ellipse Width="6"
+                                                         Height="6"
                                                          Fill="{StaticResource BrandRedBrush}"
-                                                         Margin="0,0,6,0"
+                                                         Margin="0,0,7,0"
                                                          VerticalAlignment="Center" />
                                                 <TextBlock Text="{Binding PrecoText}"
-                                                           FontSize="15"
+                                                           FontSize="17.5"
                                                            FontWeight="Bold"
                                                            Typography.NumeralAlignment="Tabular"
                                                            Foreground="{StaticResource CreamBrush}"
@@ -1227,8 +1326,8 @@
                     <TextBlock Grid.Row="1"
                                Visibility="{Binding RecentVehiclesEmptyVisibility}"
                                Text="Nenhum veículo disponível na vitrine no momento."
-                               FontSize="12"
-                               Foreground="{StaticResource SubtleBrush}"
+                               FontSize="13"
+                               Foreground="{StaticResource MutedBrush}"
                                HorizontalAlignment="Center"
                                VerticalAlignment="Center" />
                 </Grid>
@@ -1278,14 +1377,14 @@
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconGlobeGeometry}"
-                                  Width="13"
-                                  Height="13"
+                                  Width="14"
+                                  Height="14"
                                   Stretch="Uniform"
                                   Fill="{StaticResource MutedBrush}"
                                   VerticalAlignment="Center"
                                   Margin="0,0,7,0" />
                             <TextBlock Text="Site"
-                                       FontSize="12.5"
+                                       FontSize="13.5"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource CreamBrush}"
                                        VerticalAlignment="Center" />
@@ -1294,7 +1393,7 @@
                         <TextBlock x:Name="ValAnunciosSite"
                                    Grid.Column="2"
                                    Text="{Binding AnunciosSiteText}"
-                                   FontSize="16"
+                                   FontSize="18"
                                    FontWeight="Bold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{StaticResource CreamBrush}"
@@ -1310,10 +1409,10 @@
                                 BorderBrush="{StaticResource BrandRedBorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="5"
-                                Padding="6,2"
+                                Padding="7,2"
                                 VerticalAlignment="Center">
                             <TextBlock Text="ATIVO"
-                                       FontSize="9.5"
+                                       FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource CreamBrush}" />
                         </Border>
@@ -1334,14 +1433,14 @@
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                             <Path Data="{StaticResource IconChatGeometry}"
-                                  Width="13"
-                                  Height="13"
+                                  Width="14"
+                                  Height="14"
                                   Stretch="Uniform"
                                   Fill="{StaticResource SubtleBrush}"
                                   VerticalAlignment="Center"
                                   Margin="0,0,7,0" />
                             <TextBlock Text="WhatsApp"
-                                       FontSize="12"
+                                       FontSize="12.5"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource MutedBrush}"
                                        VerticalAlignment="Center"
@@ -1351,7 +1450,7 @@
                         <TextBlock x:Name="ValWhatsapp"
                                    Grid.Column="1"
                                    Text="{Binding WhatsappValorText}"
-                                   FontSize="14"
+                                   FontSize="14.5"
                                    FontWeight="Bold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{Binding WhatsappValorBrush}"
@@ -1370,7 +1469,7 @@
                                 Padding="6,2"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{Binding WhatsappStatusBadge}"
-                                       FontSize="9.5"
+                                       FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{Binding WhatsappBadgeForeground}" />
                         </Border>
@@ -1390,22 +1489,22 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="18"
-                                    Height="18"
+                            <Border Width="19"
+                                    Height="19"
                                     CornerRadius="5"
                                     Background="{StaticResource ChipBgBrush}"
                                     BorderBrush="{StaticResource ChipBorderBrush}"
                                     BorderThickness="1"
                                     Margin="0,0,7,0">
                                 <TextBlock Text="f"
-                                           FontSize="11"
+                                           FontSize="11.5"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource MutedBrush}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Border>
                             <TextBlock Text="Marketplace"
-                                       FontSize="12"
+                                       FontSize="12.5"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource MutedBrush}"
                                        VerticalAlignment="Center"
@@ -1415,7 +1514,7 @@
                         <TextBlock x:Name="ValAnunciosFacebook"
                                    Grid.Column="1"
                                    Text="{Binding AnunciosFacebookText}"
-                                   FontSize="14"
+                                   FontSize="14.5"
                                    FontWeight="Bold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{Binding AnunciosFacebookValueBrush}"
@@ -1434,7 +1533,7 @@
                                 Padding="6,2"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{Binding AnunciosFacebookBadge}"
-                                       FontSize="9.5"
+                                       FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource SubtleBrush}" />
                         </Border>
@@ -1454,8 +1553,8 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Height="18"
-                                    MinWidth="24"
+                            <Border Height="19"
+                                    MinWidth="25"
                                     Padding="4,0"
                                     CornerRadius="5"
                                     Background="{StaticResource ChipBgBrush}"
@@ -1463,14 +1562,14 @@
                                     BorderThickness="1"
                                     Margin="0,0,7,0">
                                 <TextBlock Text="OLX"
-                                           FontSize="9"
+                                           FontSize="9.5"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource MutedBrush}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Border>
                             <TextBlock Text="OLX"
-                                       FontSize="12"
+                                       FontSize="12.5"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource MutedBrush}"
                                        VerticalAlignment="Center"
@@ -1480,7 +1579,7 @@
                         <TextBlock x:Name="ValAnunciosOlx"
                                    Grid.Column="1"
                                    Text="{Binding AnunciosOlxText}"
-                                   FontSize="14"
+                                   FontSize="14.5"
                                    FontWeight="Bold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{Binding AnunciosOlxValueBrush}"
@@ -1499,7 +1598,7 @@
                                 Padding="6,2"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{Binding AnunciosOlxBadge}"
-                                       FontSize="9.5"
+                                       FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource SubtleBrush}" />
                         </Border>
@@ -1519,22 +1618,22 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Border Width="18"
-                                    Height="18"
+                            <Border Width="19"
+                                    Height="19"
                                     CornerRadius="5"
                                     Background="{StaticResource ChipBgBrush}"
                                     BorderBrush="{StaticResource ChipBorderBrush}"
                                     BorderThickness="1"
                                     Margin="0,0,7,0">
                                 <TextBlock Text="IG"
-                                           FontSize="9"
+                                           FontSize="9.5"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource MutedBrush}"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center" />
                             </Border>
                             <TextBlock Text="Instagram"
-                                       FontSize="12"
+                                       FontSize="12.5"
                                        FontWeight="SemiBold"
                                        Foreground="{StaticResource MutedBrush}"
                                        VerticalAlignment="Center"
@@ -1544,7 +1643,7 @@
                         <TextBlock x:Name="ValAnunciosInstagram"
                                    Grid.Column="1"
                                    Text="{Binding AnunciosInstagramText}"
-                                   FontSize="14"
+                                   FontSize="14.5"
                                    FontWeight="Bold"
                                    Typography.NumeralAlignment="Tabular"
                                    Foreground="{Binding AnunciosInstagramValueBrush}"
@@ -1563,7 +1662,7 @@
                                 Padding="6,2"
                                 VerticalAlignment="Center">
                             <TextBlock Text="{Binding AnunciosInstagramBadge}"
-                                       FontSize="9.5"
+                                       FontSize="10"
                                        FontWeight="Bold"
                                        Foreground="{StaticResource SubtleBrush}" />
                         </Border>
@@ -1577,7 +1676,7 @@
                 Background="{StaticResource FooterBackgroundBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
                 BorderThickness="0,1,0,0"
-                Padding="22,9">
+                Padding="22,8">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -1593,15 +1692,15 @@
                     </Grid.ColumnDefinitions>
 
                     <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse Width="7"
-                                 Height="7"
+                        <Ellipse Width="7.5"
+                                 Height="7.5"
                                  Fill="{Binding ModeDotBrush}"
                                  Margin="0,0,8,0"
                                  VerticalAlignment="Center" />
                         <TextBlock Text="{Binding LastUpdatedText}"
-                                   FontSize="12"
+                                   FontSize="12.5"
                                    FontWeight="SemiBold"
-                                   Foreground="{StaticResource MutedBrush}"
+                                   Foreground="{StaticResource CardHeaderBrush}"
                                    VerticalAlignment="Center" />
                     </StackPanel>
 
@@ -1612,7 +1711,7 @@
                                    VerticalAlignment="Center" />
                         <TextBlock Text="{Binding FooterNoteText}"
                                    FontSize="12"
-                                   Foreground="{StaticResource SubtleBrush}"
+                                   Foreground="{StaticResource MutedBrush}"
                                    VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" />
                     </StackPanel>
@@ -1644,9 +1743,9 @@
                         VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="ATALHOS"
-                                   FontSize="10"
+                                   FontSize="10.5"
                                    FontWeight="Bold"
-                                   Foreground="{StaticResource SubtleBrush}"
+                                   Foreground="{StaticResource MutedBrush}"
                                    VerticalAlignment="Center"
                                    Margin="2,0,10,0" />
                         <Border Width="1"

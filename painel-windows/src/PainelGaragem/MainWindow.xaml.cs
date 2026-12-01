@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly Action _onRequestDesktop;
     private readonly Action _onRequestExit;
     private readonly Dictionary<string, UIElement> _metricTargets;
+    private readonly Dictionary<string, Border> _metricCardPulses;
     private readonly DispatcherTimer _logoSheenTimer;
     private Storyboard? _logoSheenStoryboard;
     private bool _logoSheenInitialized;
@@ -36,6 +37,7 @@ public partial class MainWindow : Window
     private bool _logoSheenPlaying;
     private bool _isSystemSuspended;
     private bool _entrancePlayed;
+    private int _offlineBannerAnimGen;
     private bool _disposed;
 
     [StructLayout(LayoutKind.Sequential)]
@@ -89,9 +91,26 @@ public partial class MainWindow : Window
             [nameof(MainViewModel.AnunciosInstagramText)] = ValAnunciosInstagram
         };
 
+        _metricCardPulses = new Dictionary<string, Border>(StringComparer.Ordinal)
+        {
+            [nameof(MainViewModel.AnunciadosNoSiteText)] = CardPulseEstoque,
+            [nameof(MainViewModel.EstoqueTotalText)] = CardPulseEstoque,
+            [nameof(MainViewModel.ValorVendaEstoqueNumeroText)] = CardPulseValorEstoque,
+            [nameof(MainViewModel.VendasMesQuantidadeText)] = CardPulseVendasMes,
+            [nameof(MainViewModel.VendasMesValorText)] = CardPulseVendasMes,
+            [nameof(MainViewModel.EmPreparacaoTotalText)] = CardPulsePreparacao,
+            [nameof(MainViewModel.EmPreparacaoEmPreparoCountText)] = CardPulsePreparacao,
+            [nameof(MainViewModel.EmPreparacaoProntosCountText)] = CardPulsePreparacao,
+            [nameof(MainViewModel.EmPreparacaoPostadosCountText)] = CardPulsePreparacao,
+            [nameof(MainViewModel.ReservadosText)] = CardPulseAtencao,
+            [nameof(MainViewModel.ParadosMais30DiasText)] = CardPulseAtencao
+        };
+
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _viewModel.MetricValueChanged += OnMetricValueChanged;
         _viewModel.OfflineStateChanged += OnOfflineStateChanged;
+        _viewModel.SalesChartChanged += OnSalesChartChanged;
+        _viewModel.RecentVehiclesChanged += OnRecentVehiclesChanged;
         _viewModel.LauncherFeedbackShown += OnLauncherFeedbackShown;
 
         _logoSheenTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
@@ -150,9 +169,15 @@ public partial class MainWindow : Window
         if (!_entrancePlayed)
         {
             _entrancePlayed = true;
-            PlayEntranceAnimation();
+            if (CanRunUiAnimations())
+            {
+                PlayEntranceAnimation();
+            }
         }
-        UpdateRefreshSpin();
+        if (_viewModel.IsOffline)
+        {
+            UpdateOfflineBannerVisual(isOffline: true, animate: true);
+        }
         UpdateAnimationStates();
     }
 
@@ -183,7 +208,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private bool CanRunUiAnimations()
+    private bool IsWindowActiveForClock()
     {
         return !_disposed
                && IsLoaded
@@ -192,11 +217,20 @@ public partial class MainWindow : Window
                && !_isSystemSuspended;
     }
 
+    private bool CanRunUiAnimations()
+    {
+        return IsWindowActiveForClock()
+               && !IsWindowsPowerSaverEnabled();
+    }
+
     private void UpdateAnimationStates()
     {
-        var canAnimate = CanRunUiAnimations();
-        _viewModel.SetAnimationsEnabled(canAnimate);
+        var windowActive = IsWindowActiveForClock();
+        var canAnimate = windowActive && !IsWindowsPowerSaverEnabled();
+
+        _viewModel.SetWindowActivity(windowActive, canAnimate);
         UpdateStatusDotPulse();
+        UpdateRefreshSpin();
         UpdateLogoSheenState();
     }
 
@@ -238,13 +272,7 @@ public partial class MainWindow : Window
 
     private bool CanRunLogoSheen()
     {
-        return !_disposed
-               && _logoSheenInitialized
-               && IsLoaded
-               && IsVisible
-               && WindowState != WindowState.Minimized
-               && !_isSystemSuspended
-               && !IsWindowsPowerSaverEnabled();
+        return _logoSheenInitialized && CanRunUiAnimations();
     }
 
     private static bool IsWindowsPowerSaverEnabled()
@@ -358,7 +386,7 @@ public partial class MainWindow : Window
         for (var i = 0; i < cards.Length; i++)
         {
             var card = cards[i];
-            var delay = TimeSpan.FromMilliseconds(i * 28);
+            var delay = TimeSpan.FromMilliseconds(i * 26);
 
             card.Opacity = 0;
             var fadeAnim = new DoubleAnimation(0, 1, duration)
@@ -411,9 +439,9 @@ public partial class MainWindow : Window
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             ease.Freeze();
-            var duration = TimeSpan.FromMilliseconds(260);
+            var duration = TimeSpan.FromMilliseconds(320);
 
-            var fadeAnim = new DoubleAnimation(0.58, 1.0, duration)
+            var fadeAnim = new DoubleAnimation(0.82, 1.0, duration)
             {
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
@@ -428,7 +456,7 @@ public partial class MainWindow : Window
 
             if (target.RenderTransform is TranslateTransform transform)
             {
-                var slideAnim = new DoubleAnimation(4, 0, duration)
+                var slideAnim = new DoubleAnimation(6, 0, duration)
                 {
                     EasingFunction = ease,
                     FillBehavior = FillBehavior.HoldEnd
@@ -441,7 +469,87 @@ public partial class MainWindow : Window
                 };
                 transform.BeginAnimation(TranslateTransform.YProperty, slideAnim);
             }
+
+            if (_metricCardPulses.TryGetValue(propertyName, out var pulseBorder))
+            {
+                PulseCardBorder(pulseBorder);
+            }
         });
+    }
+
+    private void PulseCardBorder(Border pulseBorder)
+    {
+        if (!CanRunUiAnimations())
+        {
+            return;
+        }
+
+        var pulse = new DoubleAnimationUsingKeyFrames
+        {
+            FillBehavior = FillBehavior.Stop
+        };
+        pulse.KeyFrames.Add(new LinearDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(
+            0.72,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(170)),
+            new CubicEase { EasingMode = EasingMode.EaseOut }));
+        pulse.KeyFrames.Add(new EasingDoubleKeyFrame(
+            0.0,
+            KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(680)),
+            new CubicEase { EasingMode = EasingMode.EaseInOut }));
+        Timeline.SetDesiredFrameRate(pulse, 30);
+
+        pulse.Completed += (_, _) =>
+        {
+            pulseBorder.Opacity = 0;
+            pulseBorder.BeginAnimation(OpacityProperty, null);
+        };
+        pulseBorder.BeginAnimation(OpacityProperty, pulse);
+    }
+
+    private void OnSalesChartChanged()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!CanRunUiAnimations())
+            {
+                return;
+            }
+
+            PlaySoftContentRefresh(SalesChartContainer);
+            PulseCardBorder(CardPulseVendasHistorico);
+        });
+    }
+
+    private void OnRecentVehiclesChanged()
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!CanRunUiAnimations())
+            {
+                return;
+            }
+
+            PlaySoftContentRefresh(RecentVehiclesContainer);
+        });
+    }
+
+    private static void PlaySoftContentRefresh(UIElement element)
+    {
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        var fadeAnim = new DoubleAnimation(0.76, 1.0, TimeSpan.FromMilliseconds(240))
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        Timeline.SetDesiredFrameRate(fadeAnim, 30);
+        fadeAnim.Completed += (_, _) =>
+        {
+            element.Opacity = 1.0;
+            element.BeginAnimation(OpacityProperty, null);
+        };
+        element.BeginAnimation(OpacityProperty, fadeAnim);
     }
 
     private void OnOfflineStateChanged(bool isOffline)
@@ -449,43 +557,193 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(() =>
         {
             UpdateStatusDotPulse();
+            AnimateStatusBadgeTransition();
+            UpdateOfflineBannerVisual(isOffline, animate: true);
+        });
+    }
 
-            if (!isOffline) return;
+    private void AnimateStatusBadgeTransition()
+    {
+        if (!CanRunUiAnimations())
+        {
+            StatusBadgeBorder.Opacity = 1.0;
+            StatusBadgeScale.ScaleX = 1.0;
+            StatusBadgeScale.ScaleY = 1.0;
+            return;
+        }
+
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        ease.Freeze();
+        var duration = TimeSpan.FromMilliseconds(280);
+
+        var fade = new DoubleAnimation(0.55, 1.0, duration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        Timeline.SetDesiredFrameRate(fade, 30);
+        fade.Completed += (_, _) =>
+        {
+            StatusBadgeBorder.Opacity = 1.0;
+            StatusBadgeBorder.BeginAnimation(OpacityProperty, null);
+        };
+        StatusBadgeBorder.BeginAnimation(OpacityProperty, fade);
+
+        var scaleX = new DoubleAnimation(0.95, 1.0, duration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        Timeline.SetDesiredFrameRate(scaleX, 30);
+        scaleX.Completed += (_, _) =>
+        {
+            StatusBadgeScale.ScaleX = 1.0;
+            StatusBadgeScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        };
+        StatusBadgeScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleX);
+
+        var scaleY = new DoubleAnimation(0.95, 1.0, duration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.HoldEnd
+        };
+        Timeline.SetDesiredFrameRate(scaleY, 30);
+        scaleY.Completed += (_, _) =>
+        {
+            StatusBadgeScale.ScaleY = 1.0;
+            StatusBadgeScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        };
+        StatusBadgeScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleY);
+    }
+
+    private void UpdateOfflineBannerVisual(bool isOffline, bool animate)
+    {
+        var gen = ++_offlineBannerAnimGen;
+
+        if (isOffline)
+        {
+            OfflineBanner.Visibility = Visibility.Visible;
+
+            if (!animate || !CanRunUiAnimations())
+            {
+                OfflineBanner.BeginAnimation(OpacityProperty, null);
+                OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, null);
+                OfflineBanner.Opacity = 1.0;
+                OfflineBannerScale.ScaleY = 1.0;
+                OfflineBannerTransform.Y = 0;
+                return;
+            }
 
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             ease.Freeze();
-            var duration = TimeSpan.FromMilliseconds(260);
 
-            var fadeAnim = new DoubleAnimation(0, 1, duration)
+            var scaleAnim = new DoubleAnimation(OfflineBannerScale.ScaleY, 1.0, TimeSpan.FromMilliseconds(260))
             {
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
             };
+            Timeline.SetDesiredFrameRate(scaleAnim, 30);
+            scaleAnim.Completed += (_, _) =>
+            {
+                if (gen != _offlineBannerAnimGen) return;
+                OfflineBannerScale.ScaleY = 1.0;
+                OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            };
+            OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+
+            var fadeAnim = new DoubleAnimation(OfflineBanner.Opacity, 1.0, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            Timeline.SetDesiredFrameRate(fadeAnim, 30);
             fadeAnim.Completed += (_, _) =>
             {
-                OfflineBanner.Opacity = 1;
+                if (gen != _offlineBannerAnimGen) return;
+                OfflineBanner.Opacity = 1.0;
                 OfflineBanner.BeginAnimation(OpacityProperty, null);
             };
             OfflineBanner.BeginAnimation(OpacityProperty, fadeAnim);
 
-            var slideAnim = new DoubleAnimation(-8, 0, duration)
+            var slideAnim = new DoubleAnimation(-8, 0, TimeSpan.FromMilliseconds(260))
             {
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
             };
+            Timeline.SetDesiredFrameRate(slideAnim, 30);
             slideAnim.Completed += (_, _) =>
             {
+                if (gen != _offlineBannerAnimGen) return;
                 OfflineBannerTransform.Y = 0;
                 OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, null);
             };
             OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, slideAnim);
-        });
+        }
+        else
+        {
+            if (OfflineBanner.Visibility != Visibility.Visible || !animate || !CanRunUiAnimations())
+            {
+                OfflineBanner.BeginAnimation(OpacityProperty, null);
+                OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, null);
+                OfflineBanner.Opacity = 0;
+                OfflineBannerScale.ScaleY = 0;
+                OfflineBannerTransform.Y = -8;
+                OfflineBanner.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            ease.Freeze();
+
+            var fadeAnim = new DoubleAnimation(OfflineBanner.Opacity, 0.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            Timeline.SetDesiredFrameRate(fadeAnim, 30);
+            OfflineBanner.BeginAnimation(OpacityProperty, fadeAnim);
+
+            var slideAnim = new DoubleAnimation(OfflineBannerTransform.Y, -6, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            Timeline.SetDesiredFrameRate(slideAnim, 30);
+            OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, slideAnim);
+
+            var scaleAnim = new DoubleAnimation(OfflineBannerScale.ScaleY, 0.0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            Timeline.SetDesiredFrameRate(scaleAnim, 30);
+            scaleAnim.Completed += (_, _) =>
+            {
+                if (gen != _offlineBannerAnimGen || _viewModel.IsOffline) return;
+                OfflineBanner.BeginAnimation(OpacityProperty, null);
+                OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+                OfflineBannerTransform.BeginAnimation(TranslateTransform.YProperty, null);
+                OfflineBanner.Opacity = 0;
+                OfflineBannerScale.ScaleY = 0;
+                OfflineBannerTransform.Y = -8;
+                OfflineBanner.Visibility = Visibility.Collapsed;
+            };
+            OfflineBannerScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        }
     }
 
     private void OnLauncherFeedbackShown()
     {
         Dispatcher.BeginInvoke(() =>
         {
+            if (!CanRunUiAnimations())
+            {
+                LauncherFeedbackToast.Opacity = 1;
+                return;
+            }
+
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             ease.Freeze();
             var fadeAnim = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
@@ -493,6 +751,7 @@ public partial class MainWindow : Window
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
             };
+            Timeline.SetDesiredFrameRate(fadeAnim, 30);
             fadeAnim.Completed += (_, _) =>
             {
                 LauncherFeedbackToast.Opacity = 1;
@@ -544,11 +803,28 @@ public partial class MainWindow : Window
             };
             Timeline.SetDesiredFrameRate(spin, 30);
             RefreshIconRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
+
+            if (_viewModel.IsOffline)
+            {
+                var retrySpin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(850))
+                {
+                    RepeatBehavior = RepeatBehavior.Forever
+                };
+                Timeline.SetDesiredFrameRate(retrySpin, 30);
+                OfflineRetryIconRotate.BeginAnimation(RotateTransform.AngleProperty, retrySpin);
+            }
+            else
+            {
+                OfflineRetryIconRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+                OfflineRetryIconRotate.Angle = 0;
+            }
         }
         else
         {
             RefreshIconRotate.BeginAnimation(RotateTransform.AngleProperty, null);
             RefreshIconRotate.Angle = 0;
+            OfflineRetryIconRotate.BeginAnimation(RotateTransform.AngleProperty, null);
+            OfflineRetryIconRotate.Angle = 0;
         }
     }
 
@@ -695,7 +971,7 @@ public partial class MainWindow : Window
         }
 
         _disposed = true;
-        _viewModel.SetAnimationsEnabled(false);
+        _viewModel.SetWindowActivity(isWindowActive: false, animationsEnabled: false);
         StopLogoSheenImmediately();
         _logoSheenTimer.Tick -= OnLogoSheenTimerTick;
         if (_logoSheenStoryboard != null)
@@ -707,6 +983,8 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.MetricValueChanged -= OnMetricValueChanged;
         _viewModel.OfflineStateChanged -= OnOfflineStateChanged;
+        _viewModel.SalesChartChanged -= OnSalesChartChanged;
+        _viewModel.RecentVehiclesChanged -= OnRecentVehiclesChanged;
         _viewModel.LauncherFeedbackShown -= OnLauncherFeedbackShown;
     }
 }
