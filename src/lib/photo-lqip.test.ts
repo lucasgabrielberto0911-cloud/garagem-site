@@ -356,6 +356,77 @@ test("enrichFirstPaintVehiclesWithLqip aguarda só a 1ª dobra com timeout curto
       landing,
       /enrichFirstPaintVehiclesWithLqip\(\s*await getFeaturedVehicles\(3\)\s*,\s*HOME_PRIORITY_COUNT\s*\)/,
     );
+
+    // 6. Contrato SSR das demais páginas públicas (financiamento, guias, /seminovos e not-found da ficha):
+    // todas limitam o enrich à 1ª dobra (HOME_PRIORITY_COUNT), sem enriquecer a lista inteira.
+    const remainingPages: Array<{ rel: string; callPattern: RegExp }> = [
+      {
+        rel: "app/(site)/financiamento/page.tsx",
+        callPattern: /enrichFirstPaintVehiclesWithLqip\(\s*evenVehicleGridItems\(featured\)\s*,\s*HOME_PRIORITY_COUNT\s*,?\s*\)/,
+      },
+      {
+        rel: "app/(site)/guia/[slug]/page.tsx",
+        callPattern:
+          /enrichFirstPaintVehiclesWithLqip\(\s*pickGuideVehicles\(await getCityShowcaseVehicles\(\),\s*guide\.models\)\s*,\s*HOME_PRIORITY_COUNT\s*,?\s*\)/,
+      },
+      {
+        rel: "app/(site)/guias/[slug]/page.tsx",
+        callPattern:
+          /enrichFirstPaintVehiclesWithLqip\(\s*\(await getCityShowcaseVehicles\(\)\)\.slice\(0,\s*3\)\s*,\s*HOME_PRIORITY_COUNT\s*,?\s*\)/,
+      },
+      {
+        rel: "app/(site)/seminovos/page.tsx",
+        callPattern:
+          /enrichFirstPaintVehiclesWithLqip\(\s*await getFeaturedVehicles\(MAX_HOME_FEATURED\)\s*,\s*HOME_PRIORITY_COUNT\s*,?\s*\)/,
+      },
+      {
+        rel: "app/(vehicle)/estoque/[id]/not-found.tsx",
+        callPattern:
+          /enrichFirstPaintVehiclesWithLqip\(\s*await getSoldFallbackVehicles\(\)\s*,\s*HOME_PRIORITY_COUNT\s*,?\s*\)/,
+      },
+    ];
+    for (const { rel, callPattern } of remainingPages) {
+      const code = readSrc(rel);
+      assert.doesNotMatch(code, /\benrichVehiclesWithLqip\b/, `${rel} não deve usar enrichVehiclesWithLqip`);
+      assert.match(code, callPattern, `${rel} deve limitar LQIP SSR a HOME_PRIORITY_COUNT`);
+    }
+
+    // 7. Garante também que listas menores que HOME_PRIORITY_COUNT (ex.: 3 cards em /guias/[slug])
+    // e listas acima do limite (ex.: 8 em /financiamento e /seminovos) respeitam Math.min(HOME_PRIORITY_COUNT, len).
+    const smallSeen: string[] = [];
+    const smallResult = await enrichFirstPaintVehiclesWithLqip(
+      vehicles.slice(0, 3),
+      HOME_PRIORITY_COUNT,
+      {
+        resolver: async (url) => {
+          smallSeen.push(url);
+          return fastUri;
+        },
+      },
+    );
+    assert.equal(smallSeen.length, 3);
+    for (let i = 0; i < 3; i++) {
+      assert.equal(smallResult[i].photos[0].lqip, fastUri);
+    }
+
+    const mediumSeen: string[] = [];
+    const mediumResult = await enrichFirstPaintVehiclesWithLqip(
+      vehicles.slice(0, 8),
+      HOME_PRIORITY_COUNT,
+      {
+        resolver: async (url) => {
+          mediumSeen.push(url);
+          return fastUri;
+        },
+      },
+    );
+    assert.equal(mediumSeen.length, HOME_PRIORITY_COUNT);
+    for (let i = 0; i < HOME_PRIORITY_COUNT; i++) {
+      assert.equal(mediumResult[i].photos[0].lqip, fastUri);
+    }
+    for (let i = HOME_PRIORITY_COUNT; i < 8; i++) {
+      assert.equal(mediumResult[i].photos[0].lqip, undefined);
+    }
   } finally {
     clearPhotoLqipMemoryCacheForTests();
   }
