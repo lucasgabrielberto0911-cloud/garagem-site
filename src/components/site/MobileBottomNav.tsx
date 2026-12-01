@@ -11,6 +11,7 @@ import {
 } from "@/components/site/icons";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
 import { whatsappCampaignFromPath, whatsappUrl } from "@/lib/site";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 import type { ReactNode } from "react";
 
 const ITEMS = [
@@ -43,6 +44,10 @@ export function MobileBottomNav() {
     return null;
   }
 
+  const whatsappHref = whatsappUrl(undefined, {
+    campaign: whatsappCampaignFromPath(pathname),
+  });
+
   return (
     <nav
       data-mobile-bottom-nav=""
@@ -60,12 +65,11 @@ export function MobileBottomNav() {
 
         <li className="flex min-w-0">
           <a
-            href={whatsappUrl(undefined, {
-              campaign: whatsappCampaignFromPath(pathname),
-            })}
+            href={whatsappHref}
             target="_blank"
             rel="noopener noreferrer"
             aria-label="Abrir WhatsApp da Garagem"
+            {...whatsappPreconnectHandlers(whatsappHref)}
             onClick={() => trackWhatsAppClick("nav-mobile")}
             className="relative flex h-14 flex-1 flex-col items-center justify-center gap-1 touch-manipulation focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cream"
           >

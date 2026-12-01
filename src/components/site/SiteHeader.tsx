@@ -25,6 +25,7 @@ import {
   headerWordmarkPriority,
   telUrl,
 } from "@/lib/site";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 export function SiteHeader() {
   const pathname = usePathname();
@@ -183,6 +184,7 @@ export function SiteHeader() {
               href={whatsappHref}
               target="_blank"
               rel="noopener noreferrer"
+              {...whatsappPreconnectHandlers(whatsappHref)}
               onClick={() => {
                 trackWhatsAppClick("header", whatsappRef);
                 trackCatalogWhatsAppClick(whatsapp.catalogParams);
@@ -294,6 +296,7 @@ export function SiteHeader() {
                   href={whatsappHref}
                   target="_blank"
                   rel="noopener noreferrer"
+                  {...whatsappPreconnectHandlers(whatsappHref)}
                   onClick={() => {
                     trackWhatsAppClick("header-menu", whatsappRef);
                     trackCatalogWhatsAppClick(whatsapp.catalogParams);

@@ -15,6 +15,7 @@ import {
   buildWhatsAppCarMessage,
   type WhatsAppCarPageOrigin,
 } from "@/lib/whatsapp-car-message";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 /**
  * Atalho de conversão no card: o interessado fala no WhatsApp sem abrir a ficha.
@@ -98,6 +99,7 @@ export function VehicleCardWhatsApp({
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        {...whatsappPreconnectHandlers(href)}
         onClick={(event) => {
           event.stopPropagation();
           trackWhatsAppClick(trackingLabel, {
