@@ -53,7 +53,7 @@ test("convite iOS só registra exibição depois de uma decisão de cookies", as
   await page.route("**/fotos/**", route => route.fulfill({ contentType: "image/png", path: "public/branding/placeholder-car.png" }));
   await page.clock.install();
   await page.goto("/");
-  await expect(page.getByRole("dialog", { name: "Consentimento de cookies" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Consentimento de cookies" })).toBeVisible();
   await page.clock.runFor(15_000);
   // O relógio não aguarda o download dos extras que montam o convite.
   await expect(page.locator(".scroll-progress")).toBeAttached();
@@ -61,7 +61,7 @@ test("convite iOS só registra exibição depois de uma decisão de cookies", as
   expect(await page.evaluate(key => localStorage.getItem(key), INSTALL_SEEN_AT_KEY)).toBeNull();
   await expect(page.getByRole("button", { name: "Pergunte ao assistente" })).toBeVisible();
   await page.getByRole("button", { name: "Só o essencial", exact: true }).click();
-  await expect(page.getByRole("dialog", { name: "Consentimento de cookies" })).toBeHidden();
+  await expect(page.getByRole("region", { name: "Consentimento de cookies" })).toBeHidden();
   await expect.poll(async () => {
     await page.clock.runFor(2_000);
     return page.locator("[data-install-coach]").count();
