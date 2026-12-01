@@ -375,3 +375,202 @@ export function buildPainelLojaPayload(input: {
     },
   };
 }
+
+export type PainelOfflineFailureKind =
+  | "none"
+  | "not_configured"
+  | "unauthorized"
+  | "service_unavailable"
+  | "http_error"
+  | "timeout"
+  | "network_error"
+  | "invalid_payload";
+
+export type PainelSnapshotState = {
+  isOffline: boolean;
+  failureKind: PainelOfflineFailureKind;
+  payload: PainelLojaPayload | null;
+  lastGoodAt: string | null;
+  statusNote: string;
+};
+
+export type PainelFetchAttemptOutcome =
+  | { kind: "ok"; body: unknown }
+  | { kind: "http_error"; status: number }
+  | { kind: "missing_token" }
+  | { kind: "timeout" }
+  | { kind: "network_error" }
+  | { kind: "invalid_json" };
+
+function isNonNegativeFinite(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Valida estruturalmente o JSON devolvido por GET /api/painel-loja antes de aceitar
+ * uma atualização, evitando que respostas vazias (`{}`) ou inválidas zerem o painel.
+ */
+export function isValidPainelLojaPayload(value: unknown): value is PainelLojaPayload {
+  if (!isPlainRecord(value)) return false;
+  if (value.versao !== 1) return false;
+  if (typeof value.atualizadoEm !== "string" || !Number.isFinite(Date.parse(value.atualizadoEm))) {
+    return false;
+  }
+
+  if (
+    !isNonNegativeFinite(value.anunciadosNoSite) ||
+    !isNonNegativeFinite(value.valorVendaEstoque) ||
+    !isNonNegativeFinite(value.reservados) ||
+    !isNonNegativeFinite(value.paradosMais30Dias)
+  ) {
+    return false;
+  }
+
+  if (!isPlainRecord(value.estoque)) return false;
+  if (
+    !isNonNegativeFinite(value.estoque.total) ||
+    !isNonNegativeFinite(value.estoque.proprios) ||
+    !isNonNegativeFinite(value.estoque.consignados)
+  ) {
+    return false;
+  }
+
+  if (!isPlainRecord(value.emPreparacao)) return false;
+  if (
+    !isNonNegativeFinite(value.emPreparacao.total) ||
+    !isNonNegativeFinite(value.emPreparacao.emPreparo) ||
+    !isNonNegativeFinite(value.emPreparacao.prontos) ||
+    !isNonNegativeFinite(value.emPreparacao.postados)
+  ) {
+    return false;
+  }
+
+  if (!isPlainRecord(value.vendasNoMes)) return false;
+  if (
+    typeof value.vendasNoMes.mesReferencia !== "string" ||
+    !isNonNegativeFinite(value.vendasNoMes.quantidade) ||
+    !isNonNegativeFinite(value.vendasNoMes.valorTotal)
+  ) {
+    return false;
+  }
+
+  if (!Array.isArray(value.vendasPorMes) || !Array.isArray(value.ultimosAnunciados)) {
+    return false;
+  }
+
+  if (!isPlainRecord(value.whatsapp) || !isPlainRecord(value.anuncios)) {
+    return false;
+  }
+
+  if (
+    !isPlainRecord(value.anuncios.site) ||
+    !isPlainRecord(value.anuncios.facebook) ||
+    !isPlainRecord(value.anuncios.olx) ||
+    !isPlainRecord(value.anuncios.instagram)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Aplica o resultado de uma consulta ao painel preservando sempre o último snapshot bom
+ * e o horário da última leitura em falhas de rede, timeout, 401/503, token ausente ou JSON inválido.
+ */
+export function applyPainelLojaFetchAttempt(
+  previous: PainelSnapshotState,
+  outcome: PainelFetchAttemptOutcome,
+): PainelSnapshotState {
+  if (outcome.kind === "ok") {
+    if (isValidPainelLojaPayload(outcome.body)) {
+      return {
+        isOffline: false,
+        failureKind: "none",
+        payload: outcome.body,
+        lastGoodAt: outcome.body.atualizadoEm,
+        statusNote: "Conectado ao vivo",
+      };
+    }
+
+    return {
+      isOffline: true,
+      failureKind: "invalid_payload",
+      payload: previous.payload,
+      lastGoodAt: previous.lastGoodAt,
+      statusNote: "Resposta da loja em formato inesperado.",
+    };
+  }
+
+  if (outcome.kind === "missing_token") {
+    return {
+      isOffline: true,
+      failureKind: "not_configured",
+      payload: previous.payload,
+      lastGoodAt: previous.lastGoodAt,
+      statusNote: "Token local do painel não configurado.",
+    };
+  }
+
+  if (outcome.kind === "timeout") {
+    return {
+      isOffline: true,
+      failureKind: "timeout",
+      payload: previous.payload,
+      lastGoodAt: previous.lastGoodAt,
+      statusNote: "A loja demorou para responder.",
+    };
+  }
+
+  if (outcome.kind === "invalid_json") {
+    return {
+      isOffline: true,
+      failureKind: "invalid_payload",
+      payload: previous.payload,
+      lastGoodAt: previous.lastGoodAt,
+      statusNote: "Não foi possível ler os dados enviados pela loja.",
+    };
+  }
+
+  if (outcome.kind === "http_error") {
+    if (outcome.status === 401 || outcome.status === 403) {
+      return {
+        isOffline: true,
+        failureKind: "unauthorized",
+        payload: previous.payload,
+        lastGoodAt: previous.lastGoodAt,
+        statusNote: "Acesso recusado pela loja. Confira o token do painel.",
+      };
+    }
+
+    if (outcome.status >= 500) {
+      return {
+        isOffline: true,
+        failureKind: "service_unavailable",
+        payload: previous.payload,
+        lastGoodAt: previous.lastGoodAt,
+        statusNote: "Servidor da loja temporariamente indisponível.",
+      };
+    }
+
+    return {
+      isOffline: true,
+      failureKind: "http_error",
+      payload: previous.payload,
+      lastGoodAt: previous.lastGoodAt,
+      statusNote: `Não foi possível consultar a loja agora (HTTP ${outcome.status}).`,
+    };
+  }
+
+  return {
+    isOffline: true,
+    failureKind: "network_error",
+    payload: previous.payload,
+    lastGoodAt: previous.lastGoodAt,
+    statusNote: "Sem conexão com o servidor da loja.",
+  };
+}

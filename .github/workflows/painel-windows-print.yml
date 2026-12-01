@@ -28,6 +28,11 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
+      - name: Rodar testes unitários do app WPF (serviços, fuso e fallback offline)
+        shell: powershell
+        run: |
+          dotnet run --project ".\painel-windows\tests\PainelGaragem.Tests\PainelGaragem.Tests.csproj" -c Release
+
       - name: Publicar executável WPF self-contained x64
         shell: powershell
         run: |

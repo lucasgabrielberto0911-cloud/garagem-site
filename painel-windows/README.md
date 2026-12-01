@@ -4,7 +4,7 @@ Aplicativo nativo em tela cheia para o monitor do notebook da loja (`DESKTOP-4SL
 
 ## O que a tela mostra
 
-- **Cabeçalho:** logo oficial da Garagem + título **Painel de controle Garagem**, relógio em `America/Sao_Paulo`, indicador de modo (`MODO DEMO` / `AO VIVO` / `OFFLINE`), botão **Atualizar** (`F5`) e botão **Área de trabalho** (`Esc` ou `F11`).
+- **Cabeçalho:** logo oficial da Garagem (com reflexo suave vermelho/branco que pausa ao minimizar/ocultar/economia de energia), título **Painel de controle Garagem**, relógio e data grandes e tabulares em `America/Sao_Paulo`, indicador de conexão (`MODO DEMO` / `AO VIVO` / `OFFLINE`), botão **Atualizar** (`F5`) e botão **Área de trabalho** (`Esc` ou `F11`).
 - **Cards principais:**
   - **Carros anunciados no site** (`status = "disponivel"` e `historical = false`)
   - **Carros no estoque** com quebra **Próprios** vs **Consignados**
@@ -16,7 +16,7 @@ Aplicativo nativo em tela cheia para o monitor do notebook da loja (`DESKTOP-4SL
   - **WhatsApp — esperando resposta** (visível como **EM BREVE**, com `—`, pronto para receber inteiro quando aprovado)
 - **Anúncios por plataforma:** **Site** (ativo) e **Facebook / Marketplace**, **OLX** e **Instagram (`@suagaragem1`)** marcados como **EM BREVE**.
 - **Rodapé + lançador discreto:** horário da última atualização em Brasília e atalhos configuráveis no canto direito (**Arquivos**, **Edge**, **WhatsApp**, **Telegram**). Só abre aplicativos já instalados; se algum não existir, mostra aviso discreto sem travar.
-- **Modo offline seguro:** se a API cair, mantém os últimos números recebidos e o horário da última leitura, com faixa `SEM CONEXÃO` visível.
+- **Modo offline elegante:** se `GET /api/painel-loja` falhar (rede, timeout, 401/503, token ausente ou JSON inválido), mantém os últimos números recebidos sem piscar nem apagar a tela, exibe a faixa offline no vermelho da Garagem com o horário da última atualização boa em Brasília e botão **Tentar novamente**, voltando suavemente ao estado **AO VIVO** quando a API responder.
 
 ## Como voltar ao Windows (e voltar ao painel)
 
@@ -34,6 +34,12 @@ dotnet run --project .\src\PainelGaragem\PainelGaragem.csproj -- --demo
 
 # Opcional: abrir em janela normal para avaliação rápida
 dotnet run --project .\src\PainelGaragem\PainelGaragem.csproj -- --demo --janela
+
+# Opcional: validar visual do modo offline com dados fictícios (somente teste/CI)
+dotnet run --project .\src\PainelGaragem\PainelGaragem.csproj -- --offline-demo --janela
+
+# Rodar testes unitários de serviços, fuso horário e fallback offline (Windows/.NET 8)
+dotnet run --project .\tests\PainelGaragem.Tests\PainelGaragem.Tests.csproj -c Release
 
 # 2) Gerar o executável único self-contained x64 (não exige .NET instalado no notebook da loja)
 .\scripts\publicar-windows.ps1
