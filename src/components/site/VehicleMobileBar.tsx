@@ -13,6 +13,7 @@ import {
   whatsappUrl,
 } from "@/lib/site";
 import { buildWhatsAppCarMessage } from "@/lib/whatsapp-car-message";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 function openWhatsApp(
   event: React.MouseEvent<HTMLAnchorElement>,
@@ -163,6 +164,7 @@ export function VehicleMobileBar({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Chamar no WhatsApp — ${contentName}`}
+              {...whatsappPreconnectHandlers(href)}
               onClick={(event) =>
                 openWhatsApp(event, href, "ficha-mobile", vehicleId, vehicleSlug)
               }

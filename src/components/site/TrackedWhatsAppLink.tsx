@@ -5,6 +5,7 @@ import { useHotLeadViewedCars } from "@/components/site/RememberHotLeadVehicle";
 import { applyHotLeadAlsoViewed } from "@/lib/hot-lead";
 import { trackWhatsAppClick, type VehicleFunnelRef } from "@/lib/meta-pixel";
 import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 export function TrackedWhatsAppLink({
   href,
@@ -39,6 +40,7 @@ export function TrackedWhatsAppLink({
       target="_blank"
       rel="noopener noreferrer"
       aria-label={ariaLabel}
+      {...whatsappPreconnectHandlers(resolvedHref)}
       onClick={(event) => {
         trackWhatsAppClick(trackingLabel, funnel);
         if (typeof navigator !== "undefined" && !navigator.onLine) {

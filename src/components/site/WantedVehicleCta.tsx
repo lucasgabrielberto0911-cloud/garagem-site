@@ -7,6 +7,7 @@ import { IconWhatsApp } from "@/components/site/icons";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
 import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import { WHATSAPP_MESSAGES, whatsappUrl } from "@/lib/site";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 import {
   WANTED_BUDGET_OPTIONS,
   wantedBudgetToQuery,
@@ -99,6 +100,7 @@ export function WantedVehicleCta({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
+              {...whatsappPreconnectHandlers(href)}
               onClick={(event) => {
                 trackWhatsAppClick("avise-me");
                 if (typeof navigator !== "undefined" && !navigator.onLine) {
