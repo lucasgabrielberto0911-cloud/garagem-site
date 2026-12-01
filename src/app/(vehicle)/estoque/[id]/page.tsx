@@ -828,7 +828,7 @@ export default async function VehicleDetailPage({
           }
         />
 
-        <div data-below-fold="tall" className="-mx-2 px-2 pb-2">
+        <div data-below-fold="tall" className="-mx-2 px-2 pb-2 -mb-2">
           <Suspense
             fallback={
               <div id="mesma-faixa" className="mt-10 min-h-64" aria-busy="true">
@@ -864,7 +864,7 @@ export default async function VehicleDetailPage({
         {!awaitingDelivery ? (
           <div
             data-below-fold="compact"
-            className="-mx-2 px-2 pb-2 [&_.text-xs]:text-sm"
+            className="-mx-2 px-2 pb-2 -mb-2 [&_.text-xs]:text-sm"
           >
             <MissingModelDisclosure>
               <MissingModelForm

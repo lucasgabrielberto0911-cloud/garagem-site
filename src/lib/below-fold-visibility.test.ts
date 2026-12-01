@@ -144,13 +144,14 @@ test("Home, ficha e rodapé marcam só blocos abaixo da 1ª dobra sem tocar 1ª 
   assert.doesNotMatch(testimonials, /data-below-fold|content-visibility/);
 
   // Ficha: carros da mesma faixa e "não encontrou o modelo?" abaixo da dobra; 1ª dobra intacta.
+  // Folga interna para sombra/foco compensada por margem negativa equivalente (-mx-2 px-2 pb-2 -mb-2).
   assert.match(
     ficha,
-    /<div data-below-fold="tall" className="-mx-2 px-2 pb-2">\s*<Suspense[\s\S]*?<DeferredSimilarVehicles/,
+    /<div data-below-fold="tall" className="-mx-2 px-2 pb-2 -mb-2">\s*<Suspense[\s\S]*?<DeferredSimilarVehicles/,
   );
   assert.match(
     ficha,
-    /<div\s+data-below-fold="compact"\s+className="-mx-2 px-2 pb-2 \[&_\.text-xs\]:text-sm"\s*>\s*<MissingModelDisclosure>/,
+    /<div\s+data-below-fold="compact"\s+className="-mx-2 px-2 pb-2 -mb-2 \[&_\.text-xs\]:text-sm"\s*>\s*<MissingModelDisclosure>/,
   );
   assert.doesNotMatch(
     ficha.match(/<div[^>]*id="fotos"[^>]*>/)?.[0] ?? "",
