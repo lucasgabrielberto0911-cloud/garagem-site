@@ -171,11 +171,11 @@ test("pergunta de potência responde o dado antes do card e WhatsApp oficial", a
 
 test("cookies na primeira visita e nas visitas com aceite salvo, sem hidratação quebrada", async ({ page }) => {
   await page.goto(path);
-  await expect(page.getByRole("dialog", { name: "Consentimento de cookies" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Consentimento de cookies" })).toBeVisible();
   await page.getByRole("button", { name: "Só o essencial", exact: true }).click();
-  await page.reload(); await expect(page.getByRole("dialog", { name: "Consentimento de cookies" })).toBeHidden();
+  await page.reload(); await expect(page.getByRole("region", { name: "Consentimento de cookies" })).toBeHidden();
   await page.evaluate(() => localStorage.setItem("garagem_consent", "accepted"));
-  await page.reload(); await expect(page.getByRole("dialog", { name: "Consentimento de cookies" })).toBeHidden();
+  await page.reload(); await expect(page.getByRole("region", { name: "Consentimento de cookies" })).toBeHidden();
   await expect(page.locator("html")).toHaveAttribute("data-consent", "accepted");
 });
 
