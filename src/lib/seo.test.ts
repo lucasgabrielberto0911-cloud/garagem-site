@@ -81,6 +81,58 @@ test("a loja não usa Aracruz como cidade padrão e publica um telefone só", ()
   assert.deepEqual(data.telephone, ["+5527996330706"]);
 });
 
+test("AutoDealer emite ContactPoint de vendas com WhatsApp, idioma e horário configurado", () => {
+  const data = localBusinessJsonLd({
+    ...site,
+    address: "Combinamos o atendimento pelo WhatsApp",
+  }) as {
+    address: Record<string, unknown>;
+    openingHoursSpecification: unknown[];
+    contactPoint: {
+      "@type": string;
+      telephone: string;
+      contactType: string;
+      availableLanguage: string;
+      hoursAvailable: Array<{
+        "@type": string;
+        dayOfWeek: string | string[];
+        opens: string;
+        closes: string;
+      }>;
+    };
+  };
+
+  assert.equal(data.contactPoint["@type"], "ContactPoint");
+  assert.equal(data.contactPoint.telephone, "+5527996330706");
+  assert.equal(data.contactPoint.contactType, "sales");
+  assert.equal(data.contactPoint.availableLanguage, "Portuguese");
+  assert.deepEqual(data.contactPoint.hoursAvailable, [
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"],
+      opens: "08:00",
+      closes: "23:00",
+    },
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: "Saturday",
+      opens: "08:00",
+      closes: "23:00",
+    },
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: "Sunday",
+      opens: "08:00",
+      closes: "23:00",
+    },
+  ]);
+  assert.deepEqual(
+    data.contactPoint.hoursAvailable,
+    data.openingHoursSpecification,
+  );
+  assert.equal("streetAddress" in data.address, false);
+});
+
 test("cobertura do norte do ES inclui São Mateus e Sooretama sem mudar o endereço", () => {
   const data = localBusinessJsonLd() as {
     areaServed: { name: string; "@type": string }[];
