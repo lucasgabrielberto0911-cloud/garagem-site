@@ -828,39 +828,44 @@ export default async function VehicleDetailPage({
           }
         />
 
-        <Suspense
-          fallback={
-            <div id="mesma-faixa" className="mt-10 min-h-64" aria-busy="true">
-              <p className="text-cream/80">Buscando veículos parecidos...</p>
-            </div>
-          }
-        >
-          <DeferredSimilarVehicles
-            query={[vehicle.id, vehicle.brand, 3, vehicle.category, vehicle.price, display.transmission]}
-            title={sameBandTitle}
-            description={
-              soldOrAwaiting
-                ? "Este já foi. Estas opções estão no estoque agora — abra a ficha."
-                : "Se este não fechar, estes estão na mesma faixa. Abra a ficha."
+        <div data-below-fold="tall" className="-mx-2 px-2 pb-2 -mb-2">
+          <Suspense
+            fallback={
+              <div id="mesma-faixa" className="mt-10 min-h-64" aria-busy="true">
+                <p className="text-cream/80">Buscando veículos parecidos...</p>
+              </div>
             }
-            stockHref={sameBandHref}
-            whatsapp={
-              awaitingDelivery
-                ? undefined
-                : {
-                    message: whatsapp.sameBand,
-                    trackingLabel: "ficha-mesma-faixa",
-                    content: fichaTrack.content,
-                    vehicleId: vehicle.id,
-                    slug: canonicalSlug,
-                  }
-            }
-          />
-        </Suspense>
+          >
+            <DeferredSimilarVehicles
+              query={[vehicle.id, vehicle.brand, 3, vehicle.category, vehicle.price, display.transmission]}
+              title={sameBandTitle}
+              description={
+                soldOrAwaiting
+                  ? "Este já foi. Estas opções estão no estoque agora — abra a ficha."
+                  : "Se este não fechar, estes estão na mesma faixa. Abra a ficha."
+              }
+              stockHref={sameBandHref}
+              whatsapp={
+                awaitingDelivery
+                  ? undefined
+                  : {
+                      message: whatsapp.sameBand,
+                      trackingLabel: "ficha-mesma-faixa",
+                      content: fichaTrack.content,
+                      vehicleId: vehicle.id,
+                      slug: canonicalSlug,
+                    }
+              }
+            />
+          </Suspense>
+        </div>
 
         {/* O formulário também serve a /pedido: o mínimo de 14px vale só na ficha. */}
         {!awaitingDelivery ? (
-          <div className="[&_.text-xs]:text-sm">
+          <div
+            data-below-fold="compact"
+            className="-mx-2 px-2 pb-2 -mb-2 [&_.text-xs]:text-sm"
+          >
             <MissingModelDisclosure>
               <MissingModelForm
                 idPrefix="ficha"
