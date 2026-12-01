@@ -1,11 +1,12 @@
-﻿<#
+<#
 .SYNOPSIS
     Executa o Painel de controle Garagem em modo demo + janela (--demo --janela),
-    aguarda a janela renderizar completamente e captura print-demo.png da janela do painel.
+    aguarda a janela renderizar completamente e captura print-demo.png da janela do painel,
+    além de evidência curta da animação de brilho/reflexo na logo (GIF e quadros PNG).
 .DESCRIPTION
     Pensado para validação visual em Windows (inclusive GitHub Actions windows-latest).
     Usa EnumWindows + PrintWindow(PW_RENDERFULLCONTENT) com fallback para CopyFromScreen
-    e valida o conteúdo do PNG para garantir que não capturou uma tela preta ou área de trabalho vazia.
+    e valida o conteúdo do PNG e da animação para garantir captura real da interface.
 #>
 [CmdletBinding()]
 param(
@@ -14,6 +15,12 @@ param(
 
     [Parameter(Mandatory = $true)]
     [string]$OutputPath,
+
+    [string]$LogoGifPath = "",
+
+    [string]$LogoFrame1Path = "",
+
+    [string]$LogoFrame2Path = "",
 
     [int]$TimeoutSeconds = 35
 )
@@ -26,9 +33,24 @@ if (-not (Test-Path -LiteralPath $ExePath)) {
 
 $resolvedExe = (Resolve-Path -LiteralPath $ExePath).Path
 $workingDir = Split-Path -Parent $resolvedExe
-$outputDir = Split-Path -Parent $OutputPath
-if (-not [string]::IsNullOrWhiteSpace($outputDir) -and -not (Test-Path -LiteralPath $outputDir)) {
-    New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+
+$OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+if (-not [string]::IsNullOrWhiteSpace($LogoGifPath)) {
+    $LogoGifPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LogoGifPath)
+}
+if (-not [string]::IsNullOrWhiteSpace($LogoFrame1Path)) {
+    $LogoFrame1Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LogoFrame1Path)
+}
+if (-not [string]::IsNullOrWhiteSpace($LogoFrame2Path)) {
+    $LogoFrame2Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($LogoFrame2Path)
+}
+
+foreach ($targetPath in @($OutputPath, $LogoGifPath, $LogoFrame1Path, $LogoFrame2Path)) {
+    if ([string]::IsNullOrWhiteSpace($targetPath)) { continue }
+    $targetDir = Split-Path -Parent $targetPath
+    if (-not [string]::IsNullOrWhiteSpace($targetDir) -and -not (Test-Path -LiteralPath $targetDir)) {
+        New-Item -ItemType Directory -Path $targetDir -Force | Out-Null
+    }
 }
 
 Add-Type -AssemblyName System.Drawing
@@ -39,6 +61,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -331,6 +354,235 @@ public static class PanelCaptureHelper
             "dim={0}x{1}, cores={2}, asfalto={3}, textoClaro={4}, vermelho={5}",
             bmp.Width, bmp.Height, distinctColors.Count, darkAsphaltCount, brightTextCount, brandRedCount);
     }
+
+    public static Rectangle DetectLogoCropRect(Bitmap bmp)
+    {
+        if (bmp == null)
+        {
+            return new Rectangle(10, 42, 220, 64);
+        }
+
+        int scanMinX = 10;
+        int scanMaxX = Math.Min(bmp.Width - 10, Math.Max(280, bmp.Width / 3));
+        int scanMinY = Math.Min(bmp.Height - 10, 44);
+        int scanMaxY = Math.Min(bmp.Height - 10, Math.Max(140, bmp.Height / 4));
+
+        int minX = bmp.Width;
+        int minY = bmp.Height;
+        int maxX = -1;
+        int maxY = -1;
+
+        for (int y = scanMinY; y < scanMaxY; y++)
+        {
+            for (int x = scanMinX; x < scanMaxX; x++)
+            {
+                Color c = bmp.GetPixel(x, y);
+                if (c.R >= 170 && c.G <= 70 && c.B <= 70)
+                {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+
+        if (maxX > minX + 40 && maxY > minY + 8)
+        {
+            int left = Math.Max(8, minX - 24);
+            int top = Math.Max(38, minY - 22);
+            int right = Math.Min(bmp.Width - 1, maxX + 24);
+            int bottom = Math.Min(bmp.Height - 1, maxY + 22);
+            return new Rectangle(left, top, right - left + 1, bottom - top + 1);
+        }
+
+        int fallbackW = Math.Min(230, Math.Max(60, bmp.Width - 20));
+        int fallbackH = Math.Min(68, Math.Max(40, bmp.Height - 50));
+        return new Rectangle(10, 42, fallbackW, fallbackH);
+    }
+
+    public static Bitmap CropBitmap(Bitmap source, Rectangle rect)
+    {
+        int x = Math.Max(0, Math.Min(rect.X, source.Width - 1));
+        int y = Math.Max(0, Math.Min(rect.Y, source.Height - 1));
+        int w = Math.Max(1, Math.Min(rect.Width, source.Width - x));
+        int h = Math.Max(1, Math.Min(rect.Height, source.Height - y));
+
+        var cropped = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(cropped))
+        {
+            g.DrawImage(source, new Rectangle(0, 0, w, h), new Rectangle(x, y, w, h), GraphicsUnit.Pixel);
+        }
+        return cropped;
+    }
+
+    public static long MeasureLogoSheenScore(Bitmap crop)
+    {
+        if (crop == null || crop.Width <= 0 || crop.Height <= 0)
+        {
+            return 0;
+        }
+
+        Rectangle lockRect = new Rectangle(0, 0, crop.Width, crop.Height);
+        BitmapData data = crop.LockBits(lockRect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        try
+        {
+            int byteCount = Math.Abs(data.Stride) * crop.Height;
+            byte[] buffer = new byte[byteCount];
+            Marshal.Copy(data.Scan0, buffer, 0, byteCount);
+
+            long score = 0;
+            int stride = Math.Abs(data.Stride);
+            for (int y = 0; y < crop.Height; y++)
+            {
+                int rowOffset = y * stride;
+                for (int x = 0; x < crop.Width; x++)
+                {
+                    int idx = rowOffset + (x * 4);
+                    int b = buffer[idx];
+                    int g = buffer[idx + 1];
+                    int r = buffer[idx + 2];
+
+                    // Mede o componente branco/rosado somente sobre os pixels vermelhos da logo.
+                    if (r >= 160)
+                    {
+                        int whiteComponent = Math.Min(g, b) - 45;
+                        if (whiteComponent > 0)
+                        {
+                            score += whiteComponent;
+                        }
+                    }
+                }
+            }
+            return score;
+        }
+        finally
+        {
+            crop.UnlockBits(data);
+        }
+    }
+
+    public static void SaveAnimatedGif(Bitmap[] frames, int[] delaysCs, string outputPath)
+    {
+        if (frames == null || frames.Length == 0)
+        {
+            throw new ArgumentException("Nenhum quadro informado para gerar o GIF.");
+        }
+
+        byte[] header89a = Encoding.ASCII.GetBytes("GIF89a");
+        byte[] netscapeExt = new byte[]
+        {
+            0x21, 0xFF, 0x0B,
+            (byte)'N', (byte)'E', (byte)'T', (byte)'S', (byte)'C', (byte)'A', (byte)'P', (byte)'E', (byte)'2', (byte)'.', (byte)'0',
+            0x03, 0x01, 0x00, 0x00, 0x00
+        };
+
+        using (var fs = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            for (int i = 0; i < frames.Length; i++)
+            {
+                byte[] raw;
+                using (var ms = new MemoryStream())
+                {
+                    frames[i].Save(ms, ImageFormat.Gif);
+                    raw = ms.ToArray();
+                }
+
+                if (raw.Length < 14)
+                {
+                    throw new InvalidOperationException("Quadro GIF inválido gerado pelo GDI+.");
+                }
+
+                byte lsdPacked = raw[10];
+                bool hasGct = (lsdPacked & 0x80) != 0;
+                int gctLen = hasGct ? (3 * (1 << ((lsdPacked & 0x07) + 1))) : 0;
+                int pos = 13 + gctLen;
+
+                if (i == 0)
+                {
+                    fs.Write(header89a, 0, header89a.Length);
+                    fs.Write(raw, 6, 7);
+                    if (gctLen > 0)
+                    {
+                        fs.Write(raw, 13, gctLen);
+                    }
+                    fs.Write(netscapeExt, 0, netscapeExt.Length);
+                }
+
+                // Avança extensões anteriores ao descritor de imagem (0x2C)
+                while (pos < raw.Length && raw[pos] == 0x21)
+                {
+                    pos += 2;
+                    while (pos < raw.Length && raw[pos] != 0)
+                    {
+                        pos += 1 + raw[pos];
+                    }
+                    pos++;
+                }
+
+                if (pos + 10 > raw.Length || raw[pos] != 0x2C)
+                {
+                    throw new InvalidOperationException("Descritor de imagem GIF (0x2C) não encontrado.");
+                }
+
+                int delay = (delaysCs != null && i < delaysCs.Length) ? Math.Max(2, delaysCs[i]) : 8;
+                byte[] gce = new byte[]
+                {
+                    0x21, 0xF9, 0x04, 0x04,
+                    (byte)(delay & 0xFF),
+                    (byte)((delay >> 8) & 0xFF),
+                    0x00, 0x00
+                };
+                fs.Write(gce, 0, gce.Length);
+
+                byte[] imgDesc = new byte[10];
+                Array.Copy(raw, pos, imgDesc, 0, 10);
+                pos += 10;
+
+                bool hasLct = (imgDesc[9] & 0x80) != 0;
+                if (!hasLct && gctLen > 0)
+                {
+                    // Preserva a paleta exata de cada quadro como Local Color Table
+                    imgDesc[9] = (byte)((imgDesc[9] & 0x78) | 0x80 | (lsdPacked & 0x07));
+                    fs.Write(imgDesc, 0, 10);
+                    fs.Write(raw, 13, gctLen);
+                }
+                else
+                {
+                    fs.Write(imgDesc, 0, 10);
+                    if (hasLct)
+                    {
+                        int lctLen = 3 * (1 << ((imgDesc[9] & 0x07) + 1));
+                        fs.Write(raw, pos, lctLen);
+                        pos += lctLen;
+                    }
+                }
+
+                if (pos >= raw.Length)
+                {
+                    throw new InvalidOperationException("Dados LZW ausentes no quadro GIF.");
+                }
+
+                // LZW minimum code size + sub-blocos até terminador 0x00
+                fs.WriteByte(raw[pos]);
+                pos++;
+                while (pos < raw.Length)
+                {
+                    int blockLen = raw[pos];
+                    fs.WriteByte((byte)blockLen);
+                    pos++;
+                    if (blockLen == 0)
+                    {
+                        break;
+                    }
+                    fs.Write(raw, pos, blockLen);
+                    pos += blockLen;
+                }
+            }
+
+            fs.WriteByte(0x3B);
+        }
+    }
 }
 "@
 
@@ -375,6 +627,7 @@ try {
 
     $captured = $null
     $captureMethod = ""
+    $captureAction = $null
     $summary = ""
 
     $attempts = @(
@@ -397,6 +650,7 @@ try {
         if ($valid) {
             $captured = $bmp
             $captureMethod = $attempt.Name
+            $captureAction = $attempt.Action
             $summary = $stats
             break
         }
@@ -407,8 +661,19 @@ try {
         throw "Nenhuma captura gerou uma imagem válida da janela do painel (evitando salvar tela preta ou área de trabalho vazia)."
     }
 
+    $logoRect = [PanelCaptureHelper]::DetectLogoCropRect($captured)
+    $needAnimEvidence = (-not [string]::IsNullOrWhiteSpace($LogoGifPath)) -or
+                        (-not [string]::IsNullOrWhiteSpace($LogoFrame1Path)) -or
+                        (-not [string]::IsNullOrWhiteSpace($LogoFrame2Path))
+
+    $samples = New-Object System.Collections.ArrayList
     try {
         $captured.Save($OutputPath, [System.Drawing.Imaging.ImageFormat]::Png)
+        if ($needAnimEvidence) {
+            $initialCrop = [PanelCaptureHelper]::CropBitmap($captured, $logoRect)
+            $initialScore = [PanelCaptureHelper]::MeasureLogoSheenScore($initialCrop)
+            [void]$samples.Add(@{ Bitmap = $initialCrop; Score = $initialScore; ElapsedMs = 0 })
+        }
     }
     finally {
         $captured.Dispose()
@@ -424,6 +689,137 @@ try {
     }
 
     Write-Host "Print salvo com sucesso via $captureMethod ($summary, $($fileInfo.Length) bytes): $OutputPath" -ForegroundColor Green
+
+    if ($needAnimEvidence) {
+        try {
+            Write-Host "Capturando animação de brilho na logo (região $($logoRect.X),$($logoRect.Y) $($logoRect.Width)x$($logoRect.Height))..."
+            $sw = [System.Diagnostics.Stopwatch]::StartNew()
+            $maxAnimMs = 14500
+            $sampleIntervalMs = 80
+            $minScore = [long]$samples[0].Score
+            $maxScore = [long]$samples[0].Score
+            $sawRise = $false
+            $quietAfterPeak = 0
+
+            while ($sw.ElapsedMilliseconds -lt $maxAnimMs) {
+                if ($proc.HasExited) {
+                    throw "PainelGaragem encerrou inesperadamente durante a captura da animação da logo."
+                }
+
+                $tickStart = $sw.ElapsedMilliseconds
+                $frameFull = & $captureAction
+                if ($null -ne $frameFull) {
+                    try {
+                        $crop = [PanelCaptureHelper]::CropBitmap($frameFull, $logoRect)
+                        $score = [long][PanelCaptureHelper]::MeasureLogoSheenScore($crop)
+                        [void]$samples.Add(@{ Bitmap = $crop; Score = $score; ElapsedMs = $sw.ElapsedMilliseconds })
+
+                        if ($score -lt $minScore) { $minScore = $score }
+                        if ($score -gt $maxScore) { $maxScore = $score }
+
+                        if ($score -ge ($minScore + 1200)) {
+                            $sawRise = $true
+                            $quietAfterPeak = 0
+                        }
+                        elseif ($sawRise -and $score -le ($minScore + 300)) {
+                            $quietAfterPeak++
+                            if ($quietAfterPeak -ge 6) {
+                                break
+                            }
+                        }
+                    }
+                    finally {
+                        $frameFull.Dispose()
+                    }
+                }
+
+                $elapsedStep = $sw.ElapsedMilliseconds - $tickStart
+                $sleepMs = $sampleIntervalMs - [int]$elapsedStep
+                if ($sleepMs -gt 10) {
+                    Start-Sleep -Milliseconds $sleepMs
+                }
+            }
+
+            $peakIdx = 0
+            $bestMinIdx = 0
+            for ($i = 0; $i -lt $samples.Count; $i++) {
+                if ($samples[$i].Score -gt $samples[$peakIdx].Score) { $peakIdx = $i }
+                if ($samples[$i].Score -lt $samples[$bestMinIdx].Score) { $bestMinIdx = $i }
+            }
+
+            $deltaScore = $samples[$peakIdx].Score - $samples[$bestMinIdx].Score
+            Write-Host "Amostras da logo: $($samples.Count), repouso=$($samples[$bestMinIdx].Score), pico=$($samples[$peakIdx].Score) (delta=$deltaScore)"
+
+            if ($deltaScore -lt 500) {
+                throw "Reflexo/brilho na logo não foi detectado durante a janela de captura (delta=$deltaScore)."
+            }
+
+            $activeThreshold = $samples[$bestMinIdx].Score + [Math]::Max([long]200, [long]($deltaScore * 0.08))
+            $sweepStartIdx = $peakIdx
+            while ($sweepStartIdx -gt 0 -and $samples[$sweepStartIdx - 1].Score -gt $activeThreshold) {
+                $sweepStartIdx--
+            }
+            $sweepEndIdx = $peakIdx
+            while ($sweepEndIdx -lt ($samples.Count - 1) -and $samples[$sweepEndIdx + 1].Score -gt $activeThreshold) {
+                $sweepEndIdx++
+            }
+
+            $restIdx = $bestMinIdx
+            if ($sweepStartIdx -ge 3 -and $samples[$sweepStartIdx - 3].Score -le ($samples[$bestMinIdx].Score + 200)) {
+                $restIdx = $sweepStartIdx - 3
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($LogoFrame1Path)) {
+                $samples[$restIdx].Bitmap.Save($LogoFrame1Path, [System.Drawing.Imaging.ImageFormat]::Png)
+                Write-Host "Quadro 1 (repouso) salvo em $LogoFrame1Path"
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($LogoFrame2Path)) {
+                $samples[$peakIdx].Bitmap.Save($LogoFrame2Path, [System.Drawing.Imaging.ImageFormat]::Png)
+                Write-Host "Quadro 2 (pico do brilho) salvo em $LogoFrame2Path"
+            }
+
+            if (-not [string]::IsNullOrWhiteSpace($LogoGifPath)) {
+                $clipStart = [Math]::Max(0, $sweepStartIdx - 4)
+                $clipEnd = [Math]::Min($samples.Count - 1, $sweepEndIdx + 4)
+
+                # Limita a quantidade de quadros para manter o GIF curto (2-4 s) e leve
+                $maxClipFrames = 40
+                if (($clipEnd - $clipStart + 1) -gt $maxClipFrames) {
+                    $half = [int]($maxClipFrames / 2)
+                    $clipStart = [Math]::Max(0, $peakIdx - $half)
+                    $clipEnd = [Math]::Min($samples.Count - 1, $clipStart + $maxClipFrames - 1)
+                }
+
+                $gifBitmaps = New-Object 'System.Collections.Generic.List[System.Drawing.Bitmap]'
+                $gifDelays = New-Object 'System.Collections.Generic.List[int]'
+
+                for ($i = $clipStart; $i -le $clipEnd; $i++) {
+                    $gifBitmaps.Add($samples[$i].Bitmap)
+                    if ($i -eq $clipStart) {
+                        $gifDelays.Add(45)
+                    }
+                    elseif ($i -eq $clipEnd) {
+                        $gifDelays.Add(55)
+                    }
+                    else {
+                        $gifDelays.Add(8)
+                    }
+                }
+
+                [PanelCaptureHelper]::SaveAnimatedGif($gifBitmaps.ToArray(), $gifDelays.ToArray(), $LogoGifPath)
+                $gifInfo = Get-Item -LiteralPath $LogoGifPath
+                Write-Host "GIF da animação salvo com sucesso ($($gifBitmaps.Count) quadros, $($gifInfo.Length) bytes): $LogoGifPath" -ForegroundColor Green
+            }
+        }
+        finally {
+            foreach ($sample in $samples) {
+                if ($null -ne $sample.Bitmap) {
+                    $sample.Bitmap.Dispose()
+                }
+            }
+        }
+    }
 }
 finally {
     if ($null -ne $proc -and -not $proc.HasExited) {

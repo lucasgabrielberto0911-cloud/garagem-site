@@ -41,14 +41,17 @@ jobs:
           }
           Get-ChildItem -LiteralPath ".\painel-windows\publish\win-x64" -Recurse | Select-Object FullName, Length
 
-      - name: Executar em modo demo + janela e capturar print-demo.png
+      - name: Executar em modo demo + janela e capturar print e brilho da logo
         shell: powershell
         run: |
           & ".\painel-windows\scripts\capturar-print-demo.ps1" `
             -ExePath ".\painel-windows\publish\win-x64\PainelGaragem.exe" `
-            -OutputPath ".\print-demo.png"
+            -OutputPath ".\print-demo.png" `
+            -LogoGifPath ".\logo-brilho-demo.gif" `
+            -LogoFrame1Path ".\logo-frame-1.png" `
+            -LogoFrame2Path ".\logo-frame-2.png"
 
-      - name: Validar existência do print-demo.png
+      - name: Validar print-demo.png e evidência da animação da logo
         shell: powershell
         run: |
           if (-not (Test-Path -LiteralPath ".\print-demo.png")) {
@@ -60,11 +63,40 @@ jobs:
           }
           Write-Host "print-demo.png validado: $($item.Length) bytes"
 
-      - name: Publicar artefato do print (print-demo.png)
+          if (-not (Test-Path -LiteralPath ".\logo-brilho-demo.gif")) {
+            throw "logo-brilho-demo.gif não encontrado."
+          }
+          $gif = Get-Item -LiteralPath ".\logo-brilho-demo.gif"
+          if ($gif.Length -lt 3000) {
+            throw "logo-brilho-demo.gif inválido (tamanho $($gif.Length) bytes)."
+          }
+          $gifBytes = [System.IO.File]::ReadAllBytes($gif.FullName)
+          $headerText = [System.Text.Encoding]::ASCII.GetString($gifBytes, 0, 6)
+          if ($headerText -ne "GIF89a") {
+            throw "logo-brilho-demo.gif sem cabeçalho GIF89a válido ($headerText)."
+          }
+          Write-Host "logo-brilho-demo.gif validado: $($gif.Length) bytes ($headerText)"
+
+          foreach ($framePath in @(".\logo-frame-1.png", ".\logo-frame-2.png")) {
+            if (-not (Test-Path -LiteralPath $framePath)) {
+              throw "$framePath não encontrado."
+            }
+            $frameItem = Get-Item -LiteralPath $framePath
+            if ($frameItem.Length -lt 800) {
+              throw "$framePath inválido (tamanho $($frameItem.Length) bytes)."
+            }
+            Write-Host "$framePath validado: $($frameItem.Length) bytes"
+          }
+
+      - name: Publicar artefato do print e da animação da logo
         uses: actions/upload-artifact@v4
         with:
           name: painel-garagem-print-demo
-          path: print-demo.png
+          path: |
+            print-demo.png
+            logo-brilho-demo.gif
+            logo-frame-1.png
+            logo-frame-2.png
           if-no-files-found: error
           retention-days: 14
 

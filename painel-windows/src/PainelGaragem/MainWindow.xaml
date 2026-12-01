@@ -13,8 +13,11 @@
         MinWidth="1024"
         MinHeight="640"
         Loaded="OnWindowLoaded"
+        StateChanged="OnWindowStateChanged"
+        IsVisibleChanged="OnWindowIsVisibleChanged"
         KeyDown="OnWindowKeyDown"
-        Closing="OnWindowClosing">
+        Closing="OnWindowClosing"
+        Closed="OnWindowClosed">
 
     <Grid>
         <Grid.RowDefinitions>
@@ -46,14 +49,50 @@
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Logo oficial Garagem (wordmark recortado) + divisor + título -->
+                <!-- Logo oficial Garagem (wordmark recortado) + reflexo suave + divisor + título -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Image x:Name="BrandLogoImage"
-                           Source="pack://application:,,,/Assets/logo.png"
-                           Height="23"
-                           Stretch="Uniform"
-                           VerticalAlignment="Center"
-                           RenderOptions.BitmapScalingMode="HighQuality" />
+                    <Grid x:Name="BrandLogoHost"
+                          VerticalAlignment="Center"
+                          ClipToBounds="True"
+                          SnapsToDevicePixels="True">
+                        <Image x:Name="BrandLogoImage"
+                               Source="pack://application:,,,/Assets/logo.png"
+                               Height="23"
+                               Stretch="Uniform"
+                               VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality" />
+
+                        <!-- Reflexo suave (branco e vermelho Garagem, sem dourado) mascarado no recorte da logo -->
+                        <Rectangle x:Name="BrandLogoSheenOverlay"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed"
+                                   RenderOptions.BitmapScalingMode="HighQuality">
+                            <Rectangle.OpacityMask>
+                                <ImageBrush x:Name="BrandLogoSheenMask"
+                                            ImageSource="pack://application:,,,/Assets/logo.png"
+                                            Stretch="Uniform" />
+                            </Rectangle.OpacityMask>
+                            <Rectangle.Fill>
+                                <LinearGradientBrush x:Name="BrandLogoSheenBrush"
+                                                     StartPoint="0,0"
+                                                     EndPoint="1,0.056"
+                                                     MappingMode="RelativeToBoundingBox">
+                                    <LinearGradientBrush.RelativeTransform>
+                                        <TranslateTransform x:Name="BrandLogoSheenTransform" X="-0.85" Y="0" />
+                                    </LinearGradientBrush.RelativeTransform>
+                                    <GradientStop Color="#00FFFFFF" Offset="0.00" />
+                                    <GradientStop Color="#00E8181C" Offset="0.33" />
+                                    <GradientStop Color="#44FF4D52" Offset="0.41" />
+                                    <GradientStop Color="#88FFFFFF" Offset="0.47" />
+                                    <GradientStop Color="#D4FFFFFF" Offset="0.50" />
+                                    <GradientStop Color="#88FFFFFF" Offset="0.53" />
+                                    <GradientStop Color="#44FF4D52" Offset="0.59" />
+                                    <GradientStop Color="#00E8181C" Offset="0.67" />
+                                    <GradientStop Color="#00FFFFFF" Offset="1.00" />
+                                </LinearGradientBrush>
+                            </Rectangle.Fill>
+                        </Rectangle>
+                    </Grid>
 
                     <Border Width="1"
                             Height="34"

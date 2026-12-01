@@ -1,12 +1,16 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
 using PainelGaragem.Services;
 using PainelGaragem.ViewModels;
 
@@ -14,12 +18,40 @@ namespace PainelGaragem;
 
 public partial class MainWindow : Window
 {
+    private static readonly TimeSpan LogoSheenInitialDelay = TimeSpan.FromSeconds(5.2);
+    private static readonly TimeSpan LogoSheenInterval = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan LogoSheenDuration = TimeSpan.FromMilliseconds(1350);
+    private const double LogoSheenStartX = -0.85;
+    private const double LogoSheenEndX = 0.85;
+
     private readonly MainViewModel _viewModel;
     private readonly bool _fullscreenPreferred;
     private readonly Action _onRequestDesktop;
     private readonly Action _onRequestExit;
     private readonly Dictionary<string, UIElement> _metricTargets;
+    private readonly DispatcherTimer _logoSheenTimer;
+    private Storyboard? _logoSheenStoryboard;
+    private bool _logoSheenInitialized;
+    private bool _logoSheenFirstSweepDone;
+    private bool _logoSheenPlaying;
+    private bool _isSystemSuspended;
     private bool _entrancePlayed;
+    private bool _disposed;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SYSTEM_POWER_STATUS
+    {
+        public byte ACLineStatus;
+        public byte BatteryFlag;
+        public byte BatteryLifePercent;
+        public byte SystemStatusFlag;
+        public int BatteryLifeTime;
+        public int BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS lpSystemPowerStatus);
 
     public bool AllowClose { get; set; }
 
@@ -59,6 +91,14 @@ public partial class MainWindow : Window
         _viewModel.OfflineStateChanged += OnOfflineStateChanged;
         _viewModel.LauncherFeedbackShown += OnLauncherFeedbackShown;
 
+        _logoSheenTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher)
+        {
+            Interval = LogoSheenInitialDelay
+        };
+        _logoSheenTimer.Tick += OnLogoSheenTimerTick;
+        SystemEvents.PowerModeChanged += OnSystemPowerModeChanged;
+
+        InitializeLogoSheenAnimation();
         LoadCroppedBrandLogo();
         ApplyWindowMode(_fullscreenPreferred);
     }
@@ -76,6 +116,7 @@ public partial class MainWindow : Window
         }
         Activate();
         Focus();
+        UpdateLogoSheenState();
     }
 
     private void ApplyWindowMode(bool fullscreen)
@@ -110,6 +151,167 @@ public partial class MainWindow : Window
         }
         UpdateStatusDotPulse();
         UpdateRefreshSpin();
+        UpdateLogoSheenState();
+    }
+
+    private void OnWindowStateChanged(object? sender, EventArgs e)
+    {
+        UpdateLogoSheenState();
+    }
+
+    private void OnWindowIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        UpdateLogoSheenState();
+    }
+
+    private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Suspend)
+        {
+            _isSystemSuspended = true;
+        }
+        else if (e.Mode == PowerModes.Resume)
+        {
+            _isSystemSuspended = false;
+        }
+
+        if (!_disposed && !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
+        {
+            Dispatcher.BeginInvoke(UpdateLogoSheenState);
+        }
+    }
+
+    /// <summary>
+    /// Configura um Storyboard leve e isolado apenas na logo oficial (faixa translúcida
+    /// branca e vermelha, 30 fps durante o reflexo de 1,35 s e ocioso nos 8,65 s restantes).
+    /// </summary>
+    private void InitializeLogoSheenAnimation()
+    {
+        if (BrandLogoSheenBrush.IsFrozen || BrandLogoSheenTransform.IsFrozen)
+        {
+            return;
+        }
+
+        var ease = new SineEase { EasingMode = EasingMode.EaseInOut };
+        ease.Freeze();
+
+        var sheenAnimation = new DoubleAnimation(LogoSheenStartX, LogoSheenEndX, LogoSheenDuration)
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop
+        };
+
+        Storyboard.SetTarget(sheenAnimation, BrandLogoSheenOverlay);
+        Storyboard.SetTargetProperty(
+            sheenAnimation,
+            new PropertyPath(
+                "(0).(1).(2)",
+                Shape.FillProperty,
+                Brush.RelativeTransformProperty,
+                TranslateTransform.XProperty));
+
+        _logoSheenStoryboard = new Storyboard();
+        Timeline.SetDesiredFrameRate(_logoSheenStoryboard, 30);
+        _logoSheenStoryboard.Children.Add(sheenAnimation);
+        _logoSheenStoryboard.Completed += OnLogoSheenCompleted;
+        _logoSheenInitialized = true;
+    }
+
+    private bool CanRunLogoSheen()
+    {
+        return !_disposed
+               && _logoSheenInitialized
+               && IsLoaded
+               && IsVisible
+               && WindowState != WindowState.Minimized
+               && !_isSystemSuspended
+               && !IsWindowsPowerSaverEnabled();
+    }
+
+    private static bool IsWindowsPowerSaverEnabled()
+    {
+        try
+        {
+            if (GetSystemPowerStatus(out var status))
+            {
+                // SystemStatusFlag == 1 indica "Economia de energia" ativa no Windows 10/11.
+                return status.SystemStatusFlag == 1;
+            }
+        }
+        catch
+        {
+            // Se o sistema não reportar estado de energia, mantém o comportamento padrão.
+        }
+
+        return false;
+    }
+
+    private void UpdateLogoSheenState()
+    {
+        if (!CanRunLogoSheen())
+        {
+            StopLogoSheenImmediately();
+            return;
+        }
+
+        if (!_logoSheenTimer.IsEnabled && !_logoSheenPlaying)
+        {
+            _logoSheenTimer.Interval = _logoSheenFirstSweepDone
+                ? LogoSheenInterval
+                : LogoSheenInitialDelay;
+            _logoSheenTimer.Start();
+        }
+    }
+
+    private void OnLogoSheenTimerTick(object? sender, EventArgs e)
+    {
+        if (!CanRunLogoSheen())
+        {
+            StopLogoSheenImmediately();
+            return;
+        }
+
+        _logoSheenFirstSweepDone = true;
+        if (_logoSheenTimer.Interval != LogoSheenInterval)
+        {
+            _logoSheenTimer.Interval = LogoSheenInterval;
+        }
+
+        PlayLogoSheenOnce();
+    }
+
+    private void PlayLogoSheenOnce()
+    {
+        if (_logoSheenPlaying || _logoSheenStoryboard == null || !CanRunLogoSheen())
+        {
+            return;
+        }
+
+        _logoSheenPlaying = true;
+        BrandLogoSheenTransform.X = LogoSheenStartX;
+        BrandLogoSheenOverlay.Visibility = Visibility.Visible;
+        _logoSheenStoryboard.Begin(this, isControllable: true);
+    }
+
+    private void OnLogoSheenCompleted(object? sender, EventArgs e)
+    {
+        _logoSheenPlaying = false;
+        _logoSheenStoryboard?.Remove(this);
+        BrandLogoSheenTransform.X = LogoSheenStartX;
+        BrandLogoSheenOverlay.Visibility = Visibility.Collapsed;
+    }
+
+    private void StopLogoSheenImmediately()
+    {
+        _logoSheenTimer.Stop();
+        if (_logoSheenPlaying && _logoSheenStoryboard != null)
+        {
+            _logoSheenStoryboard.Stop(this);
+            _logoSheenStoryboard.Remove(this);
+        }
+        _logoSheenPlaying = false;
+        BrandLogoSheenTransform.X = LogoSheenStartX;
+        BrandLogoSheenOverlay.Visibility = Visibility.Collapsed;
     }
 
     private void PlayEntranceAnimation()
@@ -373,10 +575,12 @@ public partial class MainWindow : Window
                 var cropped = new CroppedBitmap(bitmap, new Int32Rect(cropX, cropY, cropW, cropH));
                 cropped.Freeze();
                 BrandLogoImage.Source = cropped;
+                BrandLogoSheenMask.ImageSource = cropped;
                 return;
             }
 
             BrandLogoImage.Source = bitmap;
+            BrandLogoSheenMask.ImageSource = bitmap;
         }
         catch
         {
@@ -437,10 +641,7 @@ public partial class MainWindow : Window
     {
         if (AllowClose)
         {
-            _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
-            _viewModel.MetricValueChanged -= OnMetricValueChanged;
-            _viewModel.OfflineStateChanged -= OnOfflineStateChanged;
-            _viewModel.LauncherFeedbackShown -= OnLauncherFeedbackShown;
+            CleanupResources();
             return;
         }
 
@@ -448,5 +649,32 @@ public partial class MainWindow : Window
         // para encerrar de vez, use o menu da bandeja ou Ctrl+Shift+Q.
         e.Cancel = true;
         _onRequestDesktop();
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        CleanupResources();
+    }
+
+    private void CleanupResources()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        _disposed = true;
+        StopLogoSheenImmediately();
+        _logoSheenTimer.Tick -= OnLogoSheenTimerTick;
+        if (_logoSheenStoryboard != null)
+        {
+            _logoSheenStoryboard.Completed -= OnLogoSheenCompleted;
+        }
+        SystemEvents.PowerModeChanged -= OnSystemPowerModeChanged;
+
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        _viewModel.MetricValueChanged -= OnMetricValueChanged;
+        _viewModel.OfflineStateChanged -= OnOfflineStateChanged;
+        _viewModel.LauncherFeedbackShown -= OnLauncherFeedbackShown;
     }
 }
