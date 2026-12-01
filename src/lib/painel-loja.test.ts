@@ -128,12 +128,22 @@ test("buildPainelLojaPayload aplica regras canônicas de vitrine, consignados, p
     total: 5,
     prontos: 2,
     emPreparo: 3,
+    postados: 0,
   });
   assert.deepEqual(payload.vendasNoMes, {
     mesReferencia: "2026-11",
     quantidade: 7,
     valorTotal: 489500.4,
   });
+  assert.deepEqual(payload.vendasPorMes, [
+    { mes: "2026-06", quantidade: 0 },
+    { mes: "2026-07", quantidade: 0 },
+    { mes: "2026-08", quantidade: 0 },
+    { mes: "2026-09", quantidade: 0 },
+    { mes: "2026-10", quantidade: 0 },
+    { mes: "2026-11", quantidade: 7 },
+  ]);
+  assert.deepEqual(payload.ultimosAnunciados, []);
   assert.equal(payload.reservados, 1);
   assert.equal(payload.paradosMais30Dias, 2);
 
@@ -179,6 +189,152 @@ test("buildPainelLojaPayload respeita virada de mês no fuso America/Sao_Paulo",
   assert.equal(payload.vendasNoMes.mesReferencia, "2026-11");
   assert.equal(payload.vendasNoMes.quantidade, 0);
   assert.equal(payload.vendasNoMes.valorTotal, 0);
+  assert.equal(payload.vendasPorMes.length, 6);
+  assert.equal(payload.vendasPorMes[0]?.mes, "2026-06");
+  assert.equal(payload.vendasPorMes[5]?.mes, "2026-11");
+});
+
+test("buildPainelLojaPayload agrega etapas de preparação, série mensal e últimos anunciados sem PII", () => {
+  const now = new Date("2026-02-15T15:00:00.000Z"); // 12:00 em Brasília (cruza virada de ano)
+
+  const payload = buildPainelLojaPayload({
+    now,
+    vehicles: [
+      {
+        id: "veh001",
+        brand: "Volkswagen",
+        model: "T-Cross",
+        version: "Highline 250 TSI",
+        yearModel: 2023,
+        coverPhotoId: "photo001",
+        status: "disponivel",
+        price: 134900,
+        consigned: false,
+        createdAt: new Date("2026-02-14T15:00:00.000Z"),
+      },
+      {
+        id: "veh002",
+        brand: "Toyota",
+        model: "Corolla",
+        version: "XEi 2.0",
+        yearModel: 2022,
+        coverPhotoId: "photo002",
+        status: "disponivel",
+        price: 129900,
+        consigned: false,
+        createdAt: new Date("2026-02-13T15:00:00.000Z"),
+      },
+      {
+        id: "veh003",
+        brand: "Hyundai",
+        model: "HB20",
+        version: "Comfort Plus",
+        yearModel: 2024,
+        coverPhotoId: null,
+        status: "disponivel",
+        price: 84900,
+        consigned: true,
+        createdAt: new Date("2026-02-12T15:00:00.000Z"),
+      },
+      {
+        id: "veh004",
+        brand: "Fiat",
+        model: "Toro",
+        version: "Volcano",
+        yearModel: 2022,
+        coverPhotoId: "photo004",
+        status: "disponivel",
+        price: 142000,
+        consigned: false,
+        createdAt: new Date("2026-02-11T15:00:00.000Z"),
+      },
+      {
+        id: "veh005",
+        brand: "Chevrolet",
+        model: "Onix",
+        version: "LTZ",
+        yearModel: 2021,
+        coverPhotoId: "photo005",
+        status: "disponivel",
+        price: 76900,
+        consigned: false,
+        createdAt: new Date("2026-02-10T15:00:00.000Z"),
+      },
+      {
+        id: "veh-res",
+        brand: "Jeep",
+        model: "Compass",
+        version: "Longitude",
+        yearModel: 2023,
+        coverPhotoId: "photo-res",
+        status: "reservado",
+        price: 149900,
+        consigned: false,
+        createdAt: new Date("2026-02-15T14:00:00.000Z"),
+      },
+    ],
+    preparations: [
+      { ready: false, posted: false },
+      { ready: false, posted: false },
+      { ready: false, posted: false },
+      { ready: true, posted: false },
+      { ready: true, posted: false },
+      { ready: true, posted: true },
+    ],
+    monthSales: { count: 9, revenue: 612000 },
+    monthlySales: [
+      { mes: "2025-09", quantidade: 5 },
+      { mes: "2025-10", quantidade: 7 },
+      { mes: "2025-11", quantidade: 6 },
+      { mes: "2025-12", quantidade: 11 },
+      { mes: "2026-01", quantidade: 8 },
+      { mes: "2026-02", quantidade: 9 },
+    ],
+  });
+
+  assert.deepEqual(payload.emPreparacao, {
+    total: 6,
+    emPreparo: 3,
+    prontos: 2,
+    postados: 1,
+  });
+
+  assert.deepEqual(payload.vendasPorMes, [
+    { mes: "2025-09", quantidade: 5 },
+    { mes: "2025-10", quantidade: 7 },
+    { mes: "2025-11", quantidade: 6 },
+    { mes: "2025-12", quantidade: 11 },
+    { mes: "2026-01", quantidade: 8 },
+    { mes: "2026-02", quantidade: 9 },
+  ]);
+
+  assert.equal(payload.ultimosAnunciados.length, 4);
+  assert.deepEqual(
+    payload.ultimosAnunciados.map((item) => item.id),
+    ["veh001", "veh002", "veh003", "veh004"],
+  );
+  assert.equal(payload.ultimosAnunciados[0]?.fotoUrl, "/api/catalog-jpg/veh001/photo001");
+  assert.equal(payload.ultimosAnunciados[2]?.fotoUrl, null);
+  assert.equal(payload.ultimosAnunciados[0]?.preco, 134900);
+
+  const serialized = JSON.stringify(payload);
+  for (const forbidden of [
+    "plate",
+    "placa",
+    "cpf",
+    "chassis",
+    "chassi",
+    "renavam",
+    "purchasePrice",
+    "profit",
+    "customer",
+    "phone",
+    "telefone",
+    "locationCity",
+    "supabase.co",
+  ]) {
+    assert.equal(serialized.includes(forbidden), false);
+  }
 });
 
 // ===== Testes da rota HTTP GET /api/painel-loja =====

@@ -11,8 +11,9 @@
   },
   "emPreparacao": {
     "total": 6,
+    "emPreparo": 3,
     "prontos": 2,
-    "emPreparo": 4
+    "postados": 1
   },
   "valorVendaEstoque": 1845000.00,
   "vendasNoMes": {
@@ -20,6 +21,52 @@
     "quantidade": 9,
     "valorTotal": 612000.00
   },
+  "vendasPorMes": [
+    { "mes": "2026-06", "quantidade": 6 },
+    { "mes": "2026-07", "quantidade": 8 },
+    { "mes": "2026-08", "quantidade": 7 },
+    { "mes": "2026-09", "quantidade": 10 },
+    { "mes": "2026-10", "quantidade": 8 },
+    { "mes": "2026-11", "quantidade": 9 }
+  ],
+  "ultimosAnunciados": [
+    {
+      "id": "demo-01",
+      "marca": "Volkswagen",
+      "modelo": "T-Cross",
+      "versao": "Highline 250 TSI",
+      "anoModelo": 2023,
+      "preco": 134900,
+      "fotoUrl": null
+    },
+    {
+      "id": "demo-02",
+      "marca": "Toyota",
+      "modelo": "Corolla",
+      "versao": "XEi 2.0 Direct Shift",
+      "anoModelo": 2022,
+      "preco": 129900,
+      "fotoUrl": null
+    },
+    {
+      "id": "demo-03",
+      "marca": "Fiat",
+      "modelo": "Toro",
+      "versao": "Volcano Turbo 270",
+      "anoModelo": 2023,
+      "preco": 146900,
+      "fotoUrl": null
+    },
+    {
+      "id": "demo-04",
+      "marca": "Hyundai",
+      "modelo": "HB20",
+      "versao": "Comfort Plus 1.0",
+      "anoModelo": 2024,
+      "preco": 82900,
+      "fotoUrl": null
+    }
+  ],
   "reservados": 2,
   "paradosMais30Dias": 4,
   "whatsapp": {
