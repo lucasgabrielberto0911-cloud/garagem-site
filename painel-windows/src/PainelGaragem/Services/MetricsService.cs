@@ -11,14 +11,95 @@ using PainelGaragem.Models;
 
 namespace PainelGaragem.Services;
 
+public enum MetricsFetchFailureKind
+{
+    None = 0,
+    NotConfigured,
+    Unauthorized,
+    ServiceUnavailable,
+    HttpError,
+    Timeout,
+    NetworkError,
+    InvalidPayload,
+    DemoReadError
+}
+
 public sealed class MetricsFetchResult
 {
     public bool Success { get; init; }
     public bool IsDemo { get; init; }
     public bool IsOffline { get; init; }
+    public MetricsFetchFailureKind FailureKind { get; init; }
     public PainelMetricsPayload? Payload { get; init; }
     public DateTimeOffset? LastUpdatedAt { get; init; }
     public string StatusNote { get; init; } = string.Empty;
+}
+
+/// <summary>
+/// Valida a integridade estrutural do JSON de agregados antes de aceitar uma atualização,
+/// evitando que respostas parciais, HTML de portal cativo ou `{}` zerem os indicadores em tela.
+/// </summary>
+public static class PainelMetricsValidator
+{
+    public static bool TryValidate(
+        PainelMetricsPayload? payload,
+        out DateTimeOffset updatedAt,
+        out string? errorReason)
+    {
+        updatedAt = default;
+        errorReason = null;
+
+        if (payload == null)
+        {
+            errorReason = "Resposta vazia da API da loja.";
+            return false;
+        }
+
+        if (payload.Versao != 1)
+        {
+            errorReason = "Versão de indicadores incompatível com este painel.";
+            return false;
+        }
+
+        var parsedTimestamp = TimeService.ParseToSaoPaulo(payload.AtualizadoEm);
+        if (!parsedTimestamp.HasValue)
+        {
+            errorReason = "Resposta sem carimbo de atualização válido.";
+            return false;
+        }
+
+        if (payload.Estoque == null ||
+            payload.EmPreparacao == null ||
+            payload.VendasNoMes == null ||
+            payload.Anuncios == null ||
+            payload.Anuncios.Site == null ||
+            payload.Anuncios.Facebook == null ||
+            payload.Anuncios.Olx == null ||
+            payload.Anuncios.Instagram == null ||
+            payload.Whatsapp == null)
+        {
+            errorReason = "Estrutura de indicadores incompleta.";
+            return false;
+        }
+
+        if (payload.AnunciadosNoSite < 0 ||
+            payload.Estoque.Total < 0 ||
+            payload.Estoque.Proprios < 0 ||
+            payload.Estoque.Consignados < 0 ||
+            payload.ValorVendaEstoque < 0 ||
+            payload.VendasNoMes.Quantidade < 0 ||
+            payload.VendasNoMes.ValorTotal < 0 ||
+            payload.EmPreparacao.Total < 0 ||
+            payload.Reservados < 0 ||
+            payload.ParadosMais30Dias < 0)
+        {
+            errorReason = "Indicadores inválidos recebidos da loja.";
+            return false;
+        }
+
+        updatedAt = parsedTimestamp.Value;
+        return true;
+    }
 }
 
 /// <summary>
@@ -39,18 +120,28 @@ public sealed class MetricsService : IDisposable
 
     private readonly PainelConfig _config;
     private readonly HttpClient _httpClient;
+    private readonly string _snapshotPath;
+    private readonly bool _persistSnapshot;
     private readonly object _coverCacheLock = new();
     private readonly Dictionary<string, BitmapImage> _coverCache = new(StringComparer.Ordinal);
     private PainelMetricsPayload? _lastKnownPayload;
     private DateTimeOffset? _lastKnownTimestamp;
 
-    public MetricsService(PainelConfig config)
+    public MetricsService(
+        PainelConfig config,
+        HttpMessageHandler? httpHandler = null,
+        string? snapshotPathOverride = null)
     {
         _config = config;
-        _httpClient = new HttpClient
-        {
-            Timeout = TimeSpan.FromSeconds(12)
-        };
+        _persistSnapshot = snapshotPathOverride == null || !string.IsNullOrWhiteSpace(snapshotPathOverride);
+        _snapshotPath = snapshotPathOverride == null
+            ? ConfigService.LastSnapshotPath
+            : snapshotPathOverride;
+
+        _httpClient = httpHandler != null
+            ? new HttpClient(httpHandler, disposeHandler: false)
+            : new HttpClient();
+        _httpClient.Timeout = TimeSpan.FromSeconds(12);
         _httpClient.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("application/json"));
         _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("PainelControleGaragem/1.0");
@@ -63,6 +154,11 @@ public sealed class MetricsService : IDisposable
 
     public async Task<MetricsFetchResult> FetchAsync(CancellationToken cancellationToken)
     {
+        if (_config.SimularOfflineDemo)
+        {
+            return await FetchOfflineDemoAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         if (!_config.IsLiveMode)
         {
             return await FetchDemoAsync(cancellationToken).ConfigureAwait(false);
@@ -73,7 +169,7 @@ public sealed class MetricsService : IDisposable
 
     /// <summary>
     /// Carrega capa pública de vitrine exclusivamente em modo ao vivo, no mesmo domínio da API,
-    /// com cache em memória (sem baixar novamente a cada refresh de 30 s) e fallback silencioso.
+    /// com cache em memória (sem baixar novamente a cada refresh de 30-45 s) e fallback silencioso.
     /// </summary>
     public async Task<BitmapImage?> LoadVehicleCoverAsync(string? fotoUrl, CancellationToken cancellationToken)
     {
@@ -208,6 +304,24 @@ public sealed class MetricsService : IDisposable
         return true;
     }
 
+    private async Task<MetricsFetchResult> FetchOfflineDemoAsync(CancellationToken cancellationToken)
+    {
+        if (_lastKnownPayload == null)
+        {
+            var demoLoaded = await FetchDemoAsync(cancellationToken).ConfigureAwait(false);
+            if (demoLoaded.Payload != null)
+            {
+                _lastKnownPayload = demoLoaded.Payload;
+                _lastKnownTimestamp = demoLoaded.LastUpdatedAt;
+            }
+        }
+
+        return BuildFallbackResult(
+            isDemo: false,
+            failureKind: MetricsFetchFailureKind.NetworkError,
+            note: "Sem conexão com o servidor da loja.");
+    }
+
     private async Task<MetricsFetchResult> FetchDemoAsync(CancellationToken cancellationToken)
     {
         var demoPath = ResolveDemoPath();
@@ -217,19 +331,20 @@ public sealed class MetricsService : IDisposable
             {
                 return BuildFallbackResult(
                     isDemo: true,
+                    failureKind: MetricsFetchFailureKind.DemoReadError,
                     note: "Arquivo de demonstração não encontrado.");
             }
 
             var json = await File.ReadAllTextAsync(demoPath, cancellationToken).ConfigureAwait(false);
             var payload = JsonSerializer.Deserialize<PainelMetricsPayload>(json, JsonOptions);
-            if (payload == null)
+            if (!PainelMetricsValidator.TryValidate(payload, out var updated, out var validationError))
             {
                 return BuildFallbackResult(
                     isDemo: true,
-                    note: "Arquivo de demonstração inválido.");
+                    failureKind: MetricsFetchFailureKind.InvalidPayload,
+                    note: validationError ?? "Arquivo de demonstração inválido.");
             }
 
-            var updated = TimeService.ParseToSaoPaulo(payload.AtualizadoEm) ?? TimeService.NowSaoPaulo();
             _lastKnownPayload = payload;
             _lastKnownTimestamp = updated;
 
@@ -238,26 +353,33 @@ public sealed class MetricsService : IDisposable
                 Success = true,
                 IsDemo = true,
                 IsOffline = false,
+                FailureKind = MetricsFetchFailureKind.None,
                 Payload = payload,
                 LastUpdatedAt = updated,
                 StatusNote = "Modo demonstração (dados fictícios)"
             };
         }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
         catch
         {
             return BuildFallbackResult(
                 isDemo: true,
+                failureKind: MetricsFetchFailureKind.DemoReadError,
                 note: "Não foi possível ler o arquivo de demonstração.");
         }
     }
 
     private async Task<MetricsFetchResult> FetchLiveAsync(CancellationToken cancellationToken)
     {
-        if (!TryValidateApiUrl(_config.ApiUrl, out var apiUri))
+        if (!TryValidateApiUrl(_config.ApiUrl, out var apiUri) || apiUri == null)
         {
             return BuildFallbackResult(
                 isDemo: false,
-                note: "URL da API não configurada (HTTPS obrigatório).");
+                failureKind: MetricsFetchFailureKind.NotConfigured,
+                note: "Endereço da loja ainda não configurado (HTTPS obrigatório).");
         }
 
         var token = _config.ApiToken?.Trim();
@@ -265,6 +387,7 @@ public sealed class MetricsService : IDisposable
         {
             return BuildFallbackResult(
                 isDemo: false,
+                failureKind: MetricsFetchFailureKind.NotConfigured,
                 note: "Token local do painel não configurado.");
         }
 
@@ -280,14 +403,23 @@ public sealed class MetricsService : IDisposable
             if (!response.IsSuccessStatusCode)
             {
                 var statusCode = (int)response.StatusCode;
-                var reason = statusCode switch
+                var (kind, reason) = statusCode switch
                 {
-                    401 or 403 => "Token recusado pela API (401/403).",
-                    503 => "API da loja temporariamente indisponível ou desativada (503).",
-                    _ => $"API respondeu erro HTTP {statusCode}."
+                    401 or 403 => (
+                        MetricsFetchFailureKind.Unauthorized,
+                        "Acesso recusado pela loja. Confira o token do painel."),
+                    503 => (
+                        MetricsFetchFailureKind.ServiceUnavailable,
+                        "Servidor da loja temporariamente indisponível."),
+                    >= 500 => (
+                        MetricsFetchFailureKind.ServiceUnavailable,
+                        "Instabilidade temporária no servidor da loja."),
+                    _ => (
+                        MetricsFetchFailureKind.HttpError,
+                        $"Não foi possível consultar a loja agora (HTTP {statusCode}).")
                 };
 
-                return BuildFallbackResult(isDemo: false, note: reason);
+                return BuildFallbackResult(isDemo: false, failureKind: kind, note: reason);
             }
 
             await using var stream = await response.Content
@@ -298,55 +430,77 @@ public sealed class MetricsService : IDisposable
                 .DeserializeAsync<PainelMetricsPayload>(stream, JsonOptions, cancellationToken)
                 .ConfigureAwait(false);
 
-            if (payload == null)
+            if (!PainelMetricsValidator.TryValidate(payload, out var updated, out var validationError))
             {
                 return BuildFallbackResult(
                     isDemo: false,
-                    note: "Resposta da API em formato inesperado.");
+                    failureKind: MetricsFetchFailureKind.InvalidPayload,
+                    note: validationError ?? "Resposta da loja em formato inesperado.");
             }
 
-            var updated = TimeService.ParseToSaoPaulo(payload.AtualizadoEm) ?? TimeService.NowSaoPaulo();
             _lastKnownPayload = payload;
             _lastKnownTimestamp = updated;
-            TryPersistLastSnapshot(payload);
+            if (_persistSnapshot && payload != null)
+            {
+                TryPersistLastSnapshot(payload);
+            }
 
             return new MetricsFetchResult
             {
                 Success = true,
                 IsDemo = false,
                 IsOffline = false,
+                FailureKind = MetricsFetchFailureKind.None,
                 Payload = payload,
                 LastUpdatedAt = updated,
                 StatusNote = $"Atualização automática a cada {_config.GetClampedRefreshSeconds()}s"
             };
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
         {
             return BuildFallbackResult(
                 isDemo: false,
-                note: "Tempo esgotado ao consultar a API.");
+                failureKind: MetricsFetchFailureKind.Timeout,
+                note: "A loja demorou para responder.");
+        }
+        catch (JsonException)
+        {
+            return BuildFallbackResult(
+                isDemo: false,
+                failureKind: MetricsFetchFailureKind.InvalidPayload,
+                note: "Não foi possível ler os dados enviados pela loja.");
         }
         catch (HttpRequestException)
         {
             return BuildFallbackResult(
                 isDemo: false,
+                failureKind: MetricsFetchFailureKind.NetworkError,
                 note: "Sem conexão com o servidor da loja.");
         }
         catch
         {
             return BuildFallbackResult(
                 isDemo: false,
-                note: "Falha ao atualizar indicadores da loja.");
+                failureKind: MetricsFetchFailureKind.NetworkError,
+                note: "Não foi possível atualizar os indicadores da loja.");
         }
     }
 
-    private MetricsFetchResult BuildFallbackResult(bool isDemo, string note)
+    private MetricsFetchResult BuildFallbackResult(
+        bool isDemo,
+        MetricsFetchFailureKind failureKind,
+        string note)
     {
         return new MetricsFetchResult
         {
             Success = false,
             IsDemo = isDemo,
             IsOffline = true,
+            FailureKind = failureKind,
             Payload = _lastKnownPayload,
             LastUpdatedAt = _lastKnownTimestamp,
             StatusNote = note
@@ -363,7 +517,7 @@ public sealed class MetricsService : IDisposable
         return ConfigService.BundledDemoPath;
     }
 
-    private static bool TryValidateApiUrl(string? rawUrl, out Uri? uri)
+    public static bool TryValidateApiUrl(string? rawUrl, out Uri? uri)
     {
         uri = null;
         if (string.IsNullOrWhiteSpace(rawUrl)) return false;
@@ -384,13 +538,13 @@ public sealed class MetricsService : IDisposable
     {
         try
         {
-            if (!File.Exists(ConfigService.LastSnapshotPath)) return;
-            var json = File.ReadAllText(ConfigService.LastSnapshotPath);
+            if (string.IsNullOrWhiteSpace(_snapshotPath) || !File.Exists(_snapshotPath)) return;
+            var json = File.ReadAllText(_snapshotPath);
             var payload = JsonSerializer.Deserialize<PainelMetricsPayload>(json, JsonOptions);
-            if (payload == null) return;
+            if (!PainelMetricsValidator.TryValidate(payload, out var updated, out _)) return;
 
             _lastKnownPayload = payload;
-            _lastKnownTimestamp = TimeService.ParseToSaoPaulo(payload.AtualizadoEm);
+            _lastKnownTimestamp = updated;
         }
         catch
         {
@@ -398,13 +552,17 @@ public sealed class MetricsService : IDisposable
         }
     }
 
-    private static void TryPersistLastSnapshot(PainelMetricsPayload payload)
+    private void TryPersistLastSnapshot(PainelMetricsPayload payload)
     {
         try
         {
-            Directory.CreateDirectory(ConfigService.UserDataDirectory);
+            var dir = Path.GetDirectoryName(_snapshotPath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
             var json = JsonSerializer.Serialize(payload);
-            File.WriteAllText(ConfigService.LastSnapshotPath, json);
+            File.WriteAllText(_snapshotPath, json);
         }
         catch
         {
