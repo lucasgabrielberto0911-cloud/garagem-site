@@ -670,9 +670,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             OfflineStateChanged?.Invoke(IsOffline);
         }
 
-        LastUpdatedText = result.LastUpdatedAt.HasValue
-            ? $"Última atualização: {TimeService.FormatUpdatedAt(result.LastUpdatedAt)} (Brasília)"
-            : "Última atualização: aguardando primeira leitura";
+        if (result.IsDemo)
+        {
+            LastUpdatedText = result.LastUpdatedAt.HasValue
+                ? $"Referência do demo: {TimeService.FormatUpdatedAt(result.LastUpdatedAt)} (Brasília)"
+                : "Referência do demo: dados fictícios";
+        }
+        else
+        {
+            LastUpdatedText = result.LastUpdatedAt.HasValue
+                ? $"Última atualização: {TimeService.FormatUpdatedAt(result.LastUpdatedAt)} (Brasília)"
+                : "Última atualização: aguardando primeira leitura";
+        }
 
         FooterNoteText = result.StatusNote;
     }
