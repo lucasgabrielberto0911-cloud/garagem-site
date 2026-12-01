@@ -68,7 +68,15 @@ WITH alvos(migration, tipo, tabela, objeto) AS (VALUES
   ('20261110150000_avaliador_de_compra','indice','PurchaseEvaluationRevision','PurchaseEvaluationRevision_evaluationId_number_key'),
   ('20261110150000_avaliador_de_compra','indice','FipeMonthlyPrice','FipeMonthlyPrice_provider_code_modelYear_fuel_referenceMont_key'),
   ('20261110150000_avaliador_de_compra','constraint','PurchaseEvaluationRevision','purchase_revision_values'),
-  ('20261110150000_avaliador_de_compra','constraint','FipeMonthlyPrice','fipe_monthly_values')
+  ('20261110150000_avaliador_de_compra','constraint','FipeMonthlyPrice','fipe_monthly_values'),
+  ('20261130000100_lead_whatsapp_claw','coluna','LeadVenda','phoneNormalized'),
+  ('20261130000100_lead_whatsapp_claw','coluna','LeadVenda','waChatId'),
+  ('20261130000100_lead_whatsapp_claw','coluna','LeadVenda','lastInboundAt'),
+  ('20261130000100_lead_whatsapp_claw','coluna','LeadActivity','actor'),
+  ('20261130000100_lead_whatsapp_claw','indice','LeadVenda','LeadVenda_phoneNormalized_idx'),
+  ('20261130000100_lead_whatsapp_claw','indice','LeadVenda','LeadVenda_waChatId_key'),
+  ('20261130000100_lead_whatsapp_claw','constraint','LeadActivity','LeadActivity_actor_check'),
+  ('20261130000100_lead_whatsapp_claw','constraint','LeadActivity','LeadActivity_actor_adminId_check')
 )
 SELECT a.migration, a.tipo, a.tabela, a.objeto,
   CASE a.tipo

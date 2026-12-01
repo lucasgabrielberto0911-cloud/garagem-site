@@ -5,6 +5,7 @@ import {
   LEAD_LOSS_REASON_LABEL,
   LEAD_STATUS_LABEL,
   WANTED_LEAD_SOURCE,
+  WHATSAPP_CLAW_SOURCE,
   extractLossReasonFromNote,
   isLeadLossReason,
   type LeadStatus,
@@ -14,6 +15,7 @@ export type LeadTimelineKind =
   | "criado"
   | "status"
   | "whatsapp"
+  | "claw"
   | "contato"
   | "retorno"
   | "objecao"
@@ -25,6 +27,7 @@ export type LeadTimelineItem = {
   id: string;
   kind: LeadTimelineKind;
   badge: string;
+  actor?: "admin" | "claw";
   title: string;
   detail?: string;
   at: string;
@@ -34,6 +37,7 @@ export const TIMELINE_KIND_STYLE: Record<LeadTimelineKind, string> = {
   venda: "border-emerald-500/40 bg-emerald-500/15 text-emerald-300",
   cliente: "border-emerald-500/30 bg-emerald-500/10 text-emerald-300",
   whatsapp: "border-[#25D366]/40 bg-[#25D366]/15 text-[#25D366]",
+  claw: "border-[#25D366]/40 bg-[#25D366]/15 text-[#25D366]",
   objecao: "border-brand/50 bg-brand/20 text-cream",
   retorno: "border-brand-orange/40 bg-brand-orange/15 text-brand-orange",
   status: "border-white/20 bg-white/10 text-cream",
@@ -50,11 +54,21 @@ function cleanActivityText(note: string): string {
     .trim();
 }
 
-export function classifyLeadActivity(note: string): {
+export function classifyLeadActivity(
+  note: string,
+  actor?: string | null,
+): {
   kind: LeadTimelineKind;
   badge: string;
   title: string;
 } {
+  if (actor === "claw") {
+    return {
+      kind: "claw",
+      badge: "Claw",
+      title: cleanActivityText(note),
+    };
+  }
   const lossReason = extractLossReasonFromNote(note);
   if (lossReason) {
     return {
@@ -104,6 +118,7 @@ function describeLeadOrigin(source?: string | null): string {
   if (source === "chatbot-site") return "Chatbot do site";
   if (source === "vender") return "Avaliação de veículo";
   if (source === WANTED_LEAD_SOURCE) return "Pedido de modelo";
+  if (source === WHATSAPP_CLAW_SOURCE) return "WhatsApp da loja";
   return purchaseSourceLabel(source);
 }
 
@@ -121,6 +136,7 @@ export type BuildLeadTimelineInput = {
   activities: Array<{
     id: string;
     note: string;
+    actor?: string | null;
     createdAt: Date | string;
   }>;
   previousLeads?: Array<{
@@ -133,6 +149,7 @@ export type BuildLeadTimelineInput = {
     activities?: Array<{
       id: string;
       note: string;
+      actor?: string | null;
       createdAt: Date | string;
     }>;
   }>;
@@ -173,12 +190,13 @@ export function buildLeadTimeline(
   // 2. Atividades registradas neste lead
   let hasLossActivity = false;
   for (const act of activities) {
-    const classified = classifyLeadActivity(act.note);
+    const classified = classifyLeadActivity(act.note, act.actor);
     if (classified.kind === "objecao") hasLossActivity = true;
     items.push({
       id: act.id,
       kind: classified.kind,
       badge: classified.badge,
+      ...(act.actor === "claw" ? { actor: "claw" as const } : {}),
       title: classified.title,
       at: new Date(act.createdAt).toISOString(),
     });
@@ -258,11 +276,12 @@ export function buildLeadTimeline(
       at: new Date(prev.createdAt).toISOString(),
     });
     for (const act of prev.activities ?? []) {
-      const classified = classifyLeadActivity(act.note);
+      const classified = classifyLeadActivity(act.note, act.actor);
       items.push({
         id: `prev-act-${act.id}`,
         kind: "anterior",
         badge: `Anterior · ${classified.badge}`,
+        ...(act.actor === "claw" ? { actor: "claw" as const } : {}),
         title: classified.title,
         detail: prev.vehicleInfo,
         at: new Date(act.createdAt).toISOString(),

@@ -254,11 +254,18 @@ model LeadVenda {
   photoUrls         String[] @default([])
   /** Chave da solicitação gerada no aparelho: reenvio da mesma avaliação não cria outro lead. */
   requestKey        String?  @unique
+  /** Telefone só com dígitos nacionais (10 ou 11), no mesmo critério de src/lib/phone-br.ts. */
+  phoneNormalized   String?
+  /** Identificador estável da conversa no WhatsApp (JID), quando o Claw informar. */
+  waChatId          String?  @unique
+  /** Última mensagem recebida nessa conversa (o createdAt continua sendo a abertura do lead). */
+  lastInboundAt     DateTime?
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
   purchaseEvaluations PurchaseEvaluation[]
 
   @@index([status, createdAt])
+  @@index([phoneNormalized])
 }
 
 model Testimonial {
@@ -354,7 +361,9 @@ model LeadActivity {
   id String @id @default(cuid())
   leadId String
   lead LeadVenda @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  adminId String
+  /** Origem do registro: "admin" (vendedor logado) ou "claw" (WhatsApp da loja). */
+  actor String @default("admin")
+  adminId String?
   note String
   createdAt DateTime @default(now())
   @@index([leadId, createdAt])

@@ -1,6 +1,7 @@
 "use server";
 
 import { normalizeAdminPhone } from "@/lib/admin-phone";
+import { normalizeBrazilPhone } from "@/lib/phone-br";
 import { isLeadOrigin } from "@/lib/lead-origin";
 import { adminActionDate, businessDay } from "@/lib/admin-date";
 import { PURCHASE_STATUSES, PURCHASE_STATUS_LABEL, funnelActivity } from "@/lib/lead-funnel";
@@ -15,6 +16,7 @@ import {
   WANTED_LEAD_SOURCE,
   isLeadLossReason,
   isLeadStatus,
+  isPurchaseWhatsAppSource,
   lossReasonActivity,
 } from "@/lib/leads";
 import { isMissingColumnError } from "@/lib/prisma-errors";
@@ -242,10 +244,10 @@ export async function convertLeadToCustomer(
           email: emailFromLeadNotes(lead.notes),
           notes: wanted
             ? `Pedido de modelo: ${lead.vehicleInfo}${lead.notes ? ` — ${lead.notes}` : ""}`
-            : `Lead de ${lead.source?.startsWith("whatsapp:") ? "compra" : "venda/troca"}: ${lead.vehicleInfo}${lead.plate ? ` · placa ${lead.plate}` : ""}${lead.notes ? ` — ${lead.notes}` : ""}`,
+            : `Lead de ${isPurchaseWhatsAppSource(lead.source) ? "compra" : "venda/troca"}: ${lead.vehicleInfo}${lead.plate ? ` · placa ${lead.plate}` : ""}${lead.notes ? ` — ${lead.notes}` : ""}`,
         },
       });
-      if (!lead.source?.startsWith("whatsapp:"))
+      if (!isPurchaseWhatsAppSource(lead.source))
         await tx.leadVenda.update({
           where: { id },
           data: { status: "contatado" },
@@ -303,6 +305,7 @@ export async function savePurchaseLead(form: FormData): Promise<LeadActionState>
     const id = value("id");
     const name = value("name");
     const phone = normalizeAdminPhone(value("phone")) ?? "";
+    const phoneNormalized = normalizeBrazilPhone(phone);
     const origin = value("origin");
     const status = value("status");
     const interestVehicleId = value("vehicle") || null;
@@ -324,7 +327,8 @@ export async function savePurchaseLead(form: FormData): Promise<LeadActionState>
     ) {
       return { ok: false, message: "Confira nome, telefone, origem e próxima ação/data." };
     }
-    await prisma.$transaction(async (tx) => {
+    // Erro de coluna dentro da transação aborta o Postgres: refaz a transação inteira sem colunas opcionais.
+    const run = (withOptionalColumns: boolean) => prisma.$transaction(async (tx) => {
       const existing = id
         ? await tx.leadVenda.findUnique({
             where: { id },
@@ -349,25 +353,20 @@ export async function savePurchaseLead(form: FormData): Promise<LeadActionState>
         nextAction: terminal ? null : nextAction || null,
         nextActionAt: terminal ? null : nextActionAt,
       };
-      let lead: { id: string };
-      try {
-        const fullData = {
-          ...baseData,
-          ...(status === "fechado"
-            ? { lostReason: null }
-            : lostReason
-              ? { lostReason }
-              : {}),
-        };
-        lead = id
-          ? await tx.leadVenda.update({ where: { id }, data: fullData, select: { id: true } })
-          : await tx.leadVenda.create({ data: fullData, select: { id: true } });
-      } catch (err) {
-        if (!isMissingColumnError(err)) throw err;
-        lead = id
-          ? await tx.leadVenda.update({ where: { id }, data: baseData, select: { id: true } })
-          : await tx.leadVenda.create({ data: baseData, select: { id: true } });
-      }
+      const payload = withOptionalColumns
+        ? {
+            ...baseData,
+            phoneNormalized,
+            ...(status === "fechado"
+              ? { lostReason: null }
+              : lostReason
+                ? { lostReason }
+                : {}),
+          }
+        : baseData;
+      const lead = id
+        ? await tx.leadVenda.update({ where: { id }, data: payload, select: { id: true } })
+        : await tx.leadVenda.create({ data: payload, select: { id: true } });
       if (!existing || existing.status !== status) {
         await tx.leadActivity.create({
           data: {
@@ -399,6 +398,12 @@ export async function savePurchaseLead(form: FormData): Promise<LeadActionState>
         });
       }
     });
+    try {
+      await run(true);
+    } catch (err) {
+      if (!isMissingColumnError(err)) throw err;
+      await run(false);
+    }
     revalidateTag(ADMIN_NEW_LEADS_TAG, { expire: 0 });
     revalidatePath("/admin/leads");
     revalidatePath("/admin/agenda");

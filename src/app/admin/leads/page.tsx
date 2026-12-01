@@ -11,6 +11,7 @@ import { getSession } from "@/lib/auth";
 import { findLeadVendas, findWeeklyPurchaseLeads } from "@/lib/lead-venda";
 import { LEAD_STATUSES, isLeadSource, isLeadStatus } from "@/lib/leads";
 import { LEAD_VEHICLE_SELECT, leadVehicleOption } from "@/lib/admin-lead-vehicle-options";
+import { isMissingColumnError } from "@/lib/prisma-errors";
 import { prisma } from "@/lib/prisma";
 import { ADMIN_LEADS_PAGE_SIZE } from "@/lib/admin-vehicles";
 
@@ -41,23 +42,33 @@ export default async function LeadsPage({
   const where = query.lead
     ? { id: query.lead }
     : leadSearchWhere({ status, q, origem });
+  const legacyWhere = query.lead
+    ? { id: query.lead }
+    : leadSearchWhere({ status, q, origem, includePhoneNormalized: false });
 
   const filtered =
     Boolean(query.lead) || valid || Boolean(q) || Boolean(origem);
   const now = new Date();
-  const [leads, groups, filteredTotal, weekly] = await Promise.all([
-    findLeadVendas({
-      where,
-      skip: (page - 1) * pageSize,
-      take: pageSize,
+  const loadLeadsAndCount = async (searchWhere: typeof where) =>
+    Promise.all([
+      findLeadVendas({
+        where: searchWhere,
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      // Sem filtro, o total já sai do groupBy.
+      filtered ? prisma.leadVenda.count({ where: searchWhere }) : Promise.resolve(null),
+    ]);
+  const [[leads, filteredTotal], groups, weekly] = await Promise.all([
+    loadLeadsAndCount(where).catch((error) => {
+      if (!q || !isMissingColumnError(error)) throw error;
+      return loadLeadsAndCount(legacyWhere);
     }),
     prisma.leadVenda.groupBy({
       by: ["status"],
       where: origem ? { source: origem } : undefined,
       _count: { _all: true },
     }),
-    // Sem filtro, o total já sai do groupBy.
-    filtered ? prisma.leadVenda.count({ where }) : Promise.resolve(null),
     findWeeklyPurchaseLeads(leadWeekStart(now), now),
   ]);
 

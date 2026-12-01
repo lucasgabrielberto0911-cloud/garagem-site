@@ -1,6 +1,25 @@
 import { isLeadOrigin } from "./lead-origin";
 /** Pedido de quem não achou o modelo no estoque ou na ficha. Mesma tabela dos outros leads. */
 export const WANTED_LEAD_SOURCE = "nao-encontrou";
+/** Conversa inbound recebida no WhatsApp da loja e registrada automaticamente pelo Claw. */
+export const WHATSAPP_CLAW_SOURCE = "whatsapp-claw";
+
+/** Origens de compra iniciadas pelo WhatsApp (clique no site ou conversa direta no número da loja). */
+export function isPurchaseWhatsAppSource(source?: string | null): source is string {
+  return Boolean(
+    source && (source === WHATSAPP_CLAW_SOURCE || source.startsWith("whatsapp:")),
+  );
+}
+
+/** Origens do funil de compra (não inclui `vender`, que é avaliação de usado do cliente). */
+export function isPurchaseFunnelSource(source?: string | null): source is string {
+  return Boolean(
+    source &&
+      (source === "chatbot-site" ||
+        source === WANTED_LEAD_SOURCE ||
+        isPurchaseWhatsAppSource(source)),
+  );
+}
 
 export const LEAD_STATUSES = [
   "novo",
@@ -70,7 +89,7 @@ export function buildLeadWhatsAppUrl(lead: {
     const model = lead.vehicleInfo?.trim();
     const about = model ? ` quando chegar um ${model}` : "";
     text = `Olá, ${firstName}! Aqui é da Garagem. Você pediu para ser avisado${about}. Posso te ajudar?`;
-  } else if (lead.source?.startsWith("whatsapp:")) {
+  } else if (isPurchaseWhatsAppSource(lead.source)) {
     text = `Olá, ${firstName}! Aqui é da Garagem. Vamos continuar nossa conversa${lead.vehicleInfo ? ` sobre o ${lead.vehicleInfo}` : ""}?`;
   } else {
     const plateClean = (lead.plate ?? "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
@@ -90,7 +109,7 @@ export function leadHasPhone(lead: { phone: string }) {
 }
 
 export function isLeadSource(value: string) {
-  return ["vender", "chatbot-site", WANTED_LEAD_SOURCE].includes(value) ||
+  return ["vender", "chatbot-site", WANTED_LEAD_SOURCE, WHATSAPP_CLAW_SOURCE].includes(value) ||
     (value.startsWith("whatsapp:") && isLeadOrigin(value.slice("whatsapp:".length)));
 }
 
