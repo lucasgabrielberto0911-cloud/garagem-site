@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
@@ -33,53 +34,135 @@ public sealed class LauncherShortcutItem
 }
 
 /// <summary>
+/// Barra mensal do mini gráfico de vendas (somente totais agregados, sem lista nem cliente).
+/// </summary>
+public sealed class MonthlySalesBarItem
+{
+    public string MesChave { get; init; } = string.Empty;
+    public string MesAbrev { get; init; } = "—";
+    public int Quantidade { get; init; }
+    public string QuantidadeText { get; init; } = "0";
+    public bool IsCurrentMonth { get; init; }
+    public GridLength BarEmptyRatio { get; init; } = new(1, GridUnitType.Star);
+    public GridLength BarFillRatio { get; init; } = new(0.1, GridUnitType.Star);
+    public Brush BarBrush { get; init; } = Brushes.Gray;
+    public Brush CountBrush { get; init; } = Brushes.White;
+    public Brush LabelBrush { get; init; } = Brushes.Gray;
+}
+
+/// <summary>
+/// Card de vitrine dos últimos carros anunciados (apenas dados públicos do site, sem placa ou PII).
+/// </summary>
+public sealed class RecentVehicleItem : INotifyPropertyChanged
+{
+    private ImageSource? _fotoSource;
+
+    public string Id { get; init; } = string.Empty;
+    public string Titulo { get; init; } = string.Empty;
+    public string Subtitulo { get; init; } = string.Empty;
+    public string AnoBadge { get; init; } = string.Empty;
+    public Visibility AnoBadgeVisibility => string.IsNullOrWhiteSpace(AnoBadge) ? Visibility.Collapsed : Visibility.Visible;
+    public string PrecoText { get; init; } = string.Empty;
+    public string? FotoUrl { get; init; }
+    public Geometry? SilhouetteGeometry { get; init; }
+    public string CategoriaLabel { get; init; } = "VITRINE";
+
+    public ImageSource? FotoSource
+    {
+        get => _fotoSource;
+        set
+        {
+            if (ReferenceEquals(_fotoSource, value)) return;
+            _fotoSource = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FotoSource)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(FotoVisibility)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlaceholderVisibility)));
+        }
+    }
+
+    public Visibility FotoVisibility => _fotoSource != null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility PlaceholderVisibility => _fotoSource == null ? Visibility.Visible : Visibility.Collapsed;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+
+/// <summary>
 /// Estado observável da tela principal do Painel de controle Garagem.
-/// Nunca exibe ou registra tokens, placas, clientes ou preços de compra.
+/// Nunca exibe ou registra tokens, placas, chassi, telefones, clientes ou preços de compra.
 /// </summary>
 public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
 {
+    private const int NumberAnimationSteps = 7;
+
     private static readonly SolidColorBrush RedAccentBrush = CreateFrozenBrush("#E8181C");
-    private static readonly SolidColorBrush RedSoftBgBrush = CreateFrozenBrush("#2A1114");
-    private static readonly SolidColorBrush RedBorderBrush = CreateFrozenBrush("#6A1B1E");
+    private static readonly SolidColorBrush RedHaloBrush = CreateFrozenBrush("#44E8181C");
+    private static readonly SolidColorBrush RedSoftBgBrush = CreateFrozenBrush("#2C1014");
+    private static readonly SolidColorBrush RedBorderBrush = CreateFrozenBrush("#9E1C21");
     private static readonly SolidColorBrush GreenDotBrush = CreateFrozenBrush("#22C55E");
-    private static readonly SolidColorBrush GreenSoftBgBrush = CreateFrozenBrush("#102418");
-    private static readonly SolidColorBrush GreenBorderBrush = CreateFrozenBrush("#1E4E31");
+    private static readonly SolidColorBrush GreenHaloBrush = CreateFrozenBrush("#4422C55E");
+    private static readonly SolidColorBrush GreenSoftBgBrush = CreateFrozenBrush("#0E2417");
+    private static readonly SolidColorBrush GreenBorderBrush = CreateFrozenBrush("#1F5C38");
+    private static readonly SolidColorBrush DemoBgBrush = CreateFrozenBrush("#1B1B24");
+    private static readonly SolidColorBrush DemoBorderBrush = CreateFrozenBrush("#383848");
     private static readonly SolidColorBrush NeutralBgBrush = CreateFrozenBrush("#191920");
     private static readonly SolidColorBrush NeutralBorderBrush = CreateFrozenBrush("#2E2E3A");
     private static readonly SolidColorBrush CreamBrush = CreateFrozenBrush("#F7F5F2");
+    private static readonly SolidColorBrush WhiteBrush = CreateFrozenBrush("#FFFFFF");
     private static readonly SolidColorBrush MutedBrush = CreateFrozenBrush("#A6A6B2");
     private static readonly SolidColorBrush SubtleBrush = CreateFrozenBrush("#727280");
+    private static readonly SolidColorBrush ChartBarBrush = CreateFrozenBrush("#474759");
+    private static readonly SolidColorBrush ChartZeroBrush = CreateFrozenBrush("#252530");
     private static readonly SolidColorBrush ToastOkBgBrush = CreateFrozenBrush("#181A22");
     private static readonly SolidColorBrush ToastOkBorderBrush = CreateFrozenBrush("#343848");
     private static readonly SolidColorBrush ToastWarnBgBrush = CreateFrozenBrush("#2A1215");
     private static readonly SolidColorBrush ToastWarnBorderBrush = CreateFrozenBrush("#8C1E22");
+
+    private sealed class NumericTransition
+    {
+        public required string PropertyName { get; init; }
+        public required decimal StartValue { get; init; }
+        public required decimal EndValue { get; init; }
+        public required Func<decimal, string> Formatter { get; init; }
+        public required Action<string> ApplyText { get; init; }
+        public int CurrentStep { get; set; }
+    }
 
     private readonly PainelConfig _config;
     private readonly MetricsService _metricsService;
     private readonly DispatcherTimer _refreshTimer;
     private readonly DispatcherTimer _clockTimer;
     private readonly DispatcherTimer _feedbackTimer;
+    private readonly DispatcherTimer _numberAnimTimer;
     private readonly SemaphoreSlim _refreshLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
+    private readonly Dictionary<string, decimal> _lastNumericValues = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, NumericTransition> _activeTransitions = new(StringComparer.Ordinal);
 
     private bool _hasInitialPayload;
+    private bool _animationsEnabled = true;
     private bool _isOffline;
     private bool _isStatusPulseActive;
+    private long _coverLoadGeneration;
 
     private string _clockText = string.Empty;
     private string _clockTimeText = "--:--";
     private string _clockDateText = string.Empty;
     private string _modeBadgeText = "MODO DEMO";
+    private string _modeStatusSubtitle = "Dados fictícios";
     private Brush _modeDotBrush = RedAccentBrush;
-    private Brush _modeBadgeBackground = NeutralBgBrush;
-    private Brush _modeBadgeBorder = NeutralBorderBrush;
+    private Brush _modeDotHaloBrush = RedHaloBrush;
+    private Brush _modeBadgeBackground = DemoBgBrush;
+    private Brush _modeBadgeBorder = DemoBorderBrush;
+    private Brush _modeBadgeForeground = CreamBrush;
+    private Visibility _offlineIconVisibility = Visibility.Collapsed;
     private Visibility _offlineBannerVisibility = Visibility.Collapsed;
     private string _offlineBannerText = string.Empty;
 
     private string _anunciadosNoSiteText = "—";
+    private string _anunciadosNoSitePillText = "— no site";
     private string _estoqueTotalText = "—";
-    private string _estoquePropriosText = "Próprios: —";
-    private string _estoqueConsignadosText = "Consignados: —";
+    private string _estoquePropriosText = "— próprios";
+    private string _estoqueConsignadosText = "— consignados";
     private GridLength _estoquePropriosRatio = new(1, GridUnitType.Star);
     private GridLength _estoqueConsignadosRatio = new(0, GridUnitType.Star);
     private Visibility _estoqueBarVisibility = Visibility.Collapsed;
@@ -92,27 +175,32 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     private string _vendasMesUnidadeText = "vendas";
     private string _vendasMesValorText = "—";
     private string _vendasMesReferenciaText = string.Empty;
+    private string _salesSixMonthSummaryText = "Somente totais mensais";
+    private Visibility _salesChartVisibility = Visibility.Collapsed;
+    private Visibility _salesChartEmptyVisibility = Visibility.Visible;
 
     private string _emPreparacaoTotalText = "—";
-    private string _emPreparacaoProntosText = "Prontos: —";
-    private string _emPreparacaoEmPreparoText = "Em preparo: —";
-    private GridLength _preparacaoProntosRatio = new(1, GridUnitType.Star);
-    private GridLength _preparacaoEmPreparoRatio = new(0, GridUnitType.Star);
+    private string _emPreparacaoEmPreparoCountText = "0";
+    private string _emPreparacaoProntosCountText = "0";
+    private string _emPreparacaoPostadosCountText = "0";
+    private GridLength _preparacaoEmPreparoRatio = new(1, GridUnitType.Star);
+    private GridLength _preparacaoProntosRatio = new(0, GridUnitType.Star);
+    private GridLength _preparacaoPostadosRatio = new(0, GridUnitType.Star);
     private Visibility _preparacaoBarVisibility = Visibility.Collapsed;
 
     private string _reservadosText = "—";
     private string _paradosMais30DiasText = "—";
     private Brush _paradosAccentBrush = NeutralBorderBrush;
 
+    private Visibility _recentVehiclesVisibility = Visibility.Collapsed;
+    private Visibility _recentVehiclesEmptyVisibility = Visibility.Visible;
+
     private string _whatsappValorText = "—";
     private string _whatsappStatusBadge = "EM BREVE";
-    private string _whatsappSubtitulo = "Leitura segura sem dados de clientes";
-    private Brush _whatsappValorBrush = MutedBrush;
+    private Brush _whatsappValorBrush = SubtleBrush;
     private Brush _whatsappBadgeBackground = NeutralBgBrush;
     private Brush _whatsappBadgeBorder = NeutralBorderBrush;
-    private Brush _whatsappBadgeForeground = MutedBrush;
-    private Visibility _whatsappActiveVisibility = Visibility.Collapsed;
-    private Visibility _whatsappSoonVisibility = Visibility.Visible;
+    private Brush _whatsappBadgeForeground = SubtleBrush;
 
     private string _anunciosSiteText = "—";
     private string _anunciosFacebookText = "—";
@@ -145,6 +233,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             Shortcuts.Add(new LauncherShortcutItem(shortcut, ResolveShortcutIcon(shortcut)));
         }
 
+        MonthlySalesBars = new ObservableCollection<MonthlySalesBarItem>();
+        RecentVehicles = new ObservableCollection<RecentVehicleItem>();
+
         UpdateClock();
         _vendasMesReferenciaText = TimeService.FormatMonthReference(null, TimeService.NowSaoPaulo());
 
@@ -171,6 +262,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             LauncherFeedbackVisibility = Visibility.Collapsed;
             LauncherFeedbackText = string.Empty;
         };
+
+        // Timer único e parado por padrão (~22 fps, 7 passos = 315ms) que só roda quando um número muda.
+        _numberAnimTimer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(45)
+        };
+        _numberAnimTimer.Tick += OnNumberAnimationTick;
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -191,6 +289,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public event Action? LauncherFeedbackShown;
 
     public ObservableCollection<LauncherShortcutItem> Shortcuts { get; }
+
+    public ObservableCollection<MonthlySalesBarItem> MonthlySalesBars { get; }
+
+    public ObservableCollection<RecentVehicleItem> RecentVehicles { get; }
 
     public bool MinimizeOnAppLaunch => _config.MinimizarAoAbrirApp;
 
@@ -230,10 +332,22 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _modeBadgeText, value);
     }
 
+    public string ModeStatusSubtitle
+    {
+        get => _modeStatusSubtitle;
+        private set => SetField(ref _modeStatusSubtitle, value);
+    }
+
     public Brush ModeDotBrush
     {
         get => _modeDotBrush;
         private set => SetField(ref _modeDotBrush, value);
+    }
+
+    public Brush ModeDotHaloBrush
+    {
+        get => _modeDotHaloBrush;
+        private set => SetField(ref _modeDotHaloBrush, value);
     }
 
     public Brush ModeBadgeBackground
@@ -246,6 +360,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         get => _modeBadgeBorder;
         private set => SetField(ref _modeBadgeBorder, value);
+    }
+
+    public Brush ModeBadgeForeground
+    {
+        get => _modeBadgeForeground;
+        private set => SetField(ref _modeBadgeForeground, value);
+    }
+
+    public Visibility OfflineIconVisibility
+    {
+        get => _offlineIconVisibility;
+        private set => SetField(ref _offlineIconVisibility, value);
     }
 
     public Visibility OfflineBannerVisibility
@@ -263,13 +389,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string AnunciadosNoSiteText
     {
         get => _anunciadosNoSiteText;
-        private set => SetMetricField(ref _anunciadosNoSiteText, value);
+        private set => SetField(ref _anunciadosNoSiteText, value);
+    }
+
+    public string AnunciadosNoSitePillText
+    {
+        get => _anunciadosNoSitePillText;
+        private set => SetField(ref _anunciadosNoSitePillText, value);
     }
 
     public string EstoqueTotalText
     {
         get => _estoqueTotalText;
-        private set => SetMetricField(ref _estoqueTotalText, value);
+        private set => SetField(ref _estoqueTotalText, value);
     }
 
     public string EstoquePropriosText
@@ -311,7 +443,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string ValorVendaEstoqueNumeroText
     {
         get => _valorVendaEstoqueNumeroText;
-        private set => SetMetricField(ref _valorVendaEstoqueNumeroText, value);
+        private set => SetField(ref _valorVendaEstoqueNumeroText, value);
     }
 
     public Visibility ValorVendaPrefixoVisibility
@@ -323,7 +455,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string VendasMesQuantidadeText
     {
         get => _vendasMesQuantidadeText;
-        private set => SetMetricField(ref _vendasMesQuantidadeText, value);
+        private set => SetField(ref _vendasMesQuantidadeText, value);
     }
 
     public string VendasMesUnidadeText
@@ -335,7 +467,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string VendasMesValorText
     {
         get => _vendasMesValorText;
-        private set => SetMetricField(ref _vendasMesValorText, value);
+        private set => SetField(ref _vendasMesValorText, value);
     }
 
     public string VendasMesReferenciaText
@@ -344,22 +476,52 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _vendasMesReferenciaText, value);
     }
 
+    public string SalesSixMonthSummaryText
+    {
+        get => _salesSixMonthSummaryText;
+        private set => SetField(ref _salesSixMonthSummaryText, value);
+    }
+
+    public Visibility SalesChartVisibility
+    {
+        get => _salesChartVisibility;
+        private set => SetField(ref _salesChartVisibility, value);
+    }
+
+    public Visibility SalesChartEmptyVisibility
+    {
+        get => _salesChartEmptyVisibility;
+        private set => SetField(ref _salesChartEmptyVisibility, value);
+    }
+
     public string EmPreparacaoTotalText
     {
         get => _emPreparacaoTotalText;
-        private set => SetMetricField(ref _emPreparacaoTotalText, value);
+        private set => SetField(ref _emPreparacaoTotalText, value);
     }
 
-    public string EmPreparacaoProntosText
+    public string EmPreparacaoEmPreparoCountText
     {
-        get => _emPreparacaoProntosText;
-        private set => SetField(ref _emPreparacaoProntosText, value);
+        get => _emPreparacaoEmPreparoCountText;
+        private set => SetField(ref _emPreparacaoEmPreparoCountText, value);
     }
 
-    public string EmPreparacaoEmPreparoText
+    public string EmPreparacaoProntosCountText
     {
-        get => _emPreparacaoEmPreparoText;
-        private set => SetField(ref _emPreparacaoEmPreparoText, value);
+        get => _emPreparacaoProntosCountText;
+        private set => SetField(ref _emPreparacaoProntosCountText, value);
+    }
+
+    public string EmPreparacaoPostadosCountText
+    {
+        get => _emPreparacaoPostadosCountText;
+        private set => SetField(ref _emPreparacaoPostadosCountText, value);
+    }
+
+    public GridLength PreparacaoEmPreparoRatio
+    {
+        get => _preparacaoEmPreparoRatio;
+        private set => SetField(ref _preparacaoEmPreparoRatio, value);
     }
 
     public GridLength PreparacaoProntosRatio
@@ -368,10 +530,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _preparacaoProntosRatio, value);
     }
 
-    public GridLength PreparacaoEmPreparoRatio
+    public GridLength PreparacaoPostadosRatio
     {
-        get => _preparacaoEmPreparoRatio;
-        private set => SetField(ref _preparacaoEmPreparoRatio, value);
+        get => _preparacaoPostadosRatio;
+        private set => SetField(ref _preparacaoPostadosRatio, value);
     }
 
     public Visibility PreparacaoBarVisibility
@@ -383,13 +545,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string ReservadosText
     {
         get => _reservadosText;
-        private set => SetMetricField(ref _reservadosText, value);
+        private set => SetField(ref _reservadosText, value);
     }
 
     public string ParadosMais30DiasText
     {
         get => _paradosMais30DiasText;
-        private set => SetMetricField(ref _paradosMais30DiasText, value);
+        private set => SetField(ref _paradosMais30DiasText, value);
     }
 
     public Brush ParadosAccentBrush
@@ -398,22 +560,28 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _paradosAccentBrush, value);
     }
 
+    public Visibility RecentVehiclesVisibility
+    {
+        get => _recentVehiclesVisibility;
+        private set => SetField(ref _recentVehiclesVisibility, value);
+    }
+
+    public Visibility RecentVehiclesEmptyVisibility
+    {
+        get => _recentVehiclesEmptyVisibility;
+        private set => SetField(ref _recentVehiclesEmptyVisibility, value);
+    }
+
     public string WhatsappValorText
     {
         get => _whatsappValorText;
-        private set => SetMetricField(ref _whatsappValorText, value);
+        private set => SetMetricStringField(ref _whatsappValorText, value);
     }
 
     public string WhatsappStatusBadge
     {
         get => _whatsappStatusBadge;
         private set => SetField(ref _whatsappStatusBadge, value);
-    }
-
-    public string WhatsappSubtitulo
-    {
-        get => _whatsappSubtitulo;
-        private set => SetField(ref _whatsappSubtitulo, value);
     }
 
     public Brush WhatsappValorBrush
@@ -440,28 +608,16 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _whatsappBadgeForeground, value);
     }
 
-    public Visibility WhatsappActiveVisibility
-    {
-        get => _whatsappActiveVisibility;
-        private set => SetField(ref _whatsappActiveVisibility, value);
-    }
-
-    public Visibility WhatsappSoonVisibility
-    {
-        get => _whatsappSoonVisibility;
-        private set => SetField(ref _whatsappSoonVisibility, value);
-    }
-
     public string AnunciosSiteText
     {
         get => _anunciosSiteText;
-        private set => SetMetricField(ref _anunciosSiteText, value);
+        private set => SetField(ref _anunciosSiteText, value);
     }
 
     public string AnunciosFacebookText
     {
         get => _anunciosFacebookText;
-        private set => SetMetricField(ref _anunciosFacebookText, value);
+        private set => SetMetricStringField(ref _anunciosFacebookText, value);
     }
 
     public string AnunciosFacebookBadge
@@ -479,7 +635,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string AnunciosOlxText
     {
         get => _anunciosOlxText;
-        private set => SetMetricField(ref _anunciosOlxText, value);
+        private set => SetMetricStringField(ref _anunciosOlxText, value);
     }
 
     public string AnunciosOlxBadge
@@ -497,7 +653,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     public string AnunciosInstagramText
     {
         get => _anunciosInstagramText;
-        private set => SetMetricField(ref _anunciosInstagramText, value);
+        private set => SetMetricStringField(ref _anunciosInstagramText, value);
     }
 
     public string AnunciosInstagramBadge
@@ -566,6 +722,19 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         private set => SetField(ref _refreshButtonText, value);
     }
 
+    /// <summary>
+    /// Pausa ou retoma a contagem animada de números conforme a janela está visível/minimizada.
+    /// Ao pausar, finaliza imediatamente para o valor exato e desliga o timer.
+    /// </summary>
+    public void SetAnimationsEnabled(bool enabled)
+    {
+        _animationsEnabled = enabled;
+        if (!enabled)
+        {
+            FlushNumericAnimations();
+        }
+    }
+
     public void Start()
     {
         _clockTimer.Start();
@@ -621,7 +790,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         if (result.Payload != null)
         {
-            ApplyPayload(result.Payload);
+            ApplyPayload(result.Payload, isDemo: result.IsDemo);
             _hasInitialPayload = true;
         }
 
@@ -632,9 +801,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             IsOffline = true;
             IsStatusPulseActive = true;
             ModeBadgeText = "OFFLINE";
+            ModeStatusSubtitle = "Sem conexão";
             ModeDotBrush = RedAccentBrush;
+            ModeDotHaloBrush = RedHaloBrush;
             ModeBadgeBackground = RedSoftBgBrush;
             ModeBadgeBorder = RedBorderBrush;
+            ModeBadgeForeground = WhiteBrush;
+            OfflineIconVisibility = Visibility.Visible;
 
             var lastTime = TimeService.FormatUpdatedAt(result.LastUpdatedAt);
             OfflineBannerText = result.Payload != null
@@ -647,9 +820,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             IsOffline = false;
             IsStatusPulseActive = false;
             ModeBadgeText = "MODO DEMO";
+            ModeStatusSubtitle = "Dados fictícios";
             ModeDotBrush = RedAccentBrush;
-            ModeBadgeBackground = NeutralBgBrush;
-            ModeBadgeBorder = NeutralBorderBrush;
+            ModeDotHaloBrush = RedHaloBrush;
+            ModeBadgeBackground = DemoBgBrush;
+            ModeBadgeBorder = DemoBorderBrush;
+            ModeBadgeForeground = CreamBrush;
+            OfflineIconVisibility = Visibility.Collapsed;
             OfflineBannerVisibility = Visibility.Collapsed;
             OfflineBannerText = string.Empty;
         }
@@ -658,9 +835,13 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             IsOffline = false;
             IsStatusPulseActive = true;
             ModeBadgeText = "AO VIVO";
+            ModeStatusSubtitle = "Conectado";
             ModeDotBrush = GreenDotBrush;
+            ModeDotHaloBrush = GreenHaloBrush;
             ModeBadgeBackground = GreenSoftBgBrush;
             ModeBadgeBorder = GreenBorderBrush;
+            ModeBadgeForeground = CreamBrush;
+            OfflineIconVisibility = Visibility.Collapsed;
             OfflineBannerVisibility = Visibility.Collapsed;
             OfflineBannerText = string.Empty;
         }
@@ -686,12 +867,24 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         FooterNoteText = result.StatusNote;
     }
 
-    private void ApplyPayload(PainelMetricsPayload payload)
+    private void ApplyPayload(PainelMetricsPayload payload, bool isDemo)
     {
         var nowSp = TimeService.NowSaoPaulo();
 
-        AnunciadosNoSiteText = payload.AnunciadosNoSite.ToString("N0", TimeService.PtBr);
-        EstoqueTotalText = payload.Estoque.Total.ToString("N0", TimeService.PtBr);
+        UpdateAnimatedInt(
+            nameof(AnunciadosNoSiteText),
+            payload.AnunciadosNoSite,
+            text =>
+            {
+                AnunciadosNoSiteText = text;
+                AnunciadosNoSitePillText = $"{text} no site";
+            });
+
+        UpdateAnimatedInt(
+            nameof(EstoqueTotalText),
+            payload.Estoque.Total,
+            text => EstoqueTotalText = text);
+
         EstoquePropriosText = $"{payload.Estoque.Proprios.ToString("N0", TimeService.PtBr)} próprios";
         EstoqueConsignadosText = $"{payload.Estoque.Consignados.ToString("N0", TimeService.PtBr)} consignados";
 
@@ -710,37 +903,78 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         }
 
         ValorVendaEstoqueText = TimeService.FormatCurrencyBrl(payload.ValorVendaEstoque);
-        ValorVendaEstoqueNumeroText = TimeService.FormatCurrencyNumber(payload.ValorVendaEstoque);
+        UpdateAnimatedDecimal(
+            nameof(ValorVendaEstoqueNumeroText),
+            payload.ValorVendaEstoque,
+            TimeService.FormatCurrencyNumber,
+            text => ValorVendaEstoqueNumeroText = text);
         ValorVendaPrefixoVisibility = Visibility.Visible;
 
-        VendasMesQuantidadeText = payload.VendasNoMes.Quantidade.ToString("N0", TimeService.PtBr);
+        UpdateAnimatedInt(
+            nameof(VendasMesQuantidadeText),
+            payload.VendasNoMes.Quantidade,
+            text => VendasMesQuantidadeText = text);
         VendasMesUnidadeText = payload.VendasNoMes.Quantidade == 1 ? "venda" : "vendas";
-        VendasMesValorText = TimeService.FormatCurrencyBrl(payload.VendasNoMes.ValorTotal);
+
+        UpdateAnimatedDecimal(
+            nameof(VendasMesValorText),
+            payload.VendasNoMes.ValorTotal,
+            TimeService.FormatCurrencyBrl,
+            text => VendasMesValorText = text);
         VendasMesReferenciaText = TimeService.FormatMonthReference(payload.VendasNoMes.MesReferencia, nowSp);
 
-        EmPreparacaoTotalText = payload.EmPreparacao.Total.ToString("N0", TimeService.PtBr);
-        EmPreparacaoProntosText = $"{payload.EmPreparacao.Prontos.ToString("N0", TimeService.PtBr)} prontos";
-        EmPreparacaoEmPreparoText = $"{payload.EmPreparacao.EmPreparo.ToString("N0", TimeService.PtBr)} em preparo";
+        ApplyMonthlySalesChart(payload);
 
-        var prepSum = Math.Max(0, payload.EmPreparacao.Prontos) + Math.Max(0, payload.EmPreparacao.EmPreparo);
+        var emPreparo = Math.Max(0, payload.EmPreparacao.EmPreparo);
+        var prontos = Math.Max(0, payload.EmPreparacao.Prontos);
+        var postados = Math.Max(0, payload.EmPreparacao.Postados);
+        var prepTotal = payload.EmPreparacao.Total > 0 ? payload.EmPreparacao.Total : emPreparo + prontos + postados;
+
+        UpdateAnimatedInt(
+            nameof(EmPreparacaoTotalText),
+            prepTotal,
+            text => EmPreparacaoTotalText = text);
+        UpdateAnimatedInt(
+            nameof(EmPreparacaoEmPreparoCountText),
+            emPreparo,
+            text => EmPreparacaoEmPreparoCountText = text);
+        UpdateAnimatedInt(
+            nameof(EmPreparacaoProntosCountText),
+            prontos,
+            text => EmPreparacaoProntosCountText = text);
+        UpdateAnimatedInt(
+            nameof(EmPreparacaoPostadosCountText),
+            postados,
+            text => EmPreparacaoPostadosCountText = text);
+
+        var prepSum = emPreparo + prontos + postados;
         if (prepSum > 0)
         {
-            PreparacaoProntosRatio = new GridLength(Math.Max(0, payload.EmPreparacao.Prontos), GridUnitType.Star);
-            PreparacaoEmPreparoRatio = new GridLength(Math.Max(0, payload.EmPreparacao.EmPreparo), GridUnitType.Star);
+            PreparacaoEmPreparoRatio = new GridLength(emPreparo, GridUnitType.Star);
+            PreparacaoProntosRatio = new GridLength(prontos, GridUnitType.Star);
+            PreparacaoPostadosRatio = new GridLength(postados, GridUnitType.Star);
             PreparacaoBarVisibility = Visibility.Visible;
         }
         else
         {
-            PreparacaoProntosRatio = new GridLength(1, GridUnitType.Star);
-            PreparacaoEmPreparoRatio = new GridLength(0, GridUnitType.Star);
+            PreparacaoEmPreparoRatio = new GridLength(1, GridUnitType.Star);
+            PreparacaoProntosRatio = new GridLength(0, GridUnitType.Star);
+            PreparacaoPostadosRatio = new GridLength(0, GridUnitType.Star);
             PreparacaoBarVisibility = Visibility.Collapsed;
         }
 
-        ReservadosText = payload.Reservados.ToString("N0", TimeService.PtBr);
-        ParadosMais30DiasText = payload.ParadosMais30Dias.ToString("N0", TimeService.PtBr);
+        UpdateAnimatedInt(
+            nameof(ReservadosText),
+            payload.Reservados,
+            text => ReservadosText = text);
+        UpdateAnimatedInt(
+            nameof(ParadosMais30DiasText),
+            payload.ParadosMais30Dias,
+            text => ParadosMais30DiasText = text);
         ParadosAccentBrush = payload.ParadosMais30Dias > 0 ? RedAccentBrush : NeutralBorderBrush;
 
-        // Card WhatsApp pronto para receber inteiro no futuro; em_breve enquanto não houver fonte aprovada.
+        ApplyRecentVehicles(payload, isDemo);
+
         var whatsappActive =
             string.Equals(payload.Whatsapp.Status, "ativo", StringComparison.OrdinalIgnoreCase) &&
             payload.Whatsapp.AguardandoResposta.HasValue;
@@ -750,31 +984,26 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             var count = payload.Whatsapp.AguardandoResposta!.Value;
             WhatsappValorText = count.ToString("N0", TimeService.PtBr);
             WhatsappStatusBadge = "ATIVO";
-            WhatsappSubtitulo = count == 1
-                ? "1 conversa aguardando retorno"
-                : "Conversas aguardando retorno";
             WhatsappValorBrush = count > 0 ? RedAccentBrush : CreamBrush;
             WhatsappBadgeBackground = RedSoftBgBrush;
             WhatsappBadgeBorder = RedBorderBrush;
             WhatsappBadgeForeground = CreamBrush;
-            WhatsappActiveVisibility = Visibility.Visible;
-            WhatsappSoonVisibility = Visibility.Collapsed;
         }
         else
         {
             WhatsappValorText = "—";
             WhatsappStatusBadge = "EM BREVE";
-            WhatsappSubtitulo = "Leitura segura sem dados de clientes";
-            WhatsappValorBrush = MutedBrush;
+            WhatsappValorBrush = SubtleBrush;
             WhatsappBadgeBackground = NeutralBgBrush;
             WhatsappBadgeBorder = NeutralBorderBrush;
-            WhatsappBadgeForeground = MutedBrush;
-            WhatsappActiveVisibility = Visibility.Collapsed;
-            WhatsappSoonVisibility = Visibility.Visible;
+            WhatsappBadgeForeground = SubtleBrush;
         }
 
         var siteCount = payload.Anuncios.Site.Quantidade ?? payload.AnunciadosNoSite;
-        AnunciosSiteText = siteCount.ToString("N0", TimeService.PtBr);
+        UpdateAnimatedInt(
+            nameof(AnunciosSiteText),
+            siteCount,
+            text => AnunciosSiteText = text);
 
         ApplyChannel(
             payload.Anuncios.Facebook,
@@ -791,6 +1020,352 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
             v => AnunciosInstagramText = v,
             b => AnunciosInstagramBadge = b,
             br => AnunciosInstagramValueBrush = br);
+    }
+
+    private void ApplyMonthlySalesChart(PainelMetricsPayload payload)
+    {
+        MonthlySalesBars.Clear();
+
+        var series = payload.VendasPorMes;
+        if (series == null || series.Count == 0)
+        {
+            SalesChartVisibility = Visibility.Collapsed;
+            SalesChartEmptyVisibility = Visibility.Visible;
+            SalesSixMonthSummaryText = "Aguardando série mensal";
+            return;
+        }
+
+        var maxQty = 1;
+        var sumQty = 0;
+        for (var i = 0; i < series.Count; i++)
+        {
+            var qty = Math.Max(0, series[i].Quantidade);
+            sumQty += qty;
+            if (qty > maxQty) maxQty = qty;
+        }
+
+        var currentRef = payload.VendasNoMes.MesReferencia?.Trim();
+        for (var i = 0; i < series.Count; i++)
+        {
+            var entry = series[i];
+            var qty = Math.Max(0, entry.Quantidade);
+            var isCurrent = !string.IsNullOrWhiteSpace(currentRef)
+                ? string.Equals(entry.Mes?.Trim(), currentRef, StringComparison.OrdinalIgnoreCase)
+                : i == series.Count - 1;
+
+            double fill;
+            if (qty <= 0)
+            {
+                fill = 0.08;
+            }
+            else
+            {
+                fill = Math.Clamp((double)qty / maxQty, 0.18, 1.0);
+            }
+
+            var empty = Math.Max(0.0, 1.0 - fill);
+
+            MonthlySalesBars.Add(new MonthlySalesBarItem
+            {
+                MesChave = entry.Mes ?? string.Empty,
+                MesAbrev = TimeService.FormatMonthShort(entry.Mes),
+                Quantidade = qty,
+                QuantidadeText = qty.ToString("N0", TimeService.PtBr),
+                IsCurrentMonth = isCurrent,
+                BarEmptyRatio = new GridLength(empty, GridUnitType.Star),
+                BarFillRatio = new GridLength(fill, GridUnitType.Star),
+                BarBrush = isCurrent
+                    ? RedAccentBrush
+                    : qty > 0
+                        ? ChartBarBrush
+                        : ChartZeroBrush,
+                CountBrush = isCurrent
+                    ? CreamBrush
+                    : qty > 0
+                        ? MutedBrush
+                        : SubtleBrush,
+                LabelBrush = isCurrent ? CreamBrush : MutedBrush
+            });
+        }
+
+        SalesSixMonthSummaryText = sumQty == 1
+            ? $"1 venda em {series.Count} meses"
+            : $"{sumQty.ToString("N0", TimeService.PtBr)} vendas em {series.Count} meses";
+        SalesChartVisibility = Visibility.Visible;
+        SalesChartEmptyVisibility = Visibility.Collapsed;
+    }
+
+    private void ApplyRecentVehicles(PainelMetricsPayload payload, bool isDemo)
+    {
+        var list = payload.UltimosAnunciados;
+        if (list == null || list.Count == 0)
+        {
+            RecentVehicles.Clear();
+            RecentVehiclesVisibility = Visibility.Collapsed;
+            RecentVehiclesEmptyVisibility = Visibility.Visible;
+            return;
+        }
+
+        var count = Math.Min(4, list.Count);
+        var generation = Interlocked.Increment(ref _coverLoadGeneration);
+
+        // Reutiliza fotos já carregadas em memória quando a lista mantém o mesmo veículo.
+        var existingPhotos = new Dictionary<string, ImageSource>(StringComparer.Ordinal);
+        foreach (var existing in RecentVehicles)
+        {
+            if (!string.IsNullOrWhiteSpace(existing.FotoUrl) && existing.FotoSource != null)
+            {
+                existingPhotos[existing.FotoUrl] = existing.FotoSource;
+            }
+        }
+
+        RecentVehicles.Clear();
+
+        for (var i = 0; i < count; i++)
+        {
+            var car = list[i];
+            var marca = (car.Marca ?? string.Empty).Trim();
+            var modelo = (car.Modelo ?? string.Empty).Trim();
+            var versao = (car.Versao ?? string.Empty).Trim();
+
+            var titulo = string.IsNullOrWhiteSpace(marca)
+                ? modelo
+                : $"{AbbreviateBrand(marca)} {modelo}".Trim();
+            if (string.IsNullOrWhiteSpace(titulo))
+            {
+                titulo = "Veículo anunciado";
+            }
+
+            var ano = car.AnoModelo > 1900 ? car.AnoModelo.ToString(TimeService.PtBr) : string.Empty;
+            var subtitulo = !string.IsNullOrWhiteSpace(versao)
+                ? versao
+                : !string.IsNullOrWhiteSpace(ano)
+                    ? $"Ano {ano}"
+                    : "Disponível na vitrine";
+
+            var precoText = car.Preco > 0
+                ? TimeService.FormatCurrencyWholeBrl(car.Preco)
+                : "Consulte";
+
+            var (geometry, categoryLabel) = ResolveVehicleSilhouette(marca, modelo);
+            var item = new RecentVehicleItem
+            {
+                Id = car.Id ?? $"car-{i}",
+                Titulo = titulo,
+                Subtitulo = subtitulo,
+                AnoBadge = ano,
+                PrecoText = precoText,
+                FotoUrl = isDemo ? null : car.FotoUrl,
+                SilhouetteGeometry = geometry,
+                CategoriaLabel = categoryLabel
+            };
+
+            if (!isDemo &&
+                !string.IsNullOrWhiteSpace(item.FotoUrl) &&
+                existingPhotos.TryGetValue(item.FotoUrl, out var cachedSource))
+            {
+                item.FotoSource = cachedSource;
+            }
+
+            RecentVehicles.Add(item);
+
+            if (!isDemo && !string.IsNullOrWhiteSpace(item.FotoUrl) && item.FotoSource == null)
+            {
+                _ = LoadVehicleCoverForItemAsync(item, generation);
+            }
+        }
+
+        RecentVehiclesVisibility = Visibility.Visible;
+        RecentVehiclesEmptyVisibility = Visibility.Collapsed;
+    }
+
+    private async Task LoadVehicleCoverForItemAsync(RecentVehicleItem item, long generation)
+    {
+        try
+        {
+            var bitmap = await _metricsService
+                .LoadVehicleCoverAsync(item.FotoUrl, _cts.Token)
+                .ConfigureAwait(false);
+
+            if (bitmap == null || _cts.IsCancellationRequested)
+            {
+                return;
+            }
+
+            if (Interlocked.Read(ref _coverLoadGeneration) != generation)
+            {
+                return;
+            }
+
+            var dispatcher = Application.Current?.Dispatcher;
+            if (dispatcher == null || dispatcher.HasShutdownStarted)
+            {
+                return;
+            }
+
+            await dispatcher.InvokeAsync(() =>
+            {
+                if (Interlocked.Read(ref _coverLoadGeneration) == generation)
+                {
+                    item.FotoSource = bitmap;
+                }
+            }, DispatcherPriority.Background);
+        }
+        catch
+        {
+            // Fallback silencioso para a silhueta padrão do estúdio Garagem.
+        }
+    }
+
+    private void UpdateAnimatedInt(string propertyName, int targetValue, Action<string> applyText)
+    {
+        UpdateAnimatedDecimal(
+            propertyName,
+            targetValue,
+            value => Math.Round(value, 0, MidpointRounding.AwayFromZero).ToString("N0", TimeService.PtBr),
+            applyText);
+    }
+
+    private void UpdateAnimatedDecimal(
+        string propertyName,
+        decimal targetValue,
+        Func<decimal, string> formatter,
+        Action<string> applyText)
+    {
+        var hasPrevious = _lastNumericValues.TryGetValue(propertyName, out var previousValue);
+        _lastNumericValues[propertyName] = targetValue;
+
+        if (!_hasInitialPayload || !hasPrevious || previousValue == targetValue || !_animationsEnabled)
+        {
+            _activeTransitions.Remove(propertyName);
+            applyText(formatter(targetValue));
+            if (_hasInitialPayload && hasPrevious && previousValue != targetValue)
+            {
+                MetricValueChanged?.Invoke(propertyName);
+            }
+            return;
+        }
+
+        _activeTransitions[propertyName] = new NumericTransition
+        {
+            PropertyName = propertyName,
+            StartValue = previousValue,
+            EndValue = targetValue,
+            Formatter = formatter,
+            ApplyText = applyText,
+            CurrentStep = 0
+        };
+
+        MetricValueChanged?.Invoke(propertyName);
+
+        if (!_numberAnimTimer.IsEnabled)
+        {
+            _numberAnimTimer.Start();
+        }
+    }
+
+    private void OnNumberAnimationTick(object? sender, EventArgs e)
+    {
+        if (!_animationsEnabled || _activeTransitions.Count == 0)
+        {
+            FlushNumericAnimations();
+            return;
+        }
+
+        List<string>? completed = null;
+        foreach (var kvp in _activeTransitions)
+        {
+            var transition = kvp.Value;
+            transition.CurrentStep += 1;
+
+            if (transition.CurrentStep >= NumberAnimationSteps)
+            {
+                transition.ApplyText(transition.Formatter(transition.EndValue));
+                completed ??= new List<string>();
+                completed.Add(kvp.Key);
+            }
+            else
+            {
+                var progress = (double)transition.CurrentStep / NumberAnimationSteps;
+                var eased = 1.0 - Math.Pow(1.0 - progress, 3.0);
+                var current = transition.StartValue + ((transition.EndValue - transition.StartValue) * (decimal)eased);
+                transition.ApplyText(transition.Formatter(current));
+            }
+        }
+
+        if (completed != null)
+        {
+            foreach (var key in completed)
+            {
+                _activeTransitions.Remove(key);
+            }
+        }
+
+        if (_activeTransitions.Count == 0)
+        {
+            _numberAnimTimer.Stop();
+        }
+    }
+
+    private void FlushNumericAnimations()
+    {
+        _numberAnimTimer.Stop();
+        if (_activeTransitions.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var transition in _activeTransitions.Values)
+        {
+            transition.ApplyText(transition.Formatter(transition.EndValue));
+        }
+
+        _activeTransitions.Clear();
+    }
+
+    private static string AbbreviateBrand(string brand)
+    {
+        return brand.Equals("Volkswagen", StringComparison.OrdinalIgnoreCase) ? "VW" : brand;
+    }
+
+    private static (Geometry? Geometry, string Label) ResolveVehicleSilhouette(string brand, string model)
+    {
+        var text = $"{brand} {model}".ToLowerInvariant();
+        string resourceKey;
+        string label;
+
+        if (text.Contains("toro") || text.Contains("hilux") || text.Contains("s10") ||
+            text.Contains("ranger") || text.Contains("strada") || text.Contains("saveiro") ||
+            text.Contains("amarok") || text.Contains("frontier") || text.Contains("montana"))
+        {
+            resourceKey = "SilhouettePickupGeometry";
+            label = "PICAPE";
+        }
+        else if (text.Contains("t-cross") || text.Contains("tcross") || text.Contains("compass") ||
+                 text.Contains("renegade") || text.Contains("creta") || text.Contains("tracker") ||
+                 text.Contains("hr-v") || text.Contains("hrv") || text.Contains("kicks") ||
+                 text.Contains("nivus") || text.Contains("pulse") || text.Contains("duster") ||
+                 text.Contains("tiggo") || text.Contains("corolla cross") || text.Contains("fastback"))
+        {
+            resourceKey = "SilhouetteSuvGeometry";
+            label = "SUV";
+        }
+        else if (text.Contains("corolla") || text.Contains("civic") || text.Contains("virtus") ||
+                 text.Contains("cronos") || text.Contains("city") || text.Contains("sentra") ||
+                 text.Contains("jetta") || text.Contains("cruze") || text.Contains("versa"))
+        {
+            resourceKey = "SilhouetteSedanGeometry";
+            label = "SEDÃ";
+        }
+        else
+        {
+            resourceKey = "SilhouetteHatchGeometry";
+            label = "HATCH";
+        }
+
+        var geometry = Application.Current?.TryFindResource(resourceKey) as Geometry
+                       ?? Application.Current?.TryFindResource("IconCarGeometry") as Geometry;
+        return (geometry, label);
     }
 
     private static void ApplyChannel(
@@ -859,7 +1434,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         return true;
     }
 
-    private void SetMetricField(ref string field, string value, [CallerMemberName] string? propertyName = null)
+    private void SetMetricStringField(ref string field, string value, [CallerMemberName] string? propertyName = null)
     {
         if (Equals(field, value)) return;
         var shouldAnimate = _hasInitialPayload && field != "—";
@@ -876,6 +1451,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IDisposable
         _clockTimer.Stop();
         _refreshTimer.Stop();
         _feedbackTimer.Stop();
+        _numberAnimTimer.Stop();
+        _activeTransitions.Clear();
         _cts.Cancel();
         _cts.Dispose();
         _refreshLock.Dispose();

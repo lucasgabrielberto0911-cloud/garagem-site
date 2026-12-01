@@ -71,12 +71,15 @@ public partial class MainWindow : Window
 
         _metricTargets = new Dictionary<string, UIElement>(StringComparer.Ordinal)
         {
-            [nameof(MainViewModel.AnunciadosNoSiteText)] = ValAnunciadosNoSite,
+            [nameof(MainViewModel.AnunciadosNoSiteText)] = ValAnunciadosNoSitePill,
             [nameof(MainViewModel.EstoqueTotalText)] = ValEstoqueTotal,
             [nameof(MainViewModel.ValorVendaEstoqueNumeroText)] = ValValorVendaEstoque,
             [nameof(MainViewModel.VendasMesQuantidadeText)] = ValVendasMesQuantidade,
             [nameof(MainViewModel.VendasMesValorText)] = ValVendasMesValor,
             [nameof(MainViewModel.EmPreparacaoTotalText)] = ValEmPreparacaoTotal,
+            [nameof(MainViewModel.EmPreparacaoEmPreparoCountText)] = ValEmPreparacaoEmPreparo,
+            [nameof(MainViewModel.EmPreparacaoProntosCountText)] = ValEmPreparacaoProntos,
+            [nameof(MainViewModel.EmPreparacaoPostadosCountText)] = ValEmPreparacaoPostados,
             [nameof(MainViewModel.ReservadosText)] = ValReservados,
             [nameof(MainViewModel.ParadosMais30DiasText)] = ValParados,
             [nameof(MainViewModel.WhatsappValorText)] = ValWhatsapp,
@@ -116,7 +119,7 @@ public partial class MainWindow : Window
         }
         Activate();
         Focus();
-        UpdateLogoSheenState();
+        UpdateAnimationStates();
     }
 
     private void ApplyWindowMode(bool fullscreen)
@@ -149,19 +152,18 @@ public partial class MainWindow : Window
             _entrancePlayed = true;
             PlayEntranceAnimation();
         }
-        UpdateStatusDotPulse();
         UpdateRefreshSpin();
-        UpdateLogoSheenState();
+        UpdateAnimationStates();
     }
 
     private void OnWindowStateChanged(object? sender, EventArgs e)
     {
-        UpdateLogoSheenState();
+        UpdateAnimationStates();
     }
 
     private void OnWindowIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        UpdateLogoSheenState();
+        UpdateAnimationStates();
     }
 
     private void OnSystemPowerModeChanged(object sender, PowerModeChangedEventArgs e)
@@ -177,8 +179,25 @@ public partial class MainWindow : Window
 
         if (!_disposed && !Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
         {
-            Dispatcher.BeginInvoke(UpdateLogoSheenState);
+            Dispatcher.BeginInvoke(UpdateAnimationStates);
         }
+    }
+
+    private bool CanRunUiAnimations()
+    {
+        return !_disposed
+               && IsLoaded
+               && IsVisible
+               && WindowState != WindowState.Minimized
+               && !_isSystemSuspended;
+    }
+
+    private void UpdateAnimationStates()
+    {
+        var canAnimate = CanRunUiAnimations();
+        _viewModel.SetAnimationsEnabled(canAnimate);
+        UpdateStatusDotPulse();
+        UpdateLogoSheenState();
     }
 
     /// <summary>
@@ -318,14 +337,15 @@ public partial class MainWindow : Window
     {
         var cards = new UIElement[]
         {
-            CardAnunciados,
             CardEstoque,
             CardValorEstoque,
             CardVendasMes,
             CardPreparacao,
+            CardVendasHistorico,
             CardAtencao,
-            CardWhatsapp,
+            CardUltimosAnunciados,
             CardCanalSite,
+            CardWhatsapp,
             CardCanalFacebook,
             CardCanalOlx,
             CardCanalInstagram
@@ -333,12 +353,12 @@ public partial class MainWindow : Window
 
         var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
         ease.Freeze();
-        var duration = TimeSpan.FromMilliseconds(340);
+        var duration = TimeSpan.FromMilliseconds(320);
 
         for (var i = 0; i < cards.Length; i++)
         {
             var card = cards[i];
-            var delay = TimeSpan.FromMilliseconds(i * 32);
+            var delay = TimeSpan.FromMilliseconds(i * 28);
 
             card.Opacity = 0;
             var fadeAnim = new DoubleAnimation(0, 1, duration)
@@ -347,6 +367,7 @@ public partial class MainWindow : Window
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
             };
+            Timeline.SetDesiredFrameRate(fadeAnim, 30);
             fadeAnim.Completed += (_, _) =>
             {
                 card.Opacity = 1;
@@ -356,13 +377,14 @@ public partial class MainWindow : Window
 
             if (card.RenderTransform is TranslateTransform transform)
             {
-                transform.Y = 12;
-                var slideAnim = new DoubleAnimation(12, 0, duration)
+                transform.Y = 10;
+                var slideAnim = new DoubleAnimation(10, 0, duration)
                 {
                     BeginTime = delay,
                     EasingFunction = ease,
                     FillBehavior = FillBehavior.HoldEnd
                 };
+                Timeline.SetDesiredFrameRate(slideAnim, 30);
                 slideAnim.Completed += (_, _) =>
                 {
                     transform.Y = 0;
@@ -382,15 +404,21 @@ public partial class MainWindow : Window
 
         Dispatcher.BeginInvoke(() =>
         {
+            if (!CanRunUiAnimations())
+            {
+                return;
+            }
+
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
             ease.Freeze();
-            var duration = TimeSpan.FromMilliseconds(240);
+            var duration = TimeSpan.FromMilliseconds(260);
 
-            var fadeAnim = new DoubleAnimation(0.45, 1.0, duration)
+            var fadeAnim = new DoubleAnimation(0.58, 1.0, duration)
             {
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
             };
+            Timeline.SetDesiredFrameRate(fadeAnim, 30);
             fadeAnim.Completed += (_, _) =>
             {
                 target.Opacity = 1.0;
@@ -405,6 +433,7 @@ public partial class MainWindow : Window
                     EasingFunction = ease,
                     FillBehavior = FillBehavior.HoldEnd
                 };
+                Timeline.SetDesiredFrameRate(slideAnim, 30);
                 slideAnim.Completed += (_, _) =>
                 {
                     transform.Y = 0;
@@ -487,7 +516,7 @@ public partial class MainWindow : Window
 
     private void UpdateStatusDotPulse()
     {
-        if (_viewModel.IsStatusPulseActive)
+        if (_viewModel.IsStatusPulseActive && CanRunUiAnimations())
         {
             var pulse = new DoubleAnimation(1.0, 0.38, TimeSpan.FromMilliseconds(1500))
             {
@@ -495,6 +524,7 @@ public partial class MainWindow : Window
                 RepeatBehavior = RepeatBehavior.Forever,
                 EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
             };
+            Timeline.SetDesiredFrameRate(pulse, 20);
             StatusDot.BeginAnimation(OpacityProperty, pulse);
         }
         else
@@ -506,12 +536,13 @@ public partial class MainWindow : Window
 
     private void UpdateRefreshSpin()
     {
-        if (_viewModel.IsRefreshing)
+        if (_viewModel.IsRefreshing && CanRunUiAnimations())
         {
             var spin = new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(850))
             {
                 RepeatBehavior = RepeatBehavior.Forever
             };
+            Timeline.SetDesiredFrameRate(spin, 30);
             RefreshIconRotate.BeginAnimation(RotateTransform.AngleProperty, spin);
         }
         else
@@ -664,6 +695,7 @@ public partial class MainWindow : Window
         }
 
         _disposed = true;
+        _viewModel.SetAnimationsEnabled(false);
         StopLogoSheenImmediately();
         _logoSheenTimer.Tick -= OnLogoSheenTimerTick;
         if (_logoSheenStoryboard != null)
