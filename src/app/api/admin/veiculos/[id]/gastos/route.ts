@@ -11,7 +11,17 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const vehicle = await prisma.vehicle.findUnique({
     where: { id },
-    include: { costs: true, sale: { select: { salePrice: true } } },
+    include: {
+      costs: {
+        select: {
+          kind: true,
+          description: true,
+          amount: true,
+          incurredAt: true,
+        },
+      },
+      sale: { select: { salePrice: true } },
+    },
   });
   if (!vehicle) return new Response("Veículo não encontrado.", { status: 404, headers });
   const order = VEHICLE_COST_KINDS.map((item) => item.value as string);
