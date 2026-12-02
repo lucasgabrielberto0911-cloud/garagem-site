@@ -13,7 +13,7 @@ function schemaTypes(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : typeof value === "string" ? [value] : [];
 }
 
-function findVehicleSchema(schemas: Array<Record<string, any>>) {
+function findVehicleSchema<T extends { "@type"?: unknown }>(schemas: T[]): T {
   const vehicle = schemas.find((schema) => {
     const types = schemaTypes(schema["@type"]);
     return types.includes("Car") || types.includes("Motorcycle");
