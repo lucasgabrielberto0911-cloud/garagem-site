@@ -173,3 +173,14 @@ export async function checkPhotoJpgRateLimit(key: string) {
     failClosed: true,
   });
 }
+
+const CLAW_GASTOS_WINDOW_MS = 10 * 60 * 1000;
+const CLAW_GASTOS_MAX = 60;
+
+/** Limita tentativas por IP na API interna de gastos (inclusive falhas de autenticação). */
+export async function checkClawGastosRateLimit(key: string) {
+  return checkDistributedRateLimit(`claw-gastos:${key}`, {
+    windowMs: CLAW_GASTOS_WINDOW_MS,
+    max: CLAW_GASTOS_MAX,
+  });
+}
