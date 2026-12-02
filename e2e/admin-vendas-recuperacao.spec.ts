@@ -23,7 +23,7 @@ const test = base.extend<{ vehicle: { id: string; model: string } }>({
     } });
     try {
       await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.18.${randomInt(256)}.${randomInt(1, 255)}` });
-      const login = await page.request.post("/api/auth/login", { data: { email, password } });
+      const login = await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } });
       expect(login.ok()).toBeTruthy();
       const cookie = login.headers()["set-cookie"].split(";")[0];
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -128,21 +128,21 @@ test("falha simples fecha confirmação, mantém veículo e permite tentar novam
   await expect(dialog).toBeHidden();
 });
 
-test("API completa registra comprador, valor e pós-venda atomicamente", async ({ page, vehicle }) => {
-  const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { data: {
+test("API completa registra comprador, valor e pós-venda atomicamente", async ({ page, vehicle, baseURL }) => {
+  const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { headers: { Origin: baseURL! }, data: {
     buyerName: "Comprador de teste", buyerPhone: "27988887777", salePrice: 78000, paymentMethod: "Pix",
   } });
   expect(response.status()).toBe(200);
   const sale = await expectSale(vehicle.id, 78000);
   expect((await response.json()).saleId).toBe(sale.id);
-  expect((await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { data: {} })).status()).toBe(409);
+  expect((await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { headers: { Origin: baseURL! }, data: {} })).status()).toBe(409);
   expect(await db.sale.count({ where: { vehicleId: vehicle.id } })).toBe(1);
 });
 
-test("venda rápida reaproveita cliente de mesmo nome e telefone, sem duplicar", async ({ page, vehicle }) => {
+test("venda rápida reaproveita cliente de mesmo nome e telefone, sem duplicar", async ({ page, vehicle, baseURL }) => {
   const phone = `279${randomInt(10_000_000, 99_999_999)}`;
   const existing = await db.customer.create({ data: { name: "Comprador de teste", phone } });
-  const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { data: {
+  const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { headers: { Origin: baseURL! }, data: {
     buyerName: "Comprador de teste", buyerPhone: phone, salePrice: 78000, paymentMethod: "Pix",
   } });
   expect(response.status()).toBe(200);
@@ -150,11 +150,11 @@ test("venda rápida reaproveita cliente de mesmo nome e telefone, sem duplicar",
   expect((await db.sale.findUniqueOrThrow({ where: { vehicleId: vehicle.id } })).customerId).toBe(existing.id);
 });
 
-test("venda rápida com telefone de outro nome é recusada e manda para o assistente", async ({ page, vehicle }) => {
+test("venda rápida com telefone de outro nome é recusada e manda para o assistente", async ({ page, vehicle, baseURL }) => {
   const phone = `279${randomInt(10_000_000, 99_999_999)}`;
   const other = await db.customer.create({ data: { name: "Outra pessoa de teste", phone } });
   try {
-    const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { data: {
+    const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { headers: { Origin: baseURL! }, data: {
       buyerName: "Comprador de teste", buyerPhone: phone, salePrice: 78000, paymentMethod: "Pix",
     } });
     expect(response.status()).toBe(409);
@@ -166,11 +166,11 @@ test("venda rápida com telefone de outro nome é recusada e manda para o assist
   }
 });
 
-test("reserva com sinal na venda rápida manda para o assistente", async ({ page, vehicle }) => {
+test("reserva com sinal na venda rápida manda para o assistente", async ({ page, vehicle, baseURL }) => {
   const customer = await db.customer.create({ data: { name: "Reserva de teste", phone: `279${randomInt(10_000_000, 99_999_999)}` } });
   await db.vehicleReservation.create({ data: { vehicleId: vehicle.id, customerId: customer.id, deposit: 1000, expiresAt: new Date(Date.now() + 86_400_000) } });
   try {
-    const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { data: {} });
+    const response = await page.request.patch(`/api/admin/vehicles/${vehicle.id}/sell`, { headers: { Origin: baseURL! }, data: {} });
     expect(response.status()).toBe(409);
     expect(await response.json()).toMatchObject({ ok: false, nextUrl: `/admin/vendas/nova?veiculo=${vehicle.id}` });
     expect(await db.sale.count({ where: { vehicleId: vehicle.id } })).toBe(0);
