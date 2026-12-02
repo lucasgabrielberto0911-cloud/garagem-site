@@ -237,6 +237,7 @@ const test = base.extend<{ seed: FixtureData }>({
 
       const login = await page.request.post("/api/auth/login", {
         data: { email, password },
+        headers: { Origin: baseURL! },
       });
       expect(login.status()).toBe(200);
       const setCookie = login.headers()["set-cookie"];

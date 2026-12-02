@@ -13,7 +13,7 @@ const prisma = new PrismaClient();
 const vehicleId = "cmubrhzwf0000l304geveibp1";
 
 test.beforeEach(async ({ request, context, baseURL }) => {
-  const login = await request.post("/api/auth/login", { data: { email: "audit@local.test", password: "audit-local-123" } });
+  const login = await request.post("/api/auth/login", { data: { email: "audit@local.test", password: "audit-local-123" }, headers: { Origin: baseURL! } });
   expect(login.ok()).toBeTruthy();
   const cookie = login.headers()["set-cookie"].split(";")[0];
   await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -167,7 +167,7 @@ test("alerta muda com o hash e a sessão antiga é rejeitada sem cache de autent
     name: "Teste de cache de senha", email: "cache-senha@local.test", passwordHash: await bcrypt.hash("troque-esta-senha", 10),
   } });
   const login = async (password: string) => {
-    const response = await page.request.post("/api/auth/login", { data: { email: admin.email, password } });
+    const response = await page.request.post("/api/auth/login", { data: { email: admin.email, password }, headers: { Origin: baseURL! } });
     expect(response.ok()).toBeTruthy();
     const cookie = response.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);

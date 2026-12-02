@@ -18,7 +18,7 @@ const test = base.extend<{
   };
 }>({
   fixture: [
-    async ({ page }, executar) => {
+    async ({ page, baseURL }, executar) => {
       const prefix = `CatE2E-${randomUUID().slice(0, 8)}`;
       const email = `cat-${randomUUID()}@local.test`;
       const password = "senha-local-catalogo-123";
@@ -136,6 +136,7 @@ const test = base.extend<{
         );
         const login = await page.request.post("/api/auth/login", {
           data: { email, password },
+          headers: { Origin: baseURL! },
         });
         expect(login.status()).toBe(200);
         const cookie = (await page.context().cookies()).find(
