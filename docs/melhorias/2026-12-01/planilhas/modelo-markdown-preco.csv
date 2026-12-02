@@ -1,0 +1,5 @@
+id_interno;dias_em_estoque;faixa;preco_atual_brl;piso_custo_brl;fipe_salva_brl;corte_sugerido_pct;preco_sugerido_brl;preco_sugerido_psicologico_brl;atravessa_faixa_busca;financiamento_publico;parcela_na_planilha;aplicar_sem_humano
+v-001;12;0-30;45900;41200;46800;0;45900;45900;nao;em até 60x;nunca;nao
+v-002;41;31-45;52900;46800;51500;4;50784;49900;sim;em até 60x;nunca;nao
+v-003;55;46-60;47900;43100;49200;7;44547;44900;sim;em até 60x;nunca;nao
+v-004;75;60+;78900;71200;81200;10;71010;69900;sim;em até 60x;nunca;nao
