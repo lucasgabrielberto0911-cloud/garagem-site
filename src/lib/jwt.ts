@@ -19,6 +19,8 @@ export async function signToken(
 export async function verifyToken<T extends JWTPayload = JWTPayload>(
   token: string,
 ) {
-  const { payload } = await jwtVerify(token, await getSecretKey());
+  const { payload } = await jwtVerify(token, await getSecretKey(), {
+    algorithms: ["HS256"],
+  });
   return payload as T;
 }

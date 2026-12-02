@@ -55,7 +55,7 @@ export async function proxy(request: NextRequest) {
   }
 
   try {
-    await jwtVerify(token, await getJwtSecret());
+    await jwtVerify(token, await getJwtSecret(), { algorithms: ["HS256"] });
     return NextResponse.next();
   } catch {
     if (isAdminApi) {

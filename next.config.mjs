@@ -81,7 +81,10 @@ const nextConfig = {
         value: "camera=(), microphone=(), geolocation=()",
       },
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
-      { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+      {
+        key: "Content-Security-Policy",
+        value: "frame-ancestors 'self'; base-uri 'none'; object-src 'none'",
+      },
     ];
     const immutable = [
       {

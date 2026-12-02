@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { prisma } from "@/lib/prisma";
@@ -17,6 +18,13 @@ export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!hasTrustedMutationOrigin(request)) {
+    return NextResponse.json(
+      { ok: false, message: "Origem da solicitação inválida." },
+      { status: 403, headers },
+    );
+  }
+
   const session = await getSession();
   if (!session) {
     return NextResponse.json(
