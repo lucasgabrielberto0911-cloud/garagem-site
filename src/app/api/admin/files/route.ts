@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import {
   VEHICLE_DOCS_BUCKET,
   ensurePrivateDocsBucket,
@@ -29,7 +29,7 @@ function extensionFromName(name: string) {
 }
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request)) {
+  if (!hasTrustedMutationOrigin(request)) {
     return NextResponse.json({ error: "Origem inválida." }, { status: 403, headers });
   }
 

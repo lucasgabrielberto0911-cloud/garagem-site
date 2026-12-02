@@ -1,4 +1,4 @@
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import {
@@ -19,7 +19,7 @@ const types: Record<string, string> = {
 };
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request))
+  if (!hasTrustedMutationOrigin(request))
     return NextResponse.json({}, { status: 403, headers });
   if (!(await getSession()))
     return NextResponse.json(

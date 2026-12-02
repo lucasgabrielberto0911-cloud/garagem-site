@@ -1,4 +1,4 @@
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -44,14 +44,14 @@ export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  if (!hasTrustedMutationOrigin(request))
+    return NextResponse.json({}, { status: 403, headers });
   const session = await getSession();
   if (!session)
     return NextResponse.json(
       { error: "Sessão expirada. Entre novamente em outra aba." },
       { status: 401, headers },
     );
-  if (!isSameOriginRequest(request))
-    return NextResponse.json({}, { status: 403, headers });
 
   try {
     const { id } = await params;

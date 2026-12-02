@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { prisma } from "@/lib/prisma";
 import {
@@ -12,9 +12,9 @@ import { isVehicleCuid } from "@/lib/vehicle-slug";
 const headers = { "Cache-Control": "private, no-store" };
 
 export async function POST(request: Request) {
+  if (!hasTrustedMutationOrigin(request)) return NextResponse.json({}, { status: 403, headers });
   const session = await getSession();
   if (!session) return NextResponse.json({}, { status: 401, headers });
-  if (!isSameOriginRequest(request)) return NextResponse.json({}, { status: 403, headers });
   try {
     const body = await request.json();
     if (!body || typeof body !== "object" || typeof body.leadId !== "string" || typeof body.vehicleId !== "string" || !isVehicleCuid(body.leadId) || !isVehicleCuid(body.vehicleId)) {
