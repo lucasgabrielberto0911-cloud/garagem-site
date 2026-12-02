@@ -1,5 +1,5 @@
 import { safeAdminDraftPayload } from "@/lib/sale-draft";
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { withAdminStorageLock } from "@/lib/admin-storage-lock";
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
@@ -84,6 +84,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  if (!hasTrustedMutationOrigin(request))
+    return NextResponse.json({}, { status: 403, headers });
   const session = await getSession();
   if (!session)
     return NextResponse.json(
@@ -93,8 +95,6 @@ export async function POST(request: Request) {
       },
       { status: 401, headers },
     );
-  if (!isSameOriginRequest(request))
-    return NextResponse.json({}, { status: 403, headers });
 
   const raw = await request.text();
   if (raw.length > 128000)
@@ -236,10 +236,10 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  if (!hasTrustedMutationOrigin(request))
+    return NextResponse.json({}, { status: 403, headers });
   const session = await getSession();
   if (!session) return NextResponse.json({}, { status: 401, headers });
-  if (!isSameOriginRequest(request))
-    return NextResponse.json({}, { status: 403, headers });
 
   try {
     const key = new URL(request.url).searchParams.get("key") || "";

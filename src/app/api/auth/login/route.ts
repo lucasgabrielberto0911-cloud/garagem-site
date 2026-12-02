@@ -1,4 +1,4 @@
-import { isSameOriginRequest } from "@/lib/admin-request-origin";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/prisma";
@@ -11,13 +11,20 @@ import { ensureDefaultAdmin } from "@/lib/ensure-admin";
 import { checkLoginRateLimit, clearLoginRateLimit } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
-  if (!isSameOriginRequest(request))
+  if (!hasTrustedMutationOrigin(request))
     return NextResponse.json({ error: "Acesso inválido." }, { status: 403 });
   try {
-    const type = request.headers.get("content-type") || "";
-    const body = await (type.includes("application/json")
-      ? request.json()
-      : request.formData().then((data) => Object.fromEntries(data))).catch(() => null);
+    const mediaType = (request.headers.get("content-type") || "")
+      .split(";")[0]
+      ?.trim()
+      .toLowerCase();
+    if (mediaType !== "application/json") {
+      return NextResponse.json(
+        { error: "Envie os dados de acesso em JSON." },
+        { status: 400 },
+      );
+    }
+    const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json({ error: "Informe email e senha válidos." }, { status: 400 });
     }

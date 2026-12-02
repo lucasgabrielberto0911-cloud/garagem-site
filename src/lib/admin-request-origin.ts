@@ -1,5 +1,14 @@
+function hasAllowedFetchSite(request: Request, strict: boolean) {
+  const fetchSite = request.headers.get("sec-fetch-site")?.trim().toLowerCase();
+  if (!fetchSite) return true;
+  return strict
+    ? fetchSite === "same-origin"
+    : fetchSite === "same-origin" || fetchSite === "none";
+}
+
 /** Usa o Host recebido: o URL interno pode ser localhost atrás do proxy. */
 export function isSameOriginRequest(request: Request) {
+  if (!hasAllowedFetchSite(request, false)) return false;
   const origin = request.headers.get("origin");
   if (!origin) return true;
   try {
@@ -14,5 +23,9 @@ export function isSameOriginRequest(request: Request) {
 }
 
 export function hasTrustedMutationOrigin(request: Request) {
-  return Boolean(request.headers.get("origin") && isSameOriginRequest(request));
+  return Boolean(
+    hasAllowedFetchSite(request, true) &&
+      request.headers.get("origin") &&
+      isSameOriginRequest(request),
+  );
 }
