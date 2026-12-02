@@ -1,0 +1,60 @@
+name: Backup Drill (CI sintético, sem produção)
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/backup/**"
+      - ".github/workflows/backup-drill-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  backup-drill:
+    name: Testes unitários + drill backup→restore em Postgres efêmero
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar cliente PostgreSQL 17 (pg_dump / psql)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates gnupg
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+      - run: npm ci
+      - name: Testes unitários e ciclo criptográfico (sem banco)
+        run: npx tsx --test scripts/backup/backup.test.ts
+      - name: Criar bancos descartáveis (origem sintética e destino do restore)
+        env:
+          PGHOST: 127.0.0.1
+          PGPORT: "5432"
+          PGUSER: postgres
+          PGPASSWORD: postgres
+        run: |
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE drill_source;"
+          psql -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE drill_target;"
+      - name: Drill ponta a ponta (pg_dump → gpg → sha256 → restore → manifesto)
+        env:
+          DRILL_SOURCE_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/drill_source
+          DRILL_TARGET_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/drill_target
+        run: npx tsx scripts/backup/drill-e2e.ts

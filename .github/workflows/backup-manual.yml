@@ -1,0 +1,124 @@
+name: Backup Lógico Manual (DESLIGADO por padrão)
+
+# =============================================================================
+# ATENÇÃO — LEIA ANTES DE LIGAR ESTE WORKFLOW
+# =============================================================================
+# 1. Por padrão este workflow está DESLIGADO: só roda via disparo manual
+#    (workflow_dispatch) com confirmação explícita. O agendamento (schedule)
+#    está comentado de propósito.
+# 2. A recomendação principal de docs/operacao/backup-banco.md é rodar o backup
+#    no NOTEBOOK DA LOJA (HD externo BitLocker + off-site), sem colocar a senha
+#    do banco de produção no GitHub Actions.
+# 3. NUNCA adicione `actions/upload-artifact` aqui: artefatos do GitHub Actions
+#    NÃO são destino privado (qualquer pessoa/token com leitura do repo pode
+#    baixar) e violam boas práticas de isolamento LGPD. Este workflow exige
+#    envio criptografado com `age` (chave pública) para um destino externo
+#    privado configurado via `rclone`.
+# 4. Nenhum secret foi criado automaticamente. Para habilitar, o Lucas precisa
+#    criar os secrets abaixo em Settings → Secrets and variables → Actions:
+#      - BACKUP_DATABASE_URL        (preferencialmente role Postgres SOMENTE LEITURA, porta 5432)
+#      - BACKUP_AGE_RECIPIENT       (chave PÚBLICA `age1...`; a privada fica só no cofre!)
+#      - BACKUP_OFFSITE_REMOTE      (ex.: `b2-crypt:garagem-backups/pg` ou `gdrive-crypt:...`)
+#      - BACKUP_RCLONE_CONF_B64     (conteúdo do rclone.conf privado em base64)
+# =============================================================================
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmar_execucao:
+        description: 'Digite "CONFIRMO-BACKUP-CRIPTOGRAFADO" para executar'
+        required: true
+        type: string
+      dry_run:
+        description: "Apenas validar configuração sem gerar/enviar backup"
+        required: false
+        default: true
+        type: boolean
+  # Para agendar diariamente às 02:30 (horário de Brasília = 05:30 UTC),
+  # descomente as duas linhas abaixo SOMENTE depois de configurar os secrets
+  # e validar o primeiro drill de restauração:
+  # schedule:
+  #   - cron: "30 5 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-logico-offsite
+  cancel-in-progress: false
+
+jobs:
+  backup-offsite:
+    name: Dump lógico criptografado (age) → destino off-site privado
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Conferir confirmação manual
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "${{ inputs.confirmar_execucao }}" != "CONFIRMO-BACKUP-CRIPTOGRAFADO" ]; then
+            echo "Execução cancelada: confirmação não corresponde a CONFIRMO-BACKUP-CRIPTOGRAFADO."
+            exit 1
+          fi
+
+      - name: Validar presença obrigatória dos secrets externos (fail-closed)
+        env:
+          HAS_DB: ${{ secrets.BACKUP_DATABASE_URL != '' }}
+          HAS_AGE: ${{ secrets.BACKUP_AGE_RECIPIENT != '' }}
+          HAS_REMOTE: ${{ secrets.BACKUP_OFFSITE_REMOTE != '' }}
+          HAS_RCLONE: ${{ secrets.BACKUP_RCLONE_CONF_B64 != '' }}
+        run: |
+          missing=0
+          [ "$HAS_DB" = "true" ] || { echo "Falta secret BACKUP_DATABASE_URL"; missing=1; }
+          [ "$HAS_AGE" = "true" ] || { echo "Falta secret BACKUP_AGE_RECIPIENT"; missing=1; }
+          [ "$HAS_REMOTE" = "true" ] || { echo "Falta secret BACKUP_OFFSITE_REMOTE"; missing=1; }
+          [ "$HAS_RCLONE" = "true" ] || { echo "Falta secret BACKUP_RCLONE_CONF_B64"; missing=1; }
+          if [ "$missing" -ne 0 ]; then
+            echo "Configure todos os secrets antes de rodar. Veja docs/operacao/backup-banco.md."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar cliente PostgreSQL 17, age e rclone
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-common ca-certificates gnupg age rclone
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y postgresql-client-17
+
+      - run: npm ci
+
+      - name: Executar backup criptografado e enviar ao destino off-site privado
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          BACKUP_OFFSITE_REMOTE: ${{ secrets.BACKUP_OFFSITE_REMOTE }}
+          BACKUP_RCLONE_CONF_B64: ${{ secrets.BACKUP_RCLONE_CONF_B64 }}
+          BACKUP_CRYPTO_TOOL: age
+          BACKUP_DB_ENGINE: pg_dump
+          DRY_RUN: ${{ inputs.dry_run == true && '1' || '0' }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          chmod 700 "$WORK_DIR"
+          trap 'rm -rf "$WORK_DIR"' EXIT
+
+          RCLONE_CONF="$WORK_DIR/rclone.conf"
+          printf '%s' "$BACKUP_RCLONE_CONF_B64" | base64 -d > "$RCLONE_CONF"
+          chmod 600 "$RCLONE_CONF"
+
+          export BACKUP_LOCAL_DIR="$WORK_DIR/out"
+          export BACKUP_RCLONE_CONFIG="$RCLONE_CONF"
+          mkdir -p "$BACKUP_LOCAL_DIR"
+
+          if [ "$DRY_RUN" = "1" ]; then
+            npx tsx scripts/backup/run-backup.ts --dry-run
+          else
+            # Storage do Supabase NÃO é baixado no CI (evita egress).
+            npx tsx scripts/backup/run-backup.ts --skip-storage --skip-retention
+          fi
