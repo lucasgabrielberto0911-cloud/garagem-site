@@ -117,13 +117,27 @@ test("getServiceHoursStatus usa overrides do painel por dia da semana e fallback
   assert.equal(saturdayClosed.isOpen, false);
   assert.equal(saturdayClosed.label, "Respondemos das 8h30 às 14h30");
 
-  // Domingo fechado: cai no intervalo útil para o texto de retorno
+  // Domingo fechado: não reaproveita a faixa de outro dia como se valesse hoje
   const sundayClosed = getServiceHoursStatus(
     new Date("2026-12-06T15:00:00Z"),
     custom,
   );
   assert.equal(sundayClosed.isOpen, false);
-  assert.equal(sundayClosed.label, "Respondemos das 9h às 19h");
+  assert.equal(sundayClosed.label, "Fechado hoje");
+  assert.equal(sundayClosed.rangeLabel, "");
+  assert.doesNotMatch(sundayClosed.label, /9h|19h/);
+
+  // Sábado marcado como fechado também responde com texto verdadeiro
+  const saturdayMarkedClosed = getServiceHoursStatus(
+    new Date("2026-12-05T13:00:00Z"),
+    {
+      ...custom,
+      hoursSaturday: "Fechado",
+    },
+  );
+  assert.equal(saturdayMarkedClosed.isOpen, false);
+  assert.equal(saturdayMarkedClosed.label, "Fechado hoje");
+  assert.equal(saturdayMarkedClosed.rangeLabel, "");
 
   // Placeholder inválido no painel cai no expediente padrão da Garagem (8h às 23h)
   assert.equal(
@@ -159,6 +173,22 @@ test("WhatsAppServiceHoursStatus mantém HTML estável no servidor, altura reser
   );
   assert.match(closedHtml, /data-whatsapp-hours-status="closed"/);
   assert.match(closedHtml, /Respondemos das 8h às 23h/);
+
+  const closedDayHtml = renderToStaticMarkup(
+    createElement(WhatsAppServiceHoursStatus, {
+      hours: {
+        hoursWeekdays: "09:00 – 19:00",
+        hoursSaturday: "08:30 – 14:30",
+        hoursSunday: "Fechado",
+      },
+      now: new Date("2026-12-06T15:00:00Z"), // domingo 12:00 BRT
+    }),
+  );
+  assert.match(closedDayHtml, /data-whatsapp-hours-status="closed"/);
+  assert.match(closedDayHtml, /Fechado hoje/);
+  assert.doesNotMatch(closedDayHtml, /Respondemos das 9h às 19h/);
+  assert.match(closedDayHtml, /h-5/);
+  assert.match(closedDayHtml, /whitespace-nowrap/);
 });
 
 test("VehicleMobileBar e bloco desktop da ficha exibem o aviso de expediente junto ao CTA principal", () => {

@@ -4,6 +4,8 @@ export const SERVICE_TIMEZONE = "America/Sao_Paulo" as const;
 
 export const SERVICE_HOURS_OPEN_LABEL = "Atendemos agora" as const;
 
+export const SERVICE_HOURS_CLOSED_DAY_LABEL = "Fechado hoje" as const;
+
 export type ServiceHoursConfig = Partial<
   Pick<SiteConfig, "hours" | "hoursWeekdays" | "hoursSaturday" | "hoursSunday">
 >;
@@ -199,12 +201,20 @@ export function getServiceHoursStatus(
 ): ServiceHoursStatus {
   const { weekday, minutes } = getSaoPauloClockParts(now);
   const { range, closedDay } = resolveDayRange(weekday, config);
+  if (closedDay) {
+    return {
+      isOpen: false,
+      label: SERVICE_HOURS_CLOSED_DAY_LABEL,
+      rangeLabel: "",
+      timeZone: SERVICE_TIMEZONE,
+    };
+  }
+
+  const displayRange = range ?? resolveFallbackRange(config);
   const isOpen =
-    !closedDay &&
     range !== null &&
     minutes >= range.openMinutes &&
     minutes < range.closeMinutes;
-  const displayRange = range ?? resolveFallbackRange(config);
   const rangeLabel = formatServiceHoursRangeLabel(displayRange);
 
   return {
