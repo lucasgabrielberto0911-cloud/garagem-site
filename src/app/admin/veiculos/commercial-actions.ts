@@ -78,7 +78,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
     await prisma.$transaction(async (tx) => {
       // Todas as operações comerciais do veículo compartilham a mesma trava.
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
-      const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, include: { costs: true, sale: true } });
+      const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, include: { costs: { select: { amount: true } }, sale: true } });
       const operation = text("operation");
       if (operation === "reserve") {
         const customer = await tx.customer.findUnique({ where: { id: text("customerId") } });

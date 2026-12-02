@@ -78,10 +78,29 @@ export default async function EditVehiclePage({
       },
     }),
     view === "operacao" || view === "venda"
-      ? prisma.vehicleCost.findMany({
-          where: { vehicleId: id },
-          orderBy: { incurredAt: "desc" },
-        })
+      ? prisma.vehicleCost
+          .findMany({
+            where: { vehicleId: id },
+            orderBy: { incurredAt: "desc" },
+            select: {
+              id: true,
+              vehicleId: true,
+              kind: true,
+              description: true,
+              amount: true,
+              incurredAt: true,
+              receiptUrl: true,
+              receiptName: true,
+              createdAt: true,
+            },
+          })
+          .then((rows) =>
+            rows.map((row) => ({
+              ...row,
+              idempotencyKey: null,
+              payloadHash: null,
+            })),
+          )
       : Promise.resolve([]),
     view === "operacao"
       ? prisma.vehicleDocument.findMany({

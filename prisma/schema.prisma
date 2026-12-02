@@ -114,17 +114,21 @@ model Photo {
 }
 
 model VehicleCost {
-  id          String   @id @default(cuid())
-  vehicleId   String
-  vehicle     Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  id             String   @id @default(cuid())
+  vehicleId      String
+  vehicle        Vehicle  @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
   /** despachante | documentacao | ipva | mecanica | estetica | transporte | laudo | outro */
-  kind        String
-  description String   @default("")
-  amount      Float
-  incurredAt  DateTime @default(now())
-  receiptUrl  String?
-  receiptName String?
-  createdAt   DateTime @default(now())
+  kind           String
+  description    String   @default("")
+  amount         Float
+  incurredAt     DateTime @default(now())
+  receiptUrl     String?
+  receiptName    String?
+  /** Chave de idempotência para lançamentos via API interna do Claw. */
+  idempotencyKey String?  @unique
+  /** SHA-256 canônico do payload associado à idempotencyKey (409 se divergir). */
+  payloadHash    String?
+  createdAt      DateTime @default(now())
 
   @@index([vehicleId, incurredAt])
 }

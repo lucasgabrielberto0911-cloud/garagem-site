@@ -6,8 +6,7 @@ import { deleteUnusedAdminFiles } from "@/lib/admin-file-references";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { businessDay } from "@/lib/admin-date";
 
-import { revalidatePath } from "next/cache";
-import { expireAdminData } from "@/lib/admin-revalidate";
+import { revalidateAdminVehicle } from "@/lib/admin-revalidate";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -32,9 +31,7 @@ async function requireAdmin() {
 }
 
 function revalidateVehicle(id: string) {
-  expireAdminData();
-  revalidatePath("/admin/veiculos");
-  revalidatePath(`/admin/veiculos/${id}`);
+  revalidateAdminVehicle(id);
 }
 
 export async function updateVehicleOps(
@@ -137,6 +134,7 @@ export async function addVehicleCost(
           receiptUrl,
           receiptName,
         },
+        select: { id: true },
       }),
     );
   } catch (error) {
@@ -160,7 +158,10 @@ export async function deleteVehicleCost(
       select: { id: true, receiptUrl: true },
     });
     if (!existing) return { ok: false, message: "Custo não encontrado." };
-    await prisma.vehicleCost.delete({ where: { id: costId } });
+    await prisma.vehicleCost.delete({
+      where: { id: costId },
+      select: { id: true },
+    });
     await deleteUnusedAdminFiles([existing.receiptUrl]);
   } catch (error) {
     console.error(error);
