@@ -251,6 +251,7 @@ test("o card completo tem um link para a ficha e uma ação separada para o What
   assert.doesNotMatch(main, /Tenho interesse|<button|wa\.me/);
   assert.match(html, /href="https:\/\/wa\.me\/5527996330706\?/);
   assert.match(html, />Tenho interesse<\/a>/);
+  assert.match(html, /!whitespace-normal/);
   assert.doesNotMatch(html, /Ver ficha|Atualizado|Consignado|99956/);
 });
 
