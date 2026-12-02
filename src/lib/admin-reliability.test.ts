@@ -223,10 +223,25 @@ test("origem considera o Host público atrás do proxy e rejeita outra origem", 
 });
 
 test("mutação autenticada exige Origin válido e da mesma origem", () => {
-  const request = (origin?: string) => new Request("https://garagem.test/api/upload", {
-    headers: { host: "garagem.test", ...(origin ? { origin } : {}) },
-  });
+  const request = (origin?: string, secFetchSite?: string) =>
+    new Request("https://garagem.test/api/upload", {
+      headers: {
+        host: "garagem.test",
+        ...(origin ? { origin } : {}),
+        ...(secFetchSite ? { "sec-fetch-site": secFetchSite } : {}),
+      },
+    });
   assert.equal(hasTrustedMutationOrigin(request()), false);
   assert.equal(hasTrustedMutationOrigin(request("https://atacante.test")), false);
   assert.equal(hasTrustedMutationOrigin(request("https://garagem.test")), true);
+  assert.equal(hasTrustedMutationOrigin(request("https://garagem.test", "same-origin")), true);
+  assert.equal(hasTrustedMutationOrigin(request("https://garagem.test", "SAME-ORIGIN")), true);
+  assert.equal(hasTrustedMutationOrigin(request("https://garagem.test", "cross-site")), false);
+  assert.equal(hasTrustedMutationOrigin(request("https://garagem.test", "same-site")), false);
+  assert.equal(hasTrustedMutationOrigin(request("https://garagem.test", "none")), false);
+  assert.equal(hasTrustedMutationOrigin(request(undefined, "same-origin")), false);
+  assert.equal(isSameOriginRequest(request(undefined, "cross-site")), false);
+  assert.equal(isSameOriginRequest(request(undefined, "same-site")), false);
+  assert.equal(isSameOriginRequest(request(undefined, "same-origin")), true);
+  assert.equal(isSameOriginRequest(request(undefined, "none")), true);
 });

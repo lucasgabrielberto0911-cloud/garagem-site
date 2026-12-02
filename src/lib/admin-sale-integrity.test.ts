@@ -179,11 +179,36 @@ test("recibo parcial ligado à venda não exige valor integral", async () => {
   assert.equal((await commercial.saveCommercial(vehicleId, documentForm("1.000,00", "recibo"))).ok, true);
 });
 
-async function patch(body: unknown = {}) {
+async function patch(
+  body: unknown = {},
+  extraHeaders?: Record<string, string | undefined>,
+) {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Origin: "http://localhost",
+  };
+  for (const [key, value] of Object.entries(extraHeaders ?? {})) {
+    if (value === undefined) delete headers[key];
+    else headers[key] = value;
+  }
   return sell.PATCH(new Request("http://localhost/api/admin/vehicles/teste/sell", {
-    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    method: "PATCH", headers, body: JSON.stringify(body),
   }), { params: Promise.resolve({ id: vehicleId }) });
 }
+test("PATCH de venda rejeita ausência de Origin, Origin externo e Sec-Fetch-Site hostil antes da transação", async () => {
+  for (const headers of [
+    { Origin: undefined },
+    { Origin: "https://atacante.test" },
+    { Origin: "http://localhost", "Sec-Fetch-Site": "cross-site" },
+    { Origin: "http://localhost", "Sec-Fetch-Site": "same-site" },
+  ] as Array<Record<string, string | undefined>>) {
+    const response = await patch({}, headers);
+    assert.equal(response.status, 403);
+    assert.equal(response.headers.get("Cache-Control"), "private, no-store");
+    assert.equal(state.calls.length, 0);
+    untouched();
+  }
+});
 for (const mode of ["simples", "completa"]) {
   test(`falha interna da venda ${mode} retorna mensagem própria e não grava`, async () => {
     state.onLock = () => { throw new Error("detalhe privado do banco"); };

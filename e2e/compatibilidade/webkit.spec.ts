@@ -40,7 +40,7 @@ test("cadastro mantém o preenchimento ao recusar saída pelo navegador", async 
   const password = "senha-ficticia-webkit";
   const admin = await db.admin.create({ data: { name: "Teste WebKit", email, passwordHash: await bcrypt.hash(password, 4) } });
   try {
-    const login = await page.request.post("/api/auth/login", { data: { email, password } });
+    const login = await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } });
     expect(login.status()).toBe(200);
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
