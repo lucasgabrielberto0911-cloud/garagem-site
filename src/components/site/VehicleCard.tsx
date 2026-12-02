@@ -223,8 +223,8 @@ export function VehicleCard({
         ) : vehicle.status !== "vendido" ? (
           <VehicleCardWhatsApp
             showOnStockList
-            // 2 colunas abaixo de lg: "Tenho interesse" quebra em vez de ser cortado pelo overflow do card.
-            className="max-lg:!whitespace-normal max-lg:!leading-snug"
+            // O CSS do card força nowrap; !whitespace-normal deixa o texto quebrar no celular estreito.
+            className="!whitespace-normal"
             vehicleId={vehicle.id}
             catalog={vehicle.status === "disponivel" && vehicle.catalog === true}
             label={display.fullLabel}
