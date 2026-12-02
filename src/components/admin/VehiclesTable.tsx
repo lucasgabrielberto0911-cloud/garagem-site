@@ -43,10 +43,7 @@ import {
   adminCardMetaLine,
   deleteRequiresTypedConfirm,
 } from "@/lib/admin-list";
-import {
-  calculateParkedDays,
-  resolveVehicleEnteredAt,
-} from "@/lib/admin-parados";
+import { calculateDaysInStock } from "@/lib/admin-parados";
 import {
   classifyStockAgeBand,
   stockAgeBandBadgeClass,
@@ -1536,12 +1533,10 @@ function VehicleAdminCard({
 
   const isActive = vehicle.status !== "vendido";
   const stockDays = isActive
-    ? calculateParkedDays(
-        resolveVehicleEnteredAt({
-          createdAt: vehicle.createdAt,
-          stockEnteredAt: vehicle.stockEnteredAt,
-        }),
-      )
+    ? calculateDaysInStock({
+        createdAt: vehicle.createdAt,
+        stockEnteredAt: vehicle.stockEnteredAt,
+      })
     : null;
   const stockBand =
     stockDays !== null ? classifyStockAgeBand(stockDays) : null;

@@ -11,6 +11,7 @@ import {
   PARKED_VEHICLE_SELECT,
   SITE_VISIT_ACTION,
   SITE_WHATSAPP_ACTION,
+  calculateDaysInStock,
   calculateParkedDays,
   filterParkedVehicles,
   formatFipeComparison,
@@ -55,6 +56,73 @@ test("resolveVehicleEnteredAt prioriza stockEnteredAt quando presente e cai em c
   assert.equal(
     resolveVehicleEnteredAt({ createdAt }).getTime(),
     createdAt.getTime(),
+  );
+  assert.equal(
+    resolveVehicleEnteredAt({ createdAt, stockEnteredAt: "" }).getTime(),
+    createdAt.getTime(),
+  );
+  assert.equal(
+    resolveVehicleEnteredAt({ createdAt, stockEnteredAt: "2026-02-31" }).getTime(),
+    createdAt.getTime(),
+  );
+});
+
+test("calculateDaysInStock unifica stockEnteredAt ?? createdAt e respeita virada do dia em America/Sao_Paulo", () => {
+  // Rascunho criado há 80 dias, mas entrada real no pátio há 10 dias
+  assert.equal(
+    calculateDaysInStock(
+      { createdAt: daysAgo(80), stockEnteredAt: daysAgo(10) },
+      NOW,
+    ),
+    10,
+  );
+  // Sem stockEnteredAt cai em createdAt
+  assert.equal(
+    calculateDaysInStock({ createdAt: daysAgo(25), stockEnteredAt: null }, NOW),
+    25,
+  );
+
+  // Virada do dia em America/Sao_Paulo (-03:00) vs UTC:
+  // 2026-11-01T23:59:59-03:00 já é 2026-11-02T02:59:59Z em UTC, mas ainda é 01/11 em SP.
+  const spEndOfEntryDay = new Date("2026-11-02T02:59:59.000Z");
+  const spMidnightNextDay = new Date("2026-11-02T03:00:00.000Z");
+  assert.equal(
+    calculateDaysInStock(
+      { createdAt: "2026-09-01", stockEnteredAt: "2026-11-01" },
+      spEndOfEntryDay,
+    ),
+    0,
+  );
+  assert.equal(
+    calculateDaysInStock(
+      { createdAt: "2026-09-01", stockEnteredAt: "2026-11-01" },
+      spMidnightNextDay,
+    ),
+    1,
+  );
+
+  // Entrada com hora às 23:30-03:00 (= 02:30Z do dia seguinte em UTC)
+  const enteredLateSp = new Date("2026-11-01T23:30:00-03:00");
+  const enteredLateUtc = new Date("2026-11-02T02:30:00.000Z");
+  const afterMidnightSp = new Date("2026-11-02T00:30:00-03:00");
+  const justBefore24h = new Date("2026-11-02T23:29:59-03:00");
+  const exact24h = new Date("2026-11-02T23:30:00-03:00");
+
+  assert.equal(
+    calculateDaysInStock({ createdAt: enteredLateSp }, afterMidnightSp),
+    0,
+  );
+  assert.equal(
+    calculateDaysInStock({ createdAt: enteredLateSp }, justBefore24h),
+    0,
+  );
+  assert.equal(
+    calculateDaysInStock({ createdAt: enteredLateSp }, exact24h),
+    1,
+  );
+  assert.equal(
+    calculateDaysInStock({ createdAt: enteredLateUtc }, exact24h),
+    1,
   );
 });
 

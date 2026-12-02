@@ -6,14 +6,17 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { ListingQualityCard } from "@/components/admin/ListingQualityCard";
 import { PublishChecklist } from "@/components/admin/PublishChecklist";
 import {
+  daysInStock,
   editListingGapLine,
   editListingGaps,
   formatRelativeUpdatedAt,
+  isStaleListing,
   listingGapBadges,
   publishChecklistItems,
   publishChecklistLine,
   publishMissingItems,
   publishMissingLine,
+  STALE_DAYS,
 } from "./stock-quality";
 
 test("badges de lote apontam cor, fotos e preço sem inventar FIPE", () => {
@@ -341,4 +344,169 @@ test("PublishChecklist e ListingQualityCard renderizam apenas o essencial (regra
   );
   assert.match(detailsHtml, /<details/);
   assert.match(detailsHtml, /poucas fotos/i);
+});
+
+test("daysInStock e isStaleListing usam stockEnteredAt com fallback para createdAt e respeitam virada do dia em America/Sao_Paulo", () => {
+  const DAY_MS = 24 * 60 * 60 * 1000;
+  const now = new Date("2026-12-02T15:00:00.000Z");
+  const daysAgo = (days: number, extraMs = 0) =>
+    new Date(now.getTime() - days * DAY_MS - extraMs);
+
+  // Rascunho criado há 80 dias, mas entrada real há 10 dias -> 10 dias e não stale
+  assert.equal(
+    daysInStock({ createdAt: daysAgo(80), stockEnteredAt: daysAgo(10) }, now),
+    10,
+  );
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: daysAgo(80),
+        stockEnteredAt: daysAgo(10),
+        status: "disponivel",
+      },
+      now,
+    ),
+    false,
+  );
+
+  // Sem stockEnteredAt (null ou undefined) -> usa createdAt
+  assert.equal(
+    daysInStock({ createdAt: daysAgo(61), stockEnteredAt: null }, now),
+    61,
+  );
+  assert.equal(
+    daysInStock({ createdAt: daysAgo(61) }, now),
+    61,
+  );
+  assert.equal(
+    isStaleListing(
+      { createdAt: daysAgo(61), stockEnteredAt: null, status: "disponivel" },
+      now,
+    ),
+    true,
+  );
+
+  // stockEnteredAt vazio ou inválido -> cai em createdAt
+  assert.equal(
+    daysInStock({ createdAt: daysAgo(18), stockEnteredAt: "" }, now),
+    18,
+  );
+  assert.equal(
+    daysInStock({ createdAt: daysAgo(18), stockEnteredAt: "data-invalida" }, now),
+    18,
+  );
+
+  // Disponível na fronteira de STALE_DAYS (60 dias)
+  assert.equal(STALE_DAYS, 60);
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: daysAgo(10),
+        stockEnteredAt: new Date(daysAgo(60).getTime() + 1000),
+        status: "disponivel",
+      },
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: daysAgo(10),
+        stockEnteredAt: daysAgo(60),
+        status: "disponivel",
+      },
+      now,
+    ),
+    true,
+  );
+
+  // Vendido ou reservado nunca é stale
+  assert.equal(
+    isStaleListing(
+      { createdAt: daysAgo(90), stockEnteredAt: daysAgo(75), status: "vendido" },
+      now,
+    ),
+    false,
+  );
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: daysAgo(90),
+        stockEnteredAt: daysAgo(75),
+        status: "reservado",
+      },
+      now,
+    ),
+    false,
+  );
+
+  // Compatibilidade com chamada legada (Date isolada) e data futura nunca negativa
+  assert.equal(daysInStock(daysAgo(12), now), 12);
+  assert.equal(daysInStock(new Date(now.getTime() + DAY_MS), now), 0);
+  assert.equal(isStaleListing(daysAgo(60), "disponivel", now), true);
+  assert.equal(isStaleListing(daysAgo(60), "vendido", now), false);
+
+  // Datas na virada do dia em America/Sao_Paulo (-03:00) vs UTC:
+  // 2026-10-03 + 60 dias = 2026-12-02. Às 23:59:59-03:00 de 01/12 (02:59:59Z de 02/12) ainda são 59 dias.
+  const beforeSpMidnight = new Date("2026-12-02T02:59:59.000Z");
+  const atSpMidnight = new Date("2026-12-02T03:00:00.000Z");
+  assert.equal(
+    daysInStock(
+      { createdAt: "2026-08-01", stockEnteredAt: "2026-10-03" },
+      beforeSpMidnight,
+    ),
+    59,
+  );
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: "2026-08-01",
+        stockEnteredAt: "2026-10-03",
+        status: "disponivel",
+      },
+      beforeSpMidnight,
+    ),
+    false,
+  );
+  assert.equal(
+    daysInStock(
+      { createdAt: "2026-08-01", stockEnteredAt: "2026-10-03" },
+      atSpMidnight,
+    ),
+    60,
+  );
+  assert.equal(
+    isStaleListing(
+      {
+        createdAt: "2026-08-01",
+        stockEnteredAt: "2026-10-03",
+        status: "disponivel",
+      },
+      atSpMidnight,
+    ),
+    true,
+  );
+});
+
+test("ficha do admin e ação comercial buscam apenas stockEnteredAt e usam o helper único daysInStock", () => {
+  const root = new URL("../../", import.meta.url);
+  const editPage = readFileSync(
+    new URL("src/app/admin/veiculos/[id]/page.tsx", root),
+    "utf8",
+  );
+  const commercialActions = readFileSync(
+    new URL("src/app/admin/veiculos/commercial-actions.ts", root),
+    "utf8",
+  );
+
+  // Ficha lê apenas stockEnteredAt de vehicleAcquisitionMetadata e mantém o rótulo intacto
+  assert.match(editPage, /vehicleAcquisitionMetadata[\s\S]*select:\s*\{\s*stockEnteredAt:\s*true\s*\}/);
+  assert.match(editPage, /daysInStock\(\{[\s\S]*createdAt:\s*vehicle\.createdAt[\s\S]*stockEnteredAt:/);
+  assert.match(editPage, /No estoque há \$\{days\} dia\(s\)/);
+
+  // Ação comercial de sugestão de preço usa o mesmo helper único, sem cálculo manual por createdAt
+  assert.match(commercialActions, /vehicleAcquisitionMetadata[\s\S]*select:\s*\{\s*stockEnteredAt:\s*true\s*\}/);
+  assert.match(commercialActions, /days:\s*daysInStock\(\{\s*createdAt:\s*vehicle\.createdAt,\s*stockEnteredAt\s*\}\)/);
+  assert.doesNotMatch(commercialActions, /Date\.now\(\)\s*-\s*vehicle\.createdAt\.getTime\(\)/);
 });
