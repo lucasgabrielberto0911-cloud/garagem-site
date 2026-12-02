@@ -9,6 +9,7 @@ import { FichaSectionAnchors } from "@/components/site/FichaSectionAnchors";
 import { DeferredSimilarVehicles } from "@/components/site/DeferredSimilarVehicles";
 import { VehicleGallery } from "@/components/site/VehicleGallery";
 import { VehicleMobileBar } from "@/components/site/VehicleMobileBar";
+import { WhatsAppServiceHoursStatus } from "@/components/site/WhatsAppServiceHoursStatus";
 import {
   hasMobileFichaSpecs,
   sheetSpecs,
@@ -52,6 +53,7 @@ import { VehicleKeyFacts } from "@/components/site/VehicleKeyFacts";
 import { absoluteUrl, breadcrumbJsonLd, vehicleJsonLd } from "@/lib/seo";
 import { fichaWhatsAppTracking, site } from "@/lib/site";
 import { getPublicSite } from "@/lib/site-settings";
+import { pickServiceHoursConfig } from "@/lib/service-hours";
 import { priceBandHref } from "@/lib/related-vehicles";
 import { vehicleCategoryLabel } from "@/lib/vehicle-accessories";
 import {
@@ -222,6 +224,7 @@ export default async function VehicleDetailPage({
   const verified = soldOrAwaiting ? [] : publicVerifiedItems(verifiedItems, vehicle.photos, isMoto);
   const seals = soldOrAwaiting ? [] : publicVehicleSeals({ verified, accessories });
   const dossierChips = soldOrAwaiting ? [] : publicDossierChips(vehicle);
+  const serviceHours = pickServiceHoursConfig(publicSite);
 
   const specs = buildVehiclePublicSpecs({
     category: vehicle.category,
@@ -634,7 +637,11 @@ export default async function VehicleDetailPage({
                         Falar no WhatsApp
                       </WhatsAppButton>
                     </VehicleLeadHit>
-                    <p className="mt-2 text-center text-sm leading-relaxed text-muted">
+                    <WhatsAppServiceHoursStatus
+                      hours={serviceHours}
+                      className="mt-2 justify-center"
+                    />
+                    <p className="mt-1 text-center text-sm leading-relaxed text-muted">
                       Abre o WhatsApp com este anúncio — modelo, ano e preço.
                     </p>
                   </div>
@@ -905,6 +912,7 @@ export default async function VehicleDetailPage({
         soldHref={awaitingDelivery ? modelLandingPath : "#mesma-faixa"}
         soldLabel={awaitingDelivery ? "Quero um parecido" : "Ver opções"}
         soldVariant={awaitingDelivery ? "subtle" : "cta"}
+        serviceHours={serviceHours}
       />
     </div>
   );
