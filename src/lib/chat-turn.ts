@@ -150,7 +150,11 @@ import {
   resolveChatCategory,
   type ChatVehicleRecord,
 } from "@/lib/chat-stock";
-import { chatTurnMayCreateLead } from "@/lib/chat-guard";
+import {
+  extractVisitorPhone,
+  redactChatForModel,
+  redactChatHistory,
+} from "@/lib/chat-redact";
 import { neutralChatComparison, guardChatComparisonWinner } from "@/lib/chat-comparison";
 import { asksChatMedia, resolveChatMediaVehicles, chatMediaVehicleName, pendingChatMediaMessage } from "@/lib/chat-media";
 import { matchChatSoldVehicle, similarToChatSoldVehicle, chatSoldVehicleName, formatChatSoldReply, type ChatSoldVehicle } from "@/lib/chat-sold";
@@ -238,6 +242,11 @@ async function runChatTurnInternal(input: {
   const confirm = input.confirm ?? confirmAfterLead;
   const createLead = input.createLead ?? createChatLead;
   const visitorMessage = input.mensagem;
+  // Ponto único de redação antes de qualquer modelo (Gemini, Jev ou confirmação).
+  // A lógica local do servidor (estoque e telefone do lead) continua usando o dado original.
+  const modelMessage = redactChatForModel(visitorMessage);
+  const modelHistory = redactChatHistory(input.historico);
+  const visitorPhone = extractVisitorPhone(visitorMessage, input.historico);
   const explicitModelUnits = mentionedModelPools(input.stock, visitorMessage).flat();
   // "estrada de chão/terra" é pergunta de robustez (vai à conversa), não lista de estrada.
   const roadUse = /\b(estrada|rodovias?|viagens?|viajar|ultrapassagens?|retomadas?)\b/i.test(
@@ -454,7 +463,7 @@ async function runChatTurnInternal(input: {
     return finish(CHAT_CONTACT_REPLY, false, { cards: false, plain: true, policy: "contact" });
   }
   const directPolicy = chatPolicyShortcut(visitorMessage);
-  const mayCreateLead = chatTurnMayCreateLead(visitorMessage, input.historico);
+  const mayCreateLead = visitorPhone != null;
   if (directPolicy === "troca" && /\b(quero|procuro|busco)\b/.test(fold(visitorMessage)) && parsePriceLimit(visitorMessage) != null) {
     const desired = visitorMessage.replace(/^.*?\b(?:num|numa|por um|por uma|em um|em uma)\b/i, "");
     const picks = matchedChatStock(desired, input.stock).slice(0, CHAT_CARD_LIMIT);
@@ -530,8 +539,19 @@ async function runChatTurnInternal(input: {
 
   // Seguro e revisão não são pedidos de estoque; não há política publicada de seguro.
   if (/\b(seguradora|apolice|seguro)\b/.test(fold(visitorMessage)) && /\b(vem|contratar|cotacao|incluso|includo|por fora|seguradora|apolice)\b/.test(fold(visitorMessage))) {
-    const answer = await generate({ systemPrompt: systemPromptFor(), history: input.historico, mensagem: visitorMessage, signal: input.signal });
-    const reply = answer.text || CHAT_FALLBACK_REPLY;
+    let reply: string = CHAT_FALLBACK_REPLY;
+    try {
+      const answer = await generate({
+        systemPrompt: systemPromptFor(),
+        history: modelHistory,
+        mensagem: modelMessage,
+        signal: input.signal,
+        mayCreateLead,
+      });
+      reply = answer.text || CHAT_FALLBACK_REPLY;
+    } catch {
+      input.signal?.throwIfAborted();
+    }
     emit(reply);
     return finish(reply, false, { plain: true, cards: false, policy: "insurance-model" });
   }
@@ -1353,8 +1373,8 @@ async function runChatTurnInternal(input: {
   const reading = Promise.resolve()
     .then(() =>
       readIntent({
-        mensagem: visitorMessage,
-        historico: input.historico,
+        mensagem: modelMessage,
+        historico: modelHistory,
         vehicle: activeVehicle,
         signal: input.signal,
       }),
@@ -1374,9 +1394,10 @@ async function runChatTurnInternal(input: {
   try {
     const request = {
       systemPrompt: systemPromptFor(),
-      history: input.historico,
-      mensagem: visitorMessage,
+      history: modelHistory,
+      mensagem: modelMessage,
       signal: input.signal,
+      mayCreateLead,
       // Raciocínio mínimo também nas técnicas: em `low` o 3.5 Flash-Lite devolveu resposta vazia.
       ...(expertTurn ? { thinkingLevel: CHAT_GEMINI_EXPERT_THINKING_LEVEL } : {}),
     };
@@ -1529,7 +1550,9 @@ async function runChatTurnInternal(input: {
   }
 
   if (first.functionCall?.name === "criar_lead") {
-    const args = parseCriarLeadArgs(first.functionCall.args);
+    const parsedArgs = parseCriarLeadArgs(first.functionCall.args);
+    // O telefone gravado no lead vem sempre da frase original no servidor, nunca do modelo.
+    const args = parsedArgs && visitorPhone ? { ...parsedArgs, telefone: visitorPhone } : null;
     if (leadArgsAreComplete(args) && args) {
       try {
         input.signal?.throwIfAborted();
@@ -1540,8 +1563,8 @@ async function runChatTurnInternal(input: {
         try {
           const confirmation = await confirm({
             systemPrompt: systemPromptFor(),
-            history: input.historico,
-            mensagem: visitorMessage,
+            history: modelHistory,
+            mensagem: modelMessage,
             signal: input.signal,
             modelContent: first.raw,
             functionName: "criar_lead",

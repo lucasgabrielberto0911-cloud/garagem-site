@@ -446,16 +446,25 @@ export function redactPersonNamesForSearch(value: string): string {
     .trim();
 }
 
+/** Padrões base compartilhados entre a redação do admin e do chat público. */
+export const PII_EMAIL_PATTERN = /\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi;
+export const PII_PLATE_PATTERN = /\b[A-Z]{3}[-\s]?\d(?:\d{3}|[A-Z]\d{2})\b/gi;
+export const PII_CPF_PATTERN = /\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b/g;
+export const PII_VIN_PATTERN = /\b[A-HJ-NPR-Z0-9]{17}\b/gi;
+export const PII_BR_PHONE_WITH_DDD_PATTERN =
+  /(?:\+?55[\s.-]*)?(?:\(\d{2}\)|\b\d{2})[\s.-]*9?\d{4}[\s.-]*\d{4}\b/g;
+export const PII_BR_PHONE_LOCAL_PATTERN = /\b9?\d{4}[-.\s]\d{4}\b/g;
+
 export function redactPurchaseText(value: string): string {
   return value
-    .replace(/\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b/gi, "[e-mail removido]")
+    .replace(PII_EMAIL_PATTERN, "[e-mail removido]")
     .replace(/\b(?:nome(?: do cliente)?|cliente|comprador|vendedor|proprietário|proprietaria|proprietária|contato)\s*[:=]\s*[^\n;,]+/gi, "[nome removido]")
     .replace(/\b(?:[Cc]liente|[Cc]omprador|[Vv]endedor|[Pp]ropriet[áa]ri[oa]|[Nn]ome|[Cc]ontato)\s+[A-ZÀ-Ý][a-zà-ÿ]+(?:\s+(?:(?:da|de|do|dos|das)\s+)?[A-ZÀ-Ý][a-zà-ÿ]+)*/g, "[nome removido]")
-    .replace(/\b[A-Z]{3}[-\s]?\d(?:\d{3}|[A-Z]\d{2})\b/gi, "[placa removida]")
-    .replace(/\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-\s]?\d{2}\b/g, "[documento removido]")
-    .replace(/\b[A-HJ-NPR-Z0-9]{17}\b/gi, "[chassi removido]")
-    .replace(/(?:\+?55[\s.-]*)?(?:\(\d{2}\)|\b\d{2})[\s.-]*9?\d{4}[\s.-]*\d{4}\b/g, "[telefone removido]")
-    .replace(/\b9?\d{4}[-.\s]\d{4}\b/g, "[telefone removido]")
+    .replace(PII_PLATE_PATTERN, "[placa removida]")
+    .replace(PII_CPF_PATTERN, "[documento removido]")
+    .replace(PII_VIN_PATTERN, "[chassi removido]")
+    .replace(PII_BR_PHONE_WITH_DDD_PATTERN, "[telefone removido]")
+    .replace(PII_BR_PHONE_LOCAL_PATTERN, "[telefone removido]")
     .replace(/\b(?:renavam|chassi|cpf|telefone|celular|placa)\s*[:=]?\s*[\w.() +\/-]+/gi, "[dado pessoal removido]")
     .replace(/\b\d{8,}\b/g, "[documento removido]");
 }
