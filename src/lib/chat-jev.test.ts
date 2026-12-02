@@ -122,20 +122,24 @@ test("instrução ao assistente é texto fixo, vazia sem leitura", () => {
   assert.doesNotMatch(chatReadingHint({ heat: null, intent: "visitar" }), /endereço de/i);
 });
 
-test("o estado do Jev sai sem telefone, e-mail, CPF, preço nem cidade", () => {
+test("o estado do Jev sai sem telefone, e-mail, CPF, placa, chassi, RENAVAM, preço nem cidade", () => {
   const state = buildReadingState({
-    mensagem: "Sou a Ana, tel (27) 98888-7777, ana@exemplo.com, CPF 123.456.789-09. Quero o HB20",
+    mensagem:
+      "Sou a Ana, tel (27) 98888-7777, ana@exemplo.com, CPF 123.456.789-09, placa ABC1D23, chassi 9BWZZZ377VT004251, RENAVAM 12345678901. Quero o HB20",
     historico: [
       { role: "assistant", content: "Posso ajudar com o HB20 por R$ 64.900?" },
-      { role: "user", content: "meu zap 27988887777" },
+      { role: "user", content: "meu zap 27988887777 e placa ABC-1234" },
     ],
     vehicle: hb20,
   });
   const blob = JSON.stringify(state);
-  assert.doesNotMatch(blob, /98888|988887777|ana@|123\.456|09\b/);
+  assert.doesNotMatch(blob, /98888|988887777|ana@|123\.456|09\b|ABC1D23|ABC-1234|9BWZZZ|12345678901/);
   assert.doesNotMatch(blob, /Linhares|locationCity|price|preco/i);
-  assert.match(blob, /\[número\]/);
-  assert.match(blob, /\[e-mail\]/);
+  assert.match(blob, /\[telefone\]/);
+  assert.match(blob, /\[email\]/);
+  assert.match(blob, /\[placa\]/);
+  assert.match(blob, /\[chassi\]/);
+  assert.match(blob, /\[renavam\]/);
   assert.equal(state.veiculo_na_tela, "Hyundai HB20 2022");
   assert.equal(state.conversa.at(-1)?.de, "visitante");
   assert.match(blob, /Quero o HB20/);

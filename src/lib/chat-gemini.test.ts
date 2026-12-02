@@ -208,11 +208,11 @@ test("stream: 404 no 3.5 cai no 2.5 sem derrubar a resposta", async () => {
   assert.deepEqual(urls.map(modelOf), ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]);
 });
 
-test("criar_lead no Gemini 3.x: a thoughtSignature volta exatamente como veio, no mesmo modelo", async () => {
-  // A conversa já tem telefone, então o pedido leva a declaração criar_lead.
+test("criar_lead no Gemini 3.x: a thoughtSignature volta exatamente como veio, no mesmo modelo, sem vazar telefone", async () => {
+  // A conversa já tem telefone, então o pedido leva a declaração criar_lead (mas o número sai redigido).
   const lead = input({ mensagem: "Meu nome é Maria Silva, telefone (27) 99999-0000", history: [] });
   const functionCallPart = {
-    functionCall: { name: "criar_lead", args: { nome: "Maria Silva", telefone: "(27) 99999-0000" } },
+    functionCall: { name: "criar_lead", args: { nome: "Maria Silva" } },
     thoughtSignature: "SIG-ABC123==",
   };
   const requests: Array<{ url: string; body: Body }> = [];
@@ -230,11 +230,13 @@ test("criar_lead no Gemini 3.x: a thoughtSignature volta exatamente como veio, n
   }) as typeof fetch;
 
   const first = await generateChatReplyStream(lead, {});
-  assert.deepEqual(first.functionCall, { name: "criar_lead", args: { nome: "Maria Silva", telefone: "(27) 99999-0000" } });
+  assert.deepEqual(first.functionCall, { name: "criar_lead", args: { nome: "Maria Silva" } });
   const raw = first.raw as { candidates: Array<{ content: { role: string; parts: Array<Body> } }> };
   assert.equal(raw.candidates[0]!.content.role, "model");
   assert.deepEqual(raw.candidates[0]!.content.parts[0], functionCallPart);
   assert.deepEqual(requests[0]!.body.tools[0].function_declarations[0].name, "criar_lead");
+  assert.equal(JSON.stringify(requests[0]!.body).includes("99999-0000"), false);
+  assert.match(JSON.stringify(requests[0]!.body), /\[telefone\]/);
 
   const confirmation = await confirmAfterLead({
     ...lead,
@@ -245,6 +247,7 @@ test("criar_lead no Gemini 3.x: a thoughtSignature volta exatamente como veio, n
   });
   assert.equal(confirmation, "Pronto, Maria! Registrei seu contato.");
   const sent = requests.at(-1)!;
+  assert.equal(JSON.stringify(sent.body).includes("99999-0000"), false);
   assert.equal(modelOf(sent.url), "gemini-3.5-flash-lite", "a assinatura só vale para o modelo que a gerou");
   const contents = sent.body.contents as Array<{ role: string; parts: Array<Body> }>;
   const modelTurn = contents.at(-2)!;
@@ -279,14 +282,7 @@ test("parada natural (STOP) em parêntese, reticências ou emoji não é respost
   assert.equal(looksTruncated("O HB20 tem cerca de 128 cv no", "MAX_TOKENS"), true);
 });
 
-// ---- Cadeia de modelos: Gemini 3.5 → Gemini 2.5 → DeepSeek (OpenRouter) ----
-
-const OR_URL = "https://openrouter.ai/api/v1/chat/completions";
-const isOpenRouter = (url: string | URL | Request) => String(url) === OR_URL;
-const orBody = (content: string | null, extra: Record<string, unknown> = {}) => ({
-  model: "deepseek/deepseek-v4.1-flash",
-  choices: [{ finish_reason: "stop", message: { role: "assistant", content, ...extra } }],
-});
+// ---- Cadeia de modelos: Gemini 3.5 → Gemini 2.5 (sem salto DeepSeek/OpenRouter) ----
 
 test("limites: ~400 tokens de saída e raciocínio mínimo também nas perguntas técnicas", () => {
   assert.equal(CHAT_GEMINI_MAX_OUTPUT_TOKENS, 400);
@@ -336,38 +332,10 @@ test("resposta cortada: uma continuação curta e nunca termina no meio da frase
   assert.match(result.text, /[.!?]$/);
 });
 
-test("3.5 e 2.5 falham: o DeepSeek responde com o MESMO prompt e histórico, ~400 tokens e raciocínio off", async () => {
-  process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
-  const seen: Array<{ url: string; headers: Headers; body: Body }> = [];
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    seen.push({ url: String(url), headers: new Headers(init?.headers), body: JSON.parse(String(init?.body)) });
-    return isOpenRouter(url) ? Response.json(orBody("O HB20 1.0 tem 80 cv.")) : Response.json({ error: {} }, { status: 429 });
-  }) as typeof fetch;
-  const tokens: string[] = [];
-  const result = await generateChatReplyStream(input(), { onToken: (text) => tokens.push(text) });
-  assert.deepEqual(seen.map((call) => modelOf(call.url) ?? "openrouter"), ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite", "openrouter"]);
-  const or = seen[2]!;
-  assert.equal(or.headers.get("Authorization"), "Bearer or-chave-de-teste");
-  assert.equal(or.body.model, "deepseek/deepseek-v4.1-flash");
-  assert.equal(or.body.max_tokens, 400);
-  assert.deepEqual(or.body.reasoning, { enabled: false });
-  const gemini = seen[0]!.body;
-  assert.equal(or.body.messages[0].role, "system");
-  assert.equal(or.body.messages[0].content, gemini.system_instruction.parts[0].text);
-  assert.deepEqual(
-    or.body.messages.slice(1).map((m: { role: string; content: string }) => [m.role, m.content]),
-    [["assistant", "Oi!"], ["user", "quantos cv tem o hb20?"]],
-  );
-  assert.equal(result.text, "O HB20 1.0 tem 80 cv.");
-  assert.equal(result.model, "deepseek/deepseek-v4.1-flash");
-  assert.equal(result.calls, 3);
-  // Sem stream: o texto sai inteiro, de uma vez.
-  assert.deepEqual(tokens, ["O HB20 1.0 tem 80 cv."]);
-});
-
-test("DeepSeek também entra com resposta vazia do Gemini e cobre erro 5xx e timeout", async () => {
+test("3.5 e 2.5 falham: mesmo com OPENROUTER_API_KEY não chama DeepSeek/OpenRouter e erro sobe para fallback local", async () => {
   process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
   const kinds: Array<() => Response | Promise<Response>> = [
+    () => Response.json({ error: {} }, { status: 429 }),
     () => Response.json({ candidates: [] }),
     () => Response.json({ error: { message: "x" } }, { status: 503 }),
     () => {
@@ -376,119 +344,55 @@ test("DeepSeek também entra com resposta vazia do Gemini e cobre erro 5xx e tim
   ];
   for (const fail of kinds) {
     resetChatModelHealth();
-    globalThis.fetch = (async (url: string | URL | Request) =>
-      isOpenRouter(url) ? Response.json(orBody("Segue no DeepSeek.")) : fail()) as typeof fetch;
-    const result = await generateChatReply(input());
-    assert.equal(result.text, "Segue no DeepSeek.");
+    const urls: string[] = [];
+    globalThis.fetch = (async (url: string | URL | Request) => {
+      urls.push(String(url));
+      return fail();
+    }) as typeof fetch;
+    await assert.rejects(generateChatReply(input()));
+    assert.deepEqual(urls.map(modelOf), ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]);
+    assert.equal(urls.some((url) => url.includes("openrouter")), false);
   }
-});
-
-test("sem OPENROUTER_API_KEY não chama o OpenRouter e o erro sobe para o fallback do chat", async () => {
-  const urls: string[] = [];
-  globalThis.fetch = (async (url: string | URL | Request) => {
-    urls.push(String(url));
-    return Response.json({ error: {} }, { status: 500 });
-  }) as typeof fetch;
-  await assert.rejects(generateChatReply(input()));
-  assert.equal(urls.some((url) => url.includes("openrouter")), false);
   assert.deepEqual(chatProviders().map((p) => p.kind), ["gemini", "gemini"]);
 });
 
-test("se o DeepSeek também falhar (vazio ou timeout), o erro sobe e o chat usa o fallback", async () => {
-  process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
-  for (const orFail of [
-    () => Response.json(orBody("")),
-    () => Response.json(orBody(null)),
-    () => {
-      throw Object.assign(new Error("timeout"), { name: "TimeoutError" });
-    },
-  ]) {
-    resetChatModelHealth();
-    globalThis.fetch = (async (url: string | URL | Request) =>
-      isOpenRouter(url) ? orFail() : Response.json({ error: {} }, { status: 500 })) as typeof fetch;
-    await assert.rejects(generateChatReply(input()));
-  }
-});
-
-test("a chave do OpenRouter não aparece em nenhum log", async () => {
+test("logs de falha não vazam chave de API nem dados pessoais", async () => {
   process.env.OPENROUTER_API_KEY = "or-segredo-123";
   const lines: string[] = [];
   const realWarn = console.warn;
   const realErr = console.error;
   const realInfo = console.info;
-  console.warn = console.error = console.info = (...args: unknown[]) => void lines.push(args.map(String).join(" "));
+  console.warn = console.error = console.info = (...args: unknown[]) => void lines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
   try {
-    globalThis.fetch = (async () => Response.json({ error: { message: "Bearer or-segredo-123" } }, { status: 402 })) as typeof fetch;
-    await assert.rejects(generateChatReply(input()));
+    globalThis.fetch = (async () =>
+      Response.json(
+        { error: { message: "key=AIzaSegredo999999 CPF 123.456.789-09" } },
+        { status: 404 },
+      )) as typeof fetch;
+    await assert.rejects(generateChatReply(input({ mensagem: "CPF 123.456.789-09 tel (27) 98888-7777" })));
   } finally {
     console.warn = realWarn;
     console.error = realErr;
     console.info = realInfo;
   }
   assert.ok(lines.length > 0);
-  assert.equal(lines.some((line) => line.includes("or-segredo-123")), false);
+  assert.equal(lines.some((line) => /or-segredo-123|AIzaSegredo|123\.456|98888/.test(line)), false);
 });
 
-test("criar_lead no DeepSeek: ferramenta em formato OpenAI e confirmação fixa (sem turno de função)", async () => {
-  process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
-  let orBodySeen: Body | null = null;
-  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
-    if (!isOpenRouter(url)) return Response.json({ error: {} }, { status: 500 });
-    orBodySeen = JSON.parse(String(init?.body));
-    return Response.json(
-      orBody(null, {
-        tool_calls: [{ type: "function", function: { name: "criar_lead", arguments: '{"nome":"Ana Souza","telefone":"27 99999-1234"}' } }],
-      }),
-    );
-  }) as typeof fetch;
-  const result = await generateChatReply(
-    input({ mensagem: "Quero o Civic. Meu nome é Ana Souza e meu zap é 27 99999-1234" }),
-  );
-  assert.equal(orBodySeen!.tools[0].function.name, "criar_lead");
-  assert.equal(orBodySeen!.tools[0].function.parameters.type, "object");
-  assert.equal(orBodySeen!.tools[0].function.parameters.properties.nome.type, "string");
-  assert.deepEqual(result.functionCall, { name: "criar_lead", args: { nome: "Ana Souza", telefone: "27 99999-1234" } });
-  // Vazio = o chat-turn usa a frase fixa de confirmação.
-  const confirmation = await confirmAfterLead({
-    systemPrompt: "x",
-    history: [],
-    mensagem: "x",
-    modelContent: undefined,
-    functionName: "criar_lead",
-    functionResult: { ok: true },
-    model: result.model,
-  });
-  assert.equal(confirmation, "");
-});
-
-test("CHAT_FORCE_FALLBACK=openrouter só vale fora da produção", async () => {
+test("CHAT_FORCE_FALLBACK=gemini-fallback só vale fora da produção; openrouter é ignorado", async () => {
   process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
   process.env.CHAT_FORCE_FALLBACK = "openrouter";
-  assert.equal(forcedChatFallback(), "openrouter");
-  assert.deepEqual(chatProviders().map((p) => p.kind), ["openrouter"]);
-  const urls: string[] = [];
-  globalThis.fetch = (async (url: string | URL | Request) => {
-    urls.push(String(url));
-    return Response.json(orBody("Direto do DeepSeek."));
-  }) as typeof fetch;
-  const result = await generateChatReply(input());
-  assert.deepEqual(urls, [OR_URL]);
-  assert.equal(result.model, "deepseek/deepseek-v4.1-flash");
+  assert.equal(forcedChatFallback(), null);
+  assert.deepEqual(chatProviders().map((p) => p.kind), ["gemini", "gemini"]);
+
+  process.env.CHAT_FORCE_FALLBACK = "gemini-fallback";
+  assert.equal(forcedChatFallback(), "gemini-fallback");
+  assert.deepEqual(chatProviders(), [{ kind: "gemini", model: "gemini-2.5-flash-lite" }]);
+
   process.env.VERCEL_ENV = "production";
   assert.equal(forcedChatFallback(), null);
-  assert.deepEqual(chatProviders().map((p) => p.kind), ["gemini", "gemini", "openrouter"]);
-});
-
-test("OPENROUTER_MODEL troca o modelo da terceira reserva", async () => {
-  process.env.OPENROUTER_API_KEY = "or-chave-de-teste";
-  process.env.OPENROUTER_MODEL = "deepseek/outro";
-  process.env.CHAT_FORCE_FALLBACK = "openrouter";
-  let model = "";
-  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
-    model = JSON.parse(String(init?.body)).model;
-    return Response.json({ ...orBody("ok"), model: "deepseek/outro" });
-  }) as typeof fetch;
-  const result = await generateChatReply(input());
-  assert.equal(model, "deepseek/outro");
-  assert.equal(result.model, "deepseek/outro");
+  assert.deepEqual(chatProviders().map((p) => p.model), [
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+  ]);
 });
