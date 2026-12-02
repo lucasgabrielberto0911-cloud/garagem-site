@@ -49,7 +49,8 @@ const test = base.extend<{ conta: { email: string; prefixo: string }; destinos: 
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 async function login(page: import("@playwright/test").Page, email: string) {
-  expect((await page.request.post("/api/auth/login", { data: { email, password } })).status()).toBe(200);
+  const origin = String(test.info().project.use.baseURL);
+  expect((await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: origin } })).status()).toBe(200);
   // APIRequestContext não envia cookie Secure em HTTP, mesmo no loopback.
   const cookie = (await page.context().cookies()).find(item => item.name === "session");
   expect(cookie).toBeTruthy();
@@ -111,27 +112,29 @@ test("login: formulário, senha inválida, sessão protegida e logout", async ({
   const cookie = (await page.context().cookies()).find(item => item.name === "session");
   expect(cookie?.httpOnly).toBe(true);
   expect(cookie?.sameSite).toBe("Lax");
-  expect((await page.request.post("/api/auth/logout")).ok()).toBe(true);
+  expect((await page.request.post("/api/auth/logout", { headers: { Origin: String(test.info().project.use.baseURL) } })).ok()).toBe(true);
   expect((await page.request.get("/api/admin/leads/veiculos")).status()).toBe(401);
 });
 
-test("login: rejeita corpo inválido, origem externa, cookie falso e excesso de tentativas", async ({ page, conta }) => {
+test("login: rejeita corpo inválido, origem externa, cookie falso e excesso de tentativas", async ({ page, conta, baseURL }) => {
+  const origin = baseURL!;
   for (const body of ["null", "{", "[]", '{"email":{},"password":[]}',
     JSON.stringify({ email: conta.email }),
     JSON.stringify({ email: "a".repeat(255), password }),
     JSON.stringify({ email: conta.email, password: "a".repeat(257) }),
   ]) {
-    const response = await page.request.post("/api/auth/login", { data: body, headers: { "Content-Type": "application/json" } });
+    const response = await page.request.post("/api/auth/login", { data: body, headers: { "Content-Type": "application/json", Origin: origin } });
     expect(response.status(), body).toBe(400);
     expect(response.headers()["set-cookie"]).toBeUndefined();
   }
   expect((await page.request.post("/api/auth/login", {
-    data: "formulário inválido", headers: { "Content-Type": "multipart/form-data" },
+    data: "formulário inválido", headers: { "Content-Type": "multipart/form-data", Origin: origin },
   })).status()).toBe(400);
+  expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password } })).status()).toBe(403);
   expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password }, headers: { Origin: "https://externo.test" } })).status()).toBe(403);
   expect((await page.request.get("/api/admin/leads/veiculos", { headers: { Cookie: "session=falso" } })).status()).toBe(401);
-  for (let i = 0; i < 8; i++) expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password: "incorreta" } })).status()).toBe(401);
-  expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password } })).status()).toBe(429);
+  for (let i = 0; i < 8; i++) expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password: "incorreta" }, headers: { Origin: origin } })).status()).toBe(401);
+  expect((await page.request.post("/api/auth/login", { data: { email: conta.email, password }, headers: { Origin: origin } })).status()).toBe(429);
 });
 
 test("login: trocar a senha invalida a sessão anterior", async ({ page, conta }) => {
@@ -410,7 +413,7 @@ test("alerta desejado: consentimento, gravação, correspondência e encerrament
   const initialNotices = await page.request.get("/api/admin/avisos");
   expect(initialNotices.status()).toBe(200);
   expect((await initialNotices.json()).kind).toBe("vendas");
-  await page.request.post("/api/auth/logout");
+  await page.request.post("/api/auth/logout", { headers: { Origin: String(test.info().project.use.baseURL) } });
   await page.goto("/pedido?q=Honda%20Civic");
   const form = page.locator("[data-missing-model-form] form");
   await form.locator('[name="phone"]').fill("27988887766");
@@ -445,7 +448,7 @@ test("avaliação: formulário salva lead com origem e mostra recibo", async ({ 
   const badgeBefore = await beforeResponse.json();
   expect(badgeBefore).not.toHaveProperty("count");
   expect(badgeBefore).not.toHaveProperty("carWarnings");
-  await page.request.post("/api/auth/logout");
+  await page.request.post("/api/auth/logout", { headers: { Origin: String(test.info().project.use.baseURL) } });
   await page.goto(`/vender?interesse=${samples[0].id}`);
   const form = page.locator("#conteudo form").filter({ has: page.locator('[name="plate"]') });
   await form.getByText("Complementar com placa, km ou fotos (opcional)", { exact: true }).click();

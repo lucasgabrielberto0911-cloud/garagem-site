@@ -25,7 +25,7 @@ const grupos = {
 };
 
 const test = base.extend<{ sessao: void }>({
-  sessao: [async ({ page }, executar) => {
+  sessao: [async ({ page, baseURL }, executar) => {
     const email = `menu-${randomUUID()}@local.test`;
     const password = "senha-local-navegacao-123";
     const admin = await prisma.admin.create({
@@ -46,7 +46,7 @@ const test = base.extend<{ sessao: void }>({
         route.fulfill({ json: { costWarnings: 2, notifications: 2 } }),
       );
       expect(
-        (await page.request.post("/api/auth/login", { data: { email, password } })).status(),
+        (await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } })).status(),
       ).toBe(200);
       const cookie = (await page.context().cookies()).find(
         (item) => item.name === "session",

@@ -43,7 +43,7 @@ test("aba Promissórias: emite várias parcelas, lista, baixa o PDF, marca paga 
 
   await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.19.${randomInt(256)}.${randomInt(1, 255)}` });
   await page.addInitScript(() => localStorage.setItem("garagem_consent", "essential"));
-  const login = await request.post("/api/auth/login", { data: { email, password }, headers: { "X-Forwarded-For": `198.19.${randomInt(256)}.${randomInt(1, 255)}` } });
+  const login = await request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL!, "X-Forwarded-For": `198.19.${randomInt(256)}.${randomInt(1, 255)}` } });
   expect(login.ok()).toBeTruthy();
   const cookie = login.headers()["set-cookie"].split(";")[0];
   await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
