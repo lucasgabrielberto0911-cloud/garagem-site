@@ -12,6 +12,8 @@ import {
   coverSrcSet,
   coverMobileSrcSet,
   galleryLcpSrc,
+  galleryMasterFromPreviewUrl,
+  galleryMobileLcpSrcSet,
   galleryPreviewSrc,
   galleryPreviewSrcSet,
   galleryThumbSrc,
@@ -119,6 +121,12 @@ test("galleryThumbSrc recorta o strip; o hero não usa a miniatura do card", () 
   assert.equal(pickWidth(set, 780), 800);
   assert.equal(pickWidth(set, 1170), 1280);
   assert.equal(pickWidth(set, 1420), 1280);
+  const mobile = galleryMobileLcpSrcSet(photo) ?? "";
+  assert.match(mobile, /width=800/);
+  assert.match(mobile, /800w/);
+  assert.doesNotMatch(mobile, /1280w/);
+  assert.equal(pickWidth(mobile, 390 * 3), 800);
+  assert.equal(pickWidth(mobile, 430 * 3), 800);
   assert.equal(
     galleryThumbSrc({ id: "1", url: ORIGINAL, thumbnailUrl: "https://cdn.example/card.webp" }),
     "https://cdn.example/card.webp",
@@ -130,6 +138,28 @@ test("galleryThumbSrc recorta o strip; o hero não usa a miniatura do card", () 
   }) ?? "";
   assert.equal(withThumb.includes("cdn.example/card.webp"), false);
   assert.doesNotMatch(withThumb, /480w/);
+});
+
+test("ficha no R2 usa o preview de 800 px e o celular não pede o 1280", () => {
+  const id = "1710000000000-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const url = `https://pub-92a1bcb633c0472bbd89ca0f450e5935.r2.dev/${id}-g800.webp`;
+  const preview = `https://pub-92a1bcb633c0472bbd89ca0f450e5935.r2.dev/${id}-g800-preview.webp`;
+  const photo = { id: "1", url, thumbnailUrl: null as string | null };
+  assert.equal(galleryLcpSrc(photo), preview);
+  const set = galleryPreviewSrcSet(photo) ?? "";
+  assert.equal(set, `${preview} 800w, ${url} 1280w`);
+  assert.equal(galleryMobileLcpSrcSet(photo), `${preview} 800w`);
+  assert.equal(pickWidth(galleryMobileLcpSrcSet(photo) ?? "", 430 * 3), 800);
+  assert.equal(pickWidth(set, 1400), 1280);
+  const legacy = { id: "1", url: url.replace("-g800.webp", ".webp"), thumbnailUrl: null };
+  assert.equal(galleryLcpSrc(legacy), legacy.url);
+  assert.equal(galleryPreviewSrcSet(legacy), undefined);
+  assert.equal(galleryMobileLcpSrcSet(legacy), undefined);
+  const relative = { id: "1", url: `/${id}-g800.webp?v=1`, thumbnailUrl: null };
+  assert.equal(galleryLcpSrc(relative), `/${id}-g800-preview.webp`);
+  assert.equal(galleryMasterFromPreviewUrl(preview), url);
+  assert.equal(galleryMasterFromPreviewUrl(`/${id}-g800-preview.webp`), `/${id}-g800.webp`);
+  assert.equal(galleryMasterFromPreviewUrl(url), null);
 });
 
 test("JPG antigo da ficha vira WebP a 1200 e não o arquivo cru", () => {
@@ -168,6 +198,7 @@ test("medidas públicas batem com o layout e com o upload", () => {
     "utf8",
   );
   assert.match(gallery, /priority=\{index === 0\}/);
+  assert.match(gallery, /galleryMobileLcpSrcSet\(photo\)/);
   const image = readFileSync(
     join(dirname(fileURLToPath(import.meta.url)), "../components/NativeRemoteFillImage.tsx"),
     "utf8",
