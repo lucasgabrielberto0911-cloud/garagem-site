@@ -10,7 +10,7 @@ import {
   pageWhatsAppTracking,
   whatsappUrl,
 } from "@/lib/site";
-import { getServiceCity } from "@/lib/service-cities";
+import { serviceCityName } from "@/lib/service-city-names";
 import { buildWhatsAppCarMessage } from "@/lib/vehicle-display";
 
 export { buildWhatsAppCarMessage } from "@/lib/vehicle-display";
@@ -55,9 +55,9 @@ export function pageWhatsAppMessage(
 /** Página `/seminovos/[cidade]`: o recado diz de onde o cliente veio (cidade atendida, não do veículo). */
 function cityPageMessage(pathname?: string | null) {
   const slug = /^\/seminovos\/([^/?#]+)/.exec(pathname || "")?.[1];
-  const city = slug ? getServiceCity(slug) : null;
-  return city
-    ? `Oi! Vi a página de seminovos em ${city.name} no site da Garagem e quero ver opções no estoque.`
+  const name = slug ? serviceCityName(slug) : null;
+  return name
+    ? `Oi! Vi a página de seminovos em ${name} no site da Garagem e quero ver opções no estoque.`
     : null;
 }
 
