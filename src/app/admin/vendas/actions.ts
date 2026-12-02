@@ -9,9 +9,10 @@ import { recordAdminAudit } from "@/lib/admin-audit";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { businessDay } from "@/lib/admin-date";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
+import { ADMIN_NEW_LEADS_TAG } from "@/lib/admin-cache";
 import { getSession } from "@/lib/auth";
 import { isValidPlate, normalizePlate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +22,7 @@ import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
 import { formatSaleNotes } from "@/lib/sales-goals";
 import { type ContractPaymentItem, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, summarizeContractPayments } from "@/lib/admin-commercial";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
+import { closeLinkedLeadsForSale } from "@/lib/sale-close-lead";
 import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSignal } from "@/lib/sale-flow";
 
 export type SaleActionState = {
@@ -108,10 +110,14 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
       await tx.vehicle.update({ where: { id: vehicleId }, data: { status: "vendido", featured: false, chassis: snapshot.chassis || null, renavam: snapshot.renavam || null } });
       await scheduleAfterSale(tx, row);
       await recordAdminAudit(tx, session.adminId, row.id, "sale.create", { salePrice: total, vehicleId, contractId: contract.id });
-      return { saleId: row.id, contractId: contract.id, receiptId: receipt?.id, proposalId: proposal?.id };
+      const closedLeadIds = await closeLinkedLeadsForSale(tx, { vehicleId, saleId: row.id, adminId: session.adminId, customerId: customer.id, buyerPhone: customer.phone });
+      return { saleId: row.id, contractId: contract.id, receiptId: receipt?.id, proposalId: proposal?.id, closedLeadIds };
     });
-    revalidatePath("/admin/promissorias"); revalidatePath("/admin/vendas"); revalidatePath("/admin/agenda"); revalidatePath("/admin"); revalidatePath("/admin/clientes"); revalidatePath(`/admin/veiculos/${vehicleId}`); await revalidatePublicStock(vehicleId);
-    return { ok: true, message: "Venda registrada e contrato gerado.", ...result };
+    const { closedLeadIds = [], ...saleResult } = result as typeof result & { closedLeadIds?: string[] };
+    revalidatePath("/admin/promissorias"); revalidatePath("/admin/vendas"); revalidatePath("/admin/agenda"); revalidatePath("/admin"); revalidatePath("/admin/clientes"); revalidatePath(`/admin/veiculos/${vehicleId}`);
+    if (closedLeadIds.length > 0) { revalidateTag(ADMIN_NEW_LEADS_TAG, { expire: 0 }); revalidatePath("/admin/leads"); }
+    await revalidatePublicStock(vehicleId);
+    return { ok: true, message: "Venda registrada e contrato gerado.", ...saleResult };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const messages: Record<string, string> = { PROMISSORY_UNAVAILABLE: "Uma nota foi paga, cancelada ou vinculada a outra venda. Volte ao pagamento e atualize as notas.", PROMISSORY_BUYER: "As promissórias devem pertencer ao comprador e ter o mesmo CPF. Confira o cliente selecionado.", PROMISSORY_TOTAL: "A soma das notas difere do valor em promissórias. Volte ao pagamento e selecione as notas novamente.", VEHICLE_UNAVAILABLE: "Veículo indisponível ou já vendido.", SALE_DOCUMENT_STALE: "Os dados da venda divergiram do contrato. Reemita o contrato na operação do veículo e tente novamente.", RESERVATION_CUSTOMER: "A reserva pertence a outro comprador. Cancele a reserva antes de continuar.", RESERVATION_SIGNAL_REQUIRED: "A reserva tem sinal. Marque o sinal para continuar.", INVALID_SIGNAL: "O sinal deve ser positivo e não pode superar o total negociado.", DUPLICATE_CUSTOMER: "Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", CUSTOMER_INVALID: "Cliente inválido." };
@@ -264,12 +270,16 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   };
 }
 
-async function revalidateSales(vehicleId?: string) {
+async function revalidateSales(vehicleId?: string, leadsClosed = false) {
   revalidatePath("/admin/agenda");
   revalidatePath("/admin/vendas");
   revalidatePath("/admin/veiculos");
   revalidatePath("/admin");
   revalidatePath("/admin/clientes");
+  if (leadsClosed) {
+    revalidateTag(ADMIN_NEW_LEADS_TAG, { expire: 0 });
+    revalidatePath("/admin/leads");
+  }
   await revalidatePublicStock(vehicleId);
 }
 
@@ -299,6 +309,7 @@ export async function createSale(formData: FormData): Promise<SaleActionState> {
   }
 
   let createdVehicleId = vehicleId;
+  let closedLeadIds: string[] = [];
 
   try {
     if (isHistorical) {
@@ -400,6 +411,12 @@ export async function createSale(formData: FormData): Promise<SaleActionState> {
           where: { id: vehicleId },
           data: { status: "vendido", featured: false },
         });
+        closedLeadIds = await closeLinkedLeadsForSale(tx, {
+          vehicleId,
+          saleId: registered.id,
+          adminId: session.adminId,
+          customerId: finalCustomerId,
+        });
       });
     }
   } catch (error) {
@@ -415,7 +432,7 @@ export async function createSale(formData: FormData): Promise<SaleActionState> {
     return { ok: false, message: "Não foi possível registrar a venda." };
   }
 
-  await revalidateSales(createdVehicleId);
+  await revalidateSales(createdVehicleId, closedLeadIds.length > 0);
   return { ok: true, message: "Venda registrada." };
 }
 
@@ -470,6 +487,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       message:
         "Esta venda mudou em outro acesso. Seus campos foram mantidos; recarregue e confira antes de salvar.",
     };
+  let closedLeadIds: string[] = [];
   try {
     await prisma.$transaction(async (tx) => {
       for (const id of [...new Set([existing.vehicleId, vehicleId || existing.vehicleId])].sort()) await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
@@ -554,6 +572,13 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
         salePrice: { before: existing.salePrice, after: salePrice },
         vehicleId: nextVehicleId,
       });
+      closedLeadIds = await closeLinkedLeadsForSale(tx, {
+        vehicleId: nextVehicleId,
+        saleId,
+        adminId: session.adminId,
+        customerId: finalCustomerId,
+        createdBefore: existing.createdAt,
+      });
     });
   } catch (error) {
     if (error instanceof Error && error.message === "RESERVATION_CUSTOMER") return { ok: false, message: "O veículo está reservado para outro cliente. Confira a reserva na aba Operação." };
@@ -575,7 +600,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
     return { ok: false, message: "Não foi possível atualizar a venda." };
   }
 
-  await revalidateSales(existing.vehicleId);
+  await revalidateSales(existing.vehicleId, closedLeadIds.length > 0);
   if (!isHistorical && vehicleId && vehicleId !== existing.vehicleId) {
     await revalidatePublicStock(vehicleId);
   }

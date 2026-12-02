@@ -1,11 +1,13 @@
-import { revalidatePath } from "next/cache";
+import { revalidatePath, revalidateTag } from "next/cache";
 import { NextResponse } from "next/server";
+import { ADMIN_NEW_LEADS_TAG } from "@/lib/admin-cache";
 import { getSession } from "@/lib/auth";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { prisma } from "@/lib/prisma";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
 import { parseAdminSellInput } from "@/lib/admin-sell";
+import { closeLinkedLeadsForSale } from "@/lib/sale-close-lead";
 import { resolveBuyer } from "@/lib/sale-flow";
 
 const headers = {
@@ -69,6 +71,7 @@ export async function PATCH(
       }
 
       let saleId: string | undefined;
+      let closedLeadIds: string[] = [];
       if (parsed.mode === "complete") {
         // Mesma regra de cliente do assistente (resolveBuyer): reserva manda no comprador, telefone/CPF repetido não duplica.
         const buyerPhone = parsed.input.buyerPhone;
@@ -115,6 +118,13 @@ export async function PATCH(
           salePrice: sale.salePrice,
           vehicleId: id,
         });
+        closedLeadIds = await closeLinkedLeadsForSale(tx, {
+          vehicleId: id,
+          saleId: sale.id,
+          adminId: session.adminId,
+          customerId: customer.id,
+          buyerPhone: customer.phone,
+        });
       }
 
       await tx.vehicleReservation.updateMany({
@@ -131,7 +141,7 @@ export async function PATCH(
           saleMode: "simples",
         });
       }
-      return { saleId };
+      return { saleId, closedLeadIds };
     });
 
     await revalidatePublicStock(id, undefined, "route-handler");
@@ -141,6 +151,10 @@ export async function PATCH(
       revalidatePath("/admin/agenda");
       revalidatePath("/admin/clientes");
       revalidatePath("/admin");
+    }
+    if (result.closedLeadIds.length > 0) {
+      revalidateTag(ADMIN_NEW_LEADS_TAG, { expire: 0 });
+      revalidatePath("/admin/leads");
     }
     revalidatePath("/admin/veiculos");
     revalidatePath(`/admin/veiculos/${id}`);
