@@ -39,7 +39,7 @@ test("reserva, avaliação e fluxo único geram venda, contrato e recibo", async
   test.setTimeout(120000);
   const publicRequest = await playwright.request.newContext({ baseURL });
   expect((await publicRequest.get("/api/admin/documentos/inexistente")).status()).toBe(401);
-  const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+  const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
   expect(login.ok()).toBeTruthy();
   const cookie = login.headers()["set-cookie"].split(";")[0];
   await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -106,7 +106,7 @@ test("reserva, avaliação e fluxo único geram venda, contrato e recibo", async
 });
 
 test("atalho legado de vendas abre a página de fluxo", async ({ page, request, context, baseURL }) => {
-  const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+  const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
   expect(login.ok()).toBeTruthy();
   const cookie = login.headers()["set-cookie"].split(";")[0];
   await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -138,7 +138,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("permite sinal posterior em reserva criada sem depósito", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -168,7 +168,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite recibo do sinal sem concluir a venda nem liberar reserva", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -187,7 +187,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite contrato legado pago só pelo sinal integral", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -209,7 +209,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite primeira versão de contrato legado com sinal manual", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -231,7 +231,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("conclui venda quando sinal da reserva cobre o total negociado", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -258,7 +258,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite nova versão do contrato após corrigir venda e mantém documento anterior", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -281,7 +281,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("inicia pela ficha e registra contrato pelo valor livre acima do anúncio", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -321,7 +321,7 @@ test.describe("fluxo único de venda", () => {
 
   for (const withSignal of [false, true]) {
     test(`financiamento sem taxa e ${withSignal ? "com" : "sem"} sinal no fluxo único`, async ({ page, request, context, baseURL }) => {
-      const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+      const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
       expect(login.ok()).toBeTruthy();
       const cookie = login.headers()["set-cookie"].split(";")[0];
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -360,7 +360,7 @@ test.describe("fluxo único de venda", () => {
   }
 
   test("mantém cliente e RG ao iniciar pela lista e conclui veículo legado vendido", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -391,7 +391,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite contrato para venda legada sem duplicar o registro", async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
@@ -524,7 +524,7 @@ test.describe("fluxo único de venda", () => {
 
   // Cada cenário usa um contexto próprio, sem recuperar salvamentos pendentes do anterior.
   for (const useNewCustomer of [false, true]) test(`rejeita CPF duplicado ao ${useNewCustomer ? "cadastrar cliente e limpa RG ao trocar para novo" : "atualizar cliente"}`, async ({ page, request, context, baseURL }) => {
-    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
+    const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" }, headers: { Origin: baseURL! } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
     await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);

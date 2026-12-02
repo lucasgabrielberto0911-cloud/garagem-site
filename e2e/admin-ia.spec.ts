@@ -18,7 +18,7 @@ const test = base.extend<{ vehicleId: string }>({
       await context.route(/^https?:\/\/(?!127\.0\.0\.1[:/]|localhost[:/])/, route => route.abort());
       await page.addInitScript(() => localStorage.setItem("garagem_consent", "essential"));
       await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.18.${randomInt(256)}.${randomInt(1, 255)}` });
-      const response = await page.request.post("/api/auth/login", { data: { email, password } }); expect(response.ok()).toBeTruthy();
+      const response = await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } }); expect(response.ok()).toBeTruthy();
       const cookie = response.headers()["set-cookie"].split(";")[0];
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax", secure: false }]);
       await executar(vehicle.id);

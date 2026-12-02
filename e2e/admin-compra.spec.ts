@@ -17,7 +17,7 @@ const test = base.extend<{ adminId: string }>({
       await page.route("https://api.tabelafipe.info/**", () => { throw new Error("O navegador não pode consultar o provedor diretamente."); });
       await page.addInitScript(() => localStorage.setItem("garagem_consent", "essential"));
       await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.18.${randomInt(256)}.${randomInt(1, 255)}` });
-      const login = await page.request.post("/api/auth/login", { data: { email, password } }); expect(login.ok()).toBeTruthy();
+      const login = await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } }); expect(login.ok()).toBeTruthy();
       const cookie = login.headers()["set-cookie"].split(";")[0];
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax", secure: false }]);
       await executar(admin.id);
