@@ -1,14 +1,11 @@
 import { CHAT_FALLBACK_REPLY } from "@/lib/chat-prompt";
 import { chatTurnMayCreateLead } from "@/lib/chat-guard";
+import { redactChatForModel, redactChatHistory } from "@/lib/chat-redact";
 import {
   looksTruncated,
   mergeContinuation,
   closeTruncatedReply,
 } from "@/lib/chat-polish";
-import {
-  generateOpenRouterReply,
-  openRouterConfigured,
-} from "@/lib/chat-openrouter";
 import { drainJsonSseBuffer, parseJsonSseFrames } from "@/lib/chat-stream";
 
 /** Padrão do chat: Gemini 3.5 Flash-Lite (GA), barato e rápido. Muda por GEMINI_MODEL. */
@@ -50,17 +47,13 @@ export type ChatTurn = {
 export const CRIAR_LEAD_DECLARATION = {
   name: "criar_lead",
   description:
-    "Registra um lead quando o visitante demonstrou interesse real de compra e informou nome e telefone. Use só nome e telefone — nunca CPF, dados bancários ou outro dado sensível.",
+    "Registra um lead quando o visitante demonstrou interesse real de compra e informou nome e telefone (o servidor já extraiu o telefone real quando aparecer [telefone]; nunca invente dígitos nem envie CPF, dados bancários ou outro dado sensível).",
   parameters: {
     type: "object",
     properties: {
       nome: {
         type: "string",
         description: "Nome completo dito pelo visitante.",
-      },
-      telefone: {
-        type: "string",
-        description: "Telefone/WhatsApp com DDD dito pelo visitante.",
       },
       veiculo_interesse: {
         type: "string",
@@ -73,7 +66,7 @@ export const CRIAR_LEAD_DECLARATION = {
           "Resumo curto do interesse no estoque. Sem CPF, banco, PIX ou dado sensível.",
       },
     },
-    required: ["nome", "telefone"],
+    required: ["nome"],
   },
 } as const;
 
@@ -121,10 +114,11 @@ export function geminiConfigured() {
 }
 
 export function redactGeminiError(text: string) {
-  return text
-    .replace(/key=[^&\s"]+/gi, "key=redacted")
-    .replace(/\bAIza[0-9A-Za-z_-]{8,}/g, "redacted")
-    .slice(0, 200);
+  return redactChatForModel(
+    text
+      .replace(/key=[^&\s"]+/gi, "key=redacted")
+      .replace(/\bAIza[0-9A-Za-z_-]{8,}/g, "redacted"),
+  ).slice(0, 200);
 }
 
 export function isCheapChatModel(model: string) {
@@ -212,14 +206,14 @@ export function generationConfig(
 export function historyToGeminiContents(history: ChatTurn[], mensagem: string) {
   const contents: GeminiContent[] = [];
   for (const turn of history.slice(-12)) {
-    const text = turn.content.trim();
+    const text = redactChatForModel(turn.content).trim();
     if (!text) continue;
     contents.push({
       role: turn.role === "assistant" ? "model" : "user",
       parts: [{ text }],
     });
   }
-  contents.push({ role: "user", parts: [{ text: mensagem }] });
+  contents.push({ role: "user", parts: [{ text: redactChatForModel(mensagem) }] });
   return contents;
 }
 
@@ -264,6 +258,8 @@ export type ChatGenerateInput = {
   signal?: AbortSignal;
   /** Perguntas técnicas pedem um pouco mais de raciocínio nos Gemini 3.x. */
   thinkingLevel?: ChatThinkingLevel;
+  /** Indica se o servidor já detectou telefone válido do visitante antes da redação. */
+  mayCreateLead?: boolean;
 };
 
 /**
@@ -419,31 +415,31 @@ export class EmptyReplyError extends Error {
   }
 }
 
-export type ChatProvider = { kind: "gemini"; model: string } | { kind: "openrouter" };
+export type ChatProvider = { kind: "gemini"; model: string };
 
-/** Só para teste: força a reserva em previews. Em produção a variável é ignorada. */
+/** Só para teste: força a reserva do Gemini em previews. Em produção a variável é ignorada. */
 export function forcedChatFallback(
   env: Record<string, string | undefined> = process.env,
-): "openrouter" | "gemini-fallback" | null {
+): "gemini-fallback" | null {
   if (env.VERCEL_ENV === "production") return null;
   const value = env.CHAT_FORCE_FALLBACK?.trim().toLowerCase();
-  return value === "openrouter" || value === "gemini-fallback" ? value : null;
+  return value === "gemini-fallback" ? value : null;
 }
 
 /**
- * Ordem das tentativas: Gemini 3.5 Flash-Lite, Gemini 2.5 Flash-Lite e, só se os dois
- * falharem, DeepSeek via OpenRouter (se houver OPENROUTER_API_KEY).
+ * Ordem das tentativas no chat público: apenas Gemini 3.5 Flash-Lite e
+ * Gemini 2.5 Flash-Lite. O salto OpenRouter/DeepSeek foi desconectado por LGPD
+ * (sem contrato que proíba treino com entradas); se ambos falharem, o turno cai
+ * no fallback local de estoque / CHAT_FALLBACK_REPLY.
  */
 export function chatProviders(
   env: Record<string, string | undefined> = process.env,
 ): ChatProvider[] {
   const forced = forcedChatFallback(env);
-  const openrouter: ChatProvider[] = openRouterConfigured(env) ? [{ kind: "openrouter" }] : [];
-  if (forced === "openrouter") return openrouter;
   const hasKey = Boolean(geminiApiKey());
   let models = hasKey ? modelsToTry(env) : [];
   if (forced === "gemini-fallback" && models.length > 1) models = models.slice(1);
-  return [...models.map((model): ChatProvider => ({ kind: "gemini", model })), ...openrouter];
+  return models.map((model): ChatProvider => ({ kind: "gemini", model }));
 }
 
 type ChainTally = { calls: number };
@@ -455,7 +451,8 @@ async function runGeminiModel(
   model: string,
   opts: { stream: boolean; onToken?: (delta: string) => void; tally: ChainTally },
 ): Promise<GeminiGenerateResult> {
-  const toolFlags = chatTurnMayCreateLead(input.mensagem, input.history) ? [true, false] : [false];
+  const mayCreateLead = input.mayCreateLead ?? chatTurnMayCreateLead(input.mensagem, input.history);
+  const toolFlags = mayCreateLead ? [true, false] : [false];
   let lastError: unknown;
   for (const [index, withTools] of toolFlags.entries()) {
     const body = buildGenerateBody(input, withTools, model);
@@ -540,38 +537,11 @@ async function runGeminiModel(
   throw lastError instanceof Error ? lastError : new Error("gemini failed");
 }
 
-/** DeepSeek via OpenRouter: mesmo prompt e contexto, sem stream (o texto sai inteiro de uma vez). */
-async function runOpenRouter(
-  input: ChatGenerateInput,
-  opts: { onToken?: (delta: string) => void; tally: ChainTally },
-): Promise<GeminiGenerateResult> {
-  // criar_lead entra como ferramenta; a confirmação depois do lead é a frase fixa do chat-turn
-  // (o modelo não recebe o resultado da ferramenta como no Gemini).
-  const mayCreateLead = chatTurnMayCreateLead(input.mensagem, input.history);
-  opts.tally.calls += 1;
-  const reply = await generateOpenRouterReply({
-    systemPrompt: input.systemPrompt,
-    history: input.history.slice(-12).filter((turn) => turn.content.trim()),
-    mensagem: input.mensagem,
-    signal: input.signal,
-    tool: mayCreateLead ? CRIAR_LEAD_DECLARATION : null,
-  });
-  if (!reply.functionCall && !reply.text) throw new EmptyReplyError(reply.model);
-  const closed = finalizeGeneratedText(reply.text, reply.finishReason, false);
-  if (closed.text && !reply.functionCall) opts.onToken?.(closed.text);
-  return {
-    text: closed.text,
-    functionCall: reply.functionCall,
-    finishReason: reply.finishReason,
-    truncated: closed.truncated,
-    retried: false,
-    model: reply.model,
-  };
-}
-
 /**
- * Cadeia de modelos. Qualquer falha (erro, 404/403, cota, créditos, timeout, resposta vazia)
- * passa ao próximo; a chave inválida (401) pula o resto do Gemini. Só aborto do visitante sobe.
+ * Cadeia de modelos (Gemini 3.5 → Gemini 2.5). Qualquer falha (erro, 404/403, cota,
+ * créditos, timeout, resposta vazia) passa ao próximo; a chave inválida (401) encerra
+ * a fila. A redação de dados pessoais acontece aqui em ponto único antes de montar o
+ * payload para qualquer modelo. Só aborto do visitante sobe sem virar fallback.
  */
 async function runChain(
   input: ChatGenerateInput,
@@ -583,31 +553,33 @@ async function runChain(
     console.error("[chat] gemini: missing_key");
     return { text: CHAT_FALLBACK_REPLY, functionCall: null };
   }
+  const mayCreateLead =
+    input.mayCreateLead ?? chatTurnMayCreateLead(input.mensagem, input.history);
+  const safeInput: ChatGenerateInput = {
+    ...input,
+    mayCreateLead,
+    history: redactChatHistory(input.history),
+    mensagem: redactChatForModel(input.mensagem),
+  };
   const key = geminiApiKey();
   const tally: ChainTally = { calls: 0 };
   let lastError: unknown;
   let skipGemini = false;
   for (const provider of providers) {
-    input.signal?.throwIfAborted();
-    if (provider.kind === "gemini" && skipGemini) continue;
+    safeInput.signal?.throwIfAborted();
+    if (skipGemini) continue;
     try {
-      const result =
-        provider.kind === "gemini"
-          ? await runGeminiModel(input, key, provider.model, { ...opts, tally })
-          : await runOpenRouter(input, { onToken: opts.onToken, tally });
+      const result = await runGeminiModel(safeInput, key, provider.model, { ...opts, tally });
       return { ...result, calls: tally.calls };
     } catch (error) {
-      input.signal?.throwIfAborted();
+      safeInput.signal?.throwIfAborted();
       lastError = error;
       const status = (error as { status?: number }).status;
-      const name = provider.kind === "gemini" ? provider.model : "openrouter";
-      if (provider.kind === "gemini") {
-        if (status === 401) skipGemini = true;
-        if (isModelUnavailable(status)) markChatModelDown(provider.model);
-      }
+      if (status === 401) skipGemini = true;
+      if (isModelUnavailable(status)) markChatModelDown(provider.model);
       // Só tipo, status e modelo: nada de chave, prompt ou mensagem do visitante.
       console.warn("[chat] model_failed", {
-        model: name,
+        model: provider.model,
         status: typeof status === "number" ? status : undefined,
         reason:
           error instanceof EmptyReplyError
@@ -615,7 +587,7 @@ async function runChain(
             : error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
               ? "timeout"
               : "error",
-        ...(provider.kind === "gemini" && isModelUnavailable(status)
+        ...(isModelUnavailable(status)
           ? { message: redactGeminiError(error instanceof Error ? error.message : "err") }
           : {}),
       });

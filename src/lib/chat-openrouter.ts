@@ -1,10 +1,14 @@
 /**
- * Terceira reserva do chat: DeepSeek V4.1 Flash via OpenRouter (formato OpenAI).
- * Só entra quando o Gemini 3.5 e o 2.5 falham (erro, cota/429, créditos ou resposta vazia).
+ * Cliente OpenRouter (formato OpenAI) mantido inativo no chat público.
  *
- * Recebe o MESMO system prompt e o contexto completo (ficha em tela, estoque, leitura do Jev,
- * histórico), nunca um resumo. Sem OPENROUTER_API_KEY o módulo não chama a rede.
- * A chave fica só no servidor e nunca é logada.
+ * DESCONECTADO do chat público por conformidade LGPD: sem contrato que impeça
+ * treino com as entradas (caso da política padrão da DeepSeek), o chat público
+ * não chama este módulo. Quando Gemini 3.5 e 2.5 falham, o chat cai no fallback
+ * local de estoque / CHAT_FALLBACK_REPLY com convite ao WhatsApp.
+ *
+ * Para religar no futuro: somente com provedor/contrato que proíba treino com
+ * entradas E passando sempre mensagem/histórico já redigidos por
+ * `redactChatForModel` / `redactChatHistory`.
  */
 
 export const OPENROUTER_ENDPOINT = "https://openrouter.ai/api/v1/chat/completions";

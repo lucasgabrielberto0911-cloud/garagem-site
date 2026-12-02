@@ -3,11 +3,13 @@
  * temperatura (quente/morno/frio). Serve para o assistente conduzir a conversa
  * e para o lead chegar ao Lucas com uma nota curta.
  *
- * O Jev recebe só o texto das mensagens (sem nome, telefone, e-mail ou CPF) e o
- * veículo em tela (marca, modelo e ano; sem preço e sem cidade). A leitura nunca
- * vai para o cliente: não entra na resposta da API nem no texto do wa.me.
+ * O Jev recebe só o texto redigido das mensagens (sem telefone, e-mail, placa,
+ * CPF, CNPJ, chassi, RENAVAM ou dados bancários) e o veículo em tela (marca,
+ * modelo e ano; sem preço e sem cidade). A leitura nunca vai para o cliente:
+ * não entra na resposta da API nem no texto do wa.me.
  */
 import { isChatPing, sanitizeSensitiveText } from "@/lib/chat-guard";
+import { redactChatForModel } from "@/lib/chat-redact";
 import {
   askJev,
   jevChoice,
@@ -138,10 +140,10 @@ export function parseChatReading(answers: JevAnswers | null): ChatReading | null
   return heat || intent ? { intent, heat } : null;
 }
 
-/** Tira telefone, e-mail e documentos do texto antes de sair para o Jev. */
+/** Tira telefone, e-mail, placa, chassi, RENAVAM e documentos do texto antes de sair para o Jev. */
 export function redactForJev(text: string, max: number) {
-  return sanitizeSensitiveText(text)
-    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[e-mail]")
+  return sanitizeSensitiveText(redactChatForModel(text))
+    .replace(/[^\s@]+@[^\s@]+\.[^\s@]+/g, "[email]")
     .replace(/\+?\d[\d\s().-]{6,}\d/g, (run) =>
       run.replace(/\D/g, "").length >= 8 ? "[número]" : run,
     )

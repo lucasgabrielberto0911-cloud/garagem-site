@@ -1,5 +1,6 @@
 import { ABUSE_LIMIT_REPLIES } from "@/lib/chat-replies";
 import type { ChatTurn } from "@/lib/chat-gemini";
+import { extractVisitorPhone } from "@/lib/chat-redact";
 
 /** Depois do fold (minúsculas, sem acento). Palavras da loja / estoque / lead. */
 const GARAGE_HINT =
@@ -87,16 +88,10 @@ export function sanitizeSensitiveText(value: string) {
     .trim();
 }
 
-/** Só declara criar_lead quando já aparece telefone na conversa — payload menor. */
+/** Só declara criar_lead quando já aparece telefone válido do visitante na conversa — payload menor. */
 export function chatTurnMayCreateLead(
   mensagem: string,
   history: Array<{ content: string; role?: string }> = [],
 ) {
-  // Só o que o VISITANTE escreveu: o link do WhatsApp da loja nas respostas do
-  // assistente (wa.me/55…) não é telefone de lead.
-  const blob = `${history
-    .filter((turn) => turn.role !== "assistant")
-    .map((turn) => turn.content)
-    .join("\n")}\n${mensagem}`.replace(/(?:https?:\/\/)?wa\.me\/\S+/gi, " ");
-  return /(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[\s.-]*)9?\d{4}[\s.-]?\d{4}/.test(blob);
+  return extractVisitorPhone(mensagem, history) !== null;
 }
