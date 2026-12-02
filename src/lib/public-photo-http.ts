@@ -1,6 +1,6 @@
-import sharp from "sharp";
 import { e2ePhotoFixture } from "./e2e-photo-fixture";
 import { isPublicPhotoBlob, publicPhotoUpstream, VEHICLE_PHOTO_VARIANT } from "./public-photo-url";
+import { prepareVehiclePhotoVariant } from "./vehicle-photo-variant";
 
 const noCache = { "Cache-Control": "no-store" };
 
@@ -90,9 +90,7 @@ export async function servePublicPhoto(
         }
         chunks.push(value);
       }
-      const bytes = await sharp(Buffer.concat(chunks), { limitInputPixels: 40_000_000 })
-        .rotate().resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 78 }).toBuffer();
+      const bytes = await prepareVehiclePhotoVariant(Buffer.concat(chunks));
       return new Response(new Uint8Array(bytes), { headers });
     }
     headers.set("Content-Type", type);
