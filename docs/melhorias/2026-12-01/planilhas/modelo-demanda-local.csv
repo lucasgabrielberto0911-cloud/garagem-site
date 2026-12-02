@@ -1,0 +1,7 @@
+periodo;fonte;modelo_normalizado;categoria;pedidos_site;teto_preco_mediano_brl;unidades_em_estoque;vendas_90d;dias_medios_venda;sinal_compra;nao_fazer
+2026-09;lead_nao_encontrou;hb20;hatch;6;45000;1;2;28;repor_quando_sair;nao scrapear OLX
+2026-09;lead_nao_encontrou;onix;hatch;4;48000;2;1;51;nao_repor_ate_girar;nao mandar telefone para IA
+2026-09;lead_nao_encontrou;strada;picape;8;75000;0;3;22;buscar_compra;nao inventar FIPE
+2026-09;fenauto_es_jun2026;corolla;sedan;0;0;0;0;;so_contexto_estadual;nao tratar volume ES como demanda de Linhares
+2026-09;fenauto_es_jun2026;strada;picape;0;0;0;0;;so_contexto_estadual;volume estadual nao substitui o pátio
+2026-09;vendas_loja;hb20;hatch;0;0;1;2;28;liquido;usar saleDate menos stockEnteredAt

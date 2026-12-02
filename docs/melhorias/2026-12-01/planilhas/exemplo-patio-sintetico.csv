@@ -1,0 +1,7 @@
+id_interno;marca;modelo;ano_modelo;status;consignado;data_entrada;preco_anuncio_brl;preco_compra_brl;custos_preparo_brl;fipe_salva_brl;visitas_30d;whatsapp_30d
+s-101;Hyundai;HB20;2019;disponivel;nao;2026-11-20;45900;41200;1800;46800;18;2
+s-102;Chevrolet;Onix;2020;disponivel;nao;2026-10-22;52900;46800;2100;51500;22;0
+s-103;Volkswagen;Polo;2018;disponivel;nao;2026-10-08;47900;43100;900;49200;8;1
+s-104;Fiat;Strada;2021;disponivel;nao;2026-09-18;78900;71200;2400;81200;31;1
+s-105;Honda;Civic;2017;reservado;nao;2026-10-01;72900;65800;1500;74100;14;3
+s-106;Jeep;Renegade;2018;disponivel;sim;2026-08-30;69900;;;68800;9;0
