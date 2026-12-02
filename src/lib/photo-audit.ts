@@ -19,6 +19,11 @@ export async function probePhotoHead(value: string, site: string, fetcher: typeo
   } catch (error) { return { status: 0, type: "", error: String(error) }; }
 }
 
+function schemaTypeNames(type: unknown): string[] {
+  if (Array.isArray(type)) return type.filter((item): item is string => typeof item === "string");
+  return typeof type === "string" ? [type] : [];
+}
+
 /** JSON-LD contém a galeria sem carregar imagens ou executar scripts da página. */
 export function parseAuditVehicle(html: string, page: string): AuditVehicle {
   const nodes: Record<string, unknown>[] = [];
@@ -32,7 +37,7 @@ export function parseAuditVehicle(html: string, page: string): AuditVehicle {
   for (const script of html.matchAll(/<script\b[^>]*type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
     collect(JSON.parse(script[1]));
   }
-  const node = nodes.find(n => ["Car", "Motorcycle", "Vehicle"].includes(String(n["@type"])));
+  const node = nodes.find(n => schemaTypeNames(n["@type"]).some(type => ["Car", "Motorcycle", "Vehicle"].includes(type)));
   if (!node || typeof node.sku !== "string") throw new Error("Ficha sem JSON-LD de veículo com sku");
   const images = Array.isArray(node.image) ? node.image : node.image ? [node.image] : [];
   const photos = images.map(image => typeof image === "string" ? image : image?.url).filter((s): s is string => typeof s === "string");
