@@ -370,7 +370,7 @@ export function MissingModelForm({
             type="submit"
             disabled={!ready || isPending}
             aria-busy={isPending}
-            className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center bg-brand px-7 font-display text-sm font-semibold uppercase tracking-wide text-cream transition hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-70 sm:w-auto"
+            className="mt-3 inline-flex min-h-[48px] w-full items-center justify-center bg-brand px-7 font-display text-sm font-semibold uppercase tracking-wide text-cream transition hover:bg-brand/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:opacity-70 sm:w-auto"
           >
             {isPending ? "Enviando…" : "Enviar pedido"}
           </button>
