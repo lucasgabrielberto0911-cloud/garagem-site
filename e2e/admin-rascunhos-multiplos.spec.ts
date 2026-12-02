@@ -36,6 +36,7 @@ const test = base.extend<{ adminId: string }>({
       });
       const login = await page.request.post("/api/auth/login", {
         data: { email, password },
+        headers: { Origin: baseURL! },
       });
       expect(login.ok()).toBeTruthy();
       const cookie = login.headers()["set-cookie"].split(";")[0];

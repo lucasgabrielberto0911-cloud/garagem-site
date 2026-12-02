@@ -20,7 +20,7 @@ const test = base.extend<{ saleData: { vehicleId: string; customerId: string; no
     try {
       await page.route("**/fotos/**", (route) => route.fulfill({ path: "public/branding/placeholder-car.png", contentType: "image/png" }));
       await page.setExtraHTTPHeaders({ "X-Forwarded-For": `198.19.${randomInt(256)}.${randomInt(1, 255)}` });
-      const login = await page.request.post("/api/auth/login", { data: { email, password } });
+      const login = await page.request.post("/api/auth/login", { data: { email, password }, headers: { Origin: baseURL! } });
       expect(login.ok()).toBeTruthy();
       const cookie = login.headers()["set-cookie"].split(";")[0];
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
