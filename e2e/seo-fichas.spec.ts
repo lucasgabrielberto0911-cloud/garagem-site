@@ -13,11 +13,13 @@ function schemaTypes(value: unknown) {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : typeof value === "string" ? [value] : [];
 }
 
-function findVehicleSchema(schemas: Array<{ "@type"?: unknown }>) {
-  return schemas.find((schema) => {
+function findVehicleSchema(schemas: Array<Record<string, any>>) {
+  const vehicle = schemas.find((schema) => {
     const types = schemaTypes(schema["@type"]);
     return types.includes("Car") || types.includes("Motorcycle");
   });
+  if (!vehicle) throw new Error("JSON-LD de veículo ausente");
+  return vehicle;
 }
 
 test.beforeEach(async ({ page }) => {
