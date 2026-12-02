@@ -1,3 +1,5 @@
+import { withSearchProductTypes } from "@/lib/jsonld-product-type";
+
 export function JsonLd({ data }: { data: Record<string, unknown> }) {
   return (
     <script
@@ -5,7 +7,7 @@ export function JsonLd({ data }: { data: Record<string, unknown> }) {
       // O JSON é montado no servidor a partir de dados próprios, sem entrada
       // livre do usuário; escapamos "<" para evitar fechamento prematuro da tag.
       dangerouslySetInnerHTML={{
-        __html: JSON.stringify(data).replace(/</g, "\\u003c"),
+        __html: JSON.stringify(withSearchProductTypes(data)).replace(/</g, "\\u003c"),
       }}
     />
   );

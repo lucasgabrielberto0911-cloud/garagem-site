@@ -9,6 +9,17 @@ import { stockLandingLinks } from "../src/lib/stock-landings";
 const origin = "https://www.suagaragem.net";
 const sold = { ...samples[0], id: "ce2esold000000000000000001" };
 
+function schemaTypes(value: unknown) {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : typeof value === "string" ? [value] : [];
+}
+
+function findVehicleSchema(schemas: Array<{ "@type"?: unknown }>) {
+  return schemas.find((schema) => {
+    const types = schemaTypes(schema["@type"]);
+    return types.includes("Car") || types.includes("Motorcycle");
+  });
+}
+
 test.beforeEach(async ({ page }) => {
   await page.route("**/fotos/**", route => route.fulfill({ contentType: "image/png", path: "public/branding/placeholder-car.png" }));
   await page.addInitScript(() => localStorage.setItem("garagem_consent", "essential"));
@@ -49,7 +60,8 @@ test("fichas têm metadados únicos, foto principal, Vehicle/Offer e navegação
     await expect(page.locator('meta[name="twitter:description"]')).toHaveAttribute("content", description);
     await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
     const schemas = (await page.locator('script[type="application/ld+json"]').allTextContents()).map(raw => JSON.parse(raw));
-    const vehicle = schemas.find(schema => schema["@type"] === "Car");
+    const vehicle = findVehicleSchema(schemas);
+    expect(schemaTypes(vehicle?.["@type"])).toEqual(expect.arrayContaining(["Product", "Car"]));
     expect(vehicle.name).toBe(buildVehicleFullLabel(car));
     expect(vehicle.offers).toMatchObject({ "@type": "Offer", price: car.price, priceCurrency: "BRL", availability: "https://schema.org/InStock", url: origin + path });
     expect(vehicle.offers.seller.areaServed.map((area: { name: string }) => area.name)).toEqual(["Linhares", "Aracruz", "Grande Vitória"]);
@@ -88,7 +100,8 @@ test("vendido usa noindex, follow, fica fora do sitemap, preserva canonical e of
     expect(text).not.toMatch(/R\$|74[.,]?900/);
   }
   const schemas = (await page.locator('script[type="application/ld+json"]').allTextContents()).map(raw => JSON.parse(raw));
-  const vehicle = schemas.find(schema => schema["@type"] === "Car");
+  const vehicle = findVehicleSchema(schemas);
+  expect(schemaTypes(vehicle?.["@type"])).toEqual(expect.arrayContaining(["Product", "Car"]));
   expect(vehicle.offers.availability).toBe("https://schema.org/OutOfStock");
   expect(JSON.stringify(vehicle)).not.toMatch(/price|74900|R\$/);
   await expect(page.locator('[data-ficha-page] aside')).not.toContainText("R$");
