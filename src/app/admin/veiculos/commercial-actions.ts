@@ -15,6 +15,7 @@ import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
 import { completeCustomerFields } from "@/lib/admin-customer-complete";
 import { expireReservations } from "@/lib/reservations";
+import { daysInStock } from "@/lib/stock-quality";
 
 class CommercialError extends Error {}
 
@@ -72,6 +73,18 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
     if (value == null || value < 0) throw new CommercialError("Informe valores monetários válidos, usando vírgula nos centavos.");
     return value;
   };
+  const operation = text("operation");
+  const stockEnteredAt =
+    operation === "price"
+      ? (
+          await prisma.vehicleAcquisitionMetadata
+            .findUnique({
+              where: { vehicleId },
+              select: { stockEnteredAt: true },
+            })
+            .catch(() => null)
+        )?.stockEnteredAt ?? null
+      : null;
   let documentId: string | undefined;
   let documentNumber: number | undefined;
   try {
@@ -79,7 +92,6 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
       // Todas as operações comerciais do veículo compartilham a mesma trava.
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
       const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, include: { costs: true, sale: true } });
-      const operation = text("operation");
       if (operation === "reserve") {
         const customer = await tx.customer.findUnique({ where: { id: text("customerId") } });
         if (!customer) throw new CommercialError("Escolha um cliente cadastrado.");
@@ -96,7 +108,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         await tx.vehicleReservation.update({ where: { id: reservation.id }, data: { expiresAt } });
       } else if (operation === "price") {
         if (vehicle.status === "vendido" || vehicle.sale) throw new CommercialError("Veículo vendido não recebe ajuste de preço.");
-        const suggestion = suggestPrice({ price: vehicle.price, purchase: vehicle.purchasePrice, costs: vehicle.costs.reduce((sum, cost) => sum + cost.amount, 0), days: Math.max(0, Math.floor((Date.now() - vehicle.createdAt.getTime()) / 86400000)), margin: money("margin"), consigned: vehicle.consigned });
+        const suggestion = suggestPrice({ price: vehicle.price, purchase: vehicle.purchasePrice, costs: vehicle.costs.reduce((sum, cost) => sum + cost.amount, 0), days: daysInStock({ createdAt: vehicle.createdAt, stockEnteredAt }), margin: money("margin"), consigned: vehicle.consigned });
         if (!suggestion || suggestion.price >= vehicle.price) throw new CommercialError("Sem redução sugerida com esta margem mínima.");
         const priceError = descriptionPriceSaveError({ description: vehicle.description, price: suggestion.price, status: vehicle.status });
         if (priceError) throw new CommercialError(priceError);

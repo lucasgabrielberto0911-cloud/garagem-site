@@ -55,9 +55,16 @@ export default async function EditVehiclePage({
         ? "operacao"
         : "anuncio";
 
-  // Custos e documentos só nas abas de Custos e docs / Venda — e em paralelo
-  // com o veículo, sem esperar a primeira consulta.
-  const [vehicle, costs, documents, verified, listingScore] = await Promise.all([
+  // Custos, documentos e data real de entrada só no que a aba precisa —
+  // tudo em paralelo no mesmo Promise.all, sem N+1.
+  const [
+    vehicle,
+    acquisitionMetadata,
+    costs,
+    documents,
+    verified,
+    listingScore,
+  ] = await Promise.all([
     prisma.vehicle.findUnique({
       where: { id },
       include: {
@@ -77,6 +84,12 @@ export default async function EditVehiclePage({
           : {}),
       },
     }),
+    prisma.vehicleAcquisitionMetadata
+      .findUnique({
+        where: { vehicleId: id },
+        select: { stockEnteredAt: true },
+      })
+      .catch(() => null),
     view === "operacao" || view === "venda"
       ? prisma.vehicleCost.findMany({
           where: { vehicleId: id },
@@ -121,7 +134,10 @@ export default async function EditVehiclePage({
     label: vehicle.status,
     tone: "neutral" as const,
   };
-  const days = daysInStock(vehicle.createdAt);
+  const days = daysInStock({
+    createdAt: vehicle.createdAt,
+    stockEnteredAt: acquisitionMetadata?.stockEnteredAt ?? null,
+  });
   const gapLine = editListingGapLine({
     status: vehicle.status,
     color: vehicle.color,

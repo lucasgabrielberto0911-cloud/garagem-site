@@ -4,6 +4,11 @@
  * Vídeo, cor e câmbio ficam na tela de edição — sem badge em cada card.
  */
 
+import {
+  calculateDaysInStock,
+  calculateParkedDays,
+  type VehicleStockEntryInput,
+} from "@/lib/admin-parados";
 import type {
   VehicleFormSectionId,
   VehicleWizardStep,
@@ -23,17 +28,49 @@ const DAY_MS = 1000 * 60 * 60 * 24;
 /** Disponível parado há mais tempo que isso entra nos alertas. */
 export const STALE_DAYS = 60;
 
-export function daysInStock(createdAt: Date) {
-  return Math.floor((Date.now() - createdAt.getTime()) / DAY_MS);
+export type DaysInStockInput = Date | string | VehicleStockEntryInput;
+
+/**
+ * Dias completos em estoque usando `stockEnteredAt ?? createdAt`.
+ * Aceita `{ createdAt, stockEnteredAt }` (preferencial) ou uma data isolada.
+ */
+export function daysInStock(
+  input: DaysInStockInput,
+  now: Date = new Date(),
+): number {
+  if (input instanceof Date || typeof input === "string") {
+    return calculateParkedDays(input, now);
+  }
+  return calculateDaysInStock(input, now);
 }
 
-export function isStaleListing(createdAt: Date, status?: string) {
+export type StaleListingInput =
+  | (VehicleStockEntryInput & { status?: string | null })
+  | Date
+  | string;
+
+export function isStaleListing(
+  input: StaleListingInput,
+  statusOrNow?: string | Date,
+  now?: Date,
+): boolean {
+  if (input instanceof Date || typeof input === "string") {
+    const status = typeof statusOrNow === "string" ? statusOrNow : undefined;
+    const reference =
+      statusOrNow instanceof Date ? statusOrNow : (now ?? new Date());
+    if (status && status !== "disponivel") return false;
+    return daysInStock(input, reference) >= STALE_DAYS;
+  }
+  const status =
+    typeof statusOrNow === "string" ? statusOrNow : (input.status ?? undefined);
+  const reference =
+    statusOrNow instanceof Date ? statusOrNow : (now ?? new Date());
   if (status && status !== "disponivel") return false;
-  return daysInStock(createdAt) >= STALE_DAYS;
+  return daysInStock(input, reference) >= STALE_DAYS;
 }
 
-export function staleCutoffDate(days = STALE_DAYS) {
-  return new Date(Date.now() - days * DAY_MS);
+export function staleCutoffDate(days = STALE_DAYS, now: Date = new Date()) {
+  return new Date(now.getTime() - days * DAY_MS);
 }
 
 export type ListingGapInput = {

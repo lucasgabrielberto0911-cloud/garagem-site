@@ -1,3 +1,4 @@
+import { localDateInput } from "@/lib/admin-date";
 import { formatCurrencyBRL } from "@/lib/format";
 import { buildVehicleFullLabel } from "@/lib/vehicle-display";
 import { vehiclePath } from "@/lib/vehicle-slug";
@@ -158,12 +159,42 @@ export function formatFipeComparison(
   };
 }
 
-export function resolveVehicleEnteredAt(input: {
+export type VehicleStockEntryInput = {
   createdAt: Date | string;
   stockEnteredAt?: Date | string | null;
-}): Date {
-  const raw = input.stockEnteredAt ?? input.createdAt;
-  return raw instanceof Date ? raw : new Date(raw);
+};
+
+const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Converte Date ou string para Date válida.
+ * Strings somente de data (`YYYY-MM-DD`) seguem a virada do dia em `America/Sao_Paulo`,
+ * evitando deslocamento de -3h do `new Date("YYYY-MM-DD")` em UTC.
+ */
+function parseStockDate(value: Date | string | null | undefined): Date | null {
+  if (value == null) return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  if (DATE_ONLY_PATTERN.test(trimmed)) {
+    const parsed = new Date(`${trimmed}T00:00:00-03:00`);
+    if (Number.isNaN(parsed.getTime()) || localDateInput(parsed) !== trimmed) {
+      return null;
+    }
+    return parsed;
+  }
+  const parsed = new Date(trimmed);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function resolveVehicleEnteredAt(input: VehicleStockEntryInput): Date {
+  return (
+    parseStockDate(input.stockEnteredAt) ??
+    parseStockDate(input.createdAt) ??
+    new Date(NaN)
+  );
 }
 
 /** Calcula dias completos no estoque desde a entrada/criação do veículo. */
@@ -171,12 +202,23 @@ export function calculateParkedDays(
   enteredAt: Date | string,
   now: Date = new Date(),
 ): number {
-  const start = enteredAt instanceof Date ? enteredAt : new Date(enteredAt);
-  const end = now instanceof Date ? now : new Date(now);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+  const start = parseStockDate(enteredAt);
+  const end = parseStockDate(now);
+  if (!start || !end) {
     return 0;
   }
   return Math.max(0, Math.floor((end.getTime() - start.getTime()) / DAY_MS));
+}
+
+/**
+ * Helper único de dias em estoque usando `stockEnteredAt ?? createdAt`.
+ * Mantém ficha do admin, lista de veículos, Carros parados, Central e sugestão comercial coerentes.
+ */
+export function calculateDaysInStock(
+  input: VehicleStockEntryInput,
+  now: Date = new Date(),
+): number {
+  return calculateParkedDays(resolveVehicleEnteredAt(input), now);
 }
 
 /**
