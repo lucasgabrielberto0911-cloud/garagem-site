@@ -586,3 +586,27 @@ test("trackVehicleLeadHit: reservado, vendido ou sem catalog=true nunca mandam c
     spy.restore();
   }
 });
+
+test("SiteLeadHit não envia texto de formulário para Meta/GA4", () => {
+  const spy = installTrackingSpy();
+  try {
+    const typed = "Corolla automático 2020 · Até R$ 50 mil";
+    const hit = SiteLeadHit({
+      contentName: "Avise-me",
+      searchString: typed,
+      children: null,
+    });
+    (hit.props.onClickCapture as () => void)();
+    const dump = JSON.stringify({ fbq: spy.fbqCalls, gtag: spy.gtagCalls });
+    assert.doesNotMatch(dump, /Corolla/);
+    assert.doesNotMatch(dump, /50 mil/);
+    assert.doesNotMatch(dump, /search_string|search_term/);
+    assert.match(dump, /Avise-me/);
+    assert.equal(
+      spy.fbqCalls.some((call) => call[0] === "track" && call[1] === "Lead"),
+      true,
+    );
+  } finally {
+    spy.restore();
+  }
+});
