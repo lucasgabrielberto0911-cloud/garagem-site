@@ -1,7 +1,9 @@
+import { ADMIN_VEHICLE_FORM_FIPE_ENABLED } from "@/lib/admin-vehicle-form-fipe";
 import { FipePriceLine, type FipeForm } from "../FipeFields";
 import { WizardSection } from "../WizardSection";
+import { MoreDetailsSection } from "./MoreDetailsSection";
 import { Field, btn, inputClass } from "@/components/admin/ui";
-import { errorBorder } from "../types";
+import { errorBorder, type VehicleFormProps } from "../types";
 import type { VehicleFormModel } from "../useVehicleFormState";
 import { toast } from "sonner";
 import { moneyInput, parseMoneyBR } from "@/lib/admin-money";
@@ -9,7 +11,11 @@ import { STATUSES } from "../types";
 
 export function PriceStatusSection({
   form,
+  vehicle,
+  fipeEnabled = ADMIN_VEHICLE_FORM_FIPE_ENABLED,
 }: {
+  vehicle?: VehicleFormProps["vehicle"];
+  fipeEnabled?: boolean;
   form: FipeForm & Pick<
     VehicleFormModel,
     | "values"
@@ -17,6 +23,12 @@ export function PriceStatusSection({
     | "status"
     | "setStatus"
     | "errors"
+    | "setErrors"
+    | "setDirty"
+    | "locationCity"
+    | "setLocationCity"
+    | "consigned"
+    | "setConsigned"
     | "alreadySold"
     | "priceMismatch"
     | "priceSaveBlocked"
@@ -90,8 +102,8 @@ export function PriceStatusSection({
             ))}
           </select>
         </Field>
-        <FipePriceLine form={form} />
-        <p className="col-span-2 -mt-2 text-xs leading-relaxed text-muted">
+        {fipeEnabled ? <FipePriceLine form={form} /> : null}
+        <p className="col-span-2 -mt-2 text-sm leading-relaxed text-muted">
           {alreadySold
             ? "Já vendido. Disponível/reservado volta para o estoque ao salvar."
             : "Para vender, use “Iniciar venda”. O estoque muda ao concluir o contrato."}
@@ -120,6 +132,9 @@ export function PriceStatusSection({
             </button>
           </div>
         ) : null}
+      </div>
+      <div className="mt-5 border-t border-white/10 pt-5">
+        <MoreDetailsSection form={form} vehicle={vehicle} />
       </div>
     </WizardSection>
   );

@@ -28,7 +28,7 @@ export default async function NewVehiclePage({
       <AdminPageHeader
         title="Novo veículo"
         subtitle={<>
-          Crie o anúncio em quatro etapas: fotos, dados, preço e revisão.
+          Crie o anúncio em quatro etapas: dados, fotos, preço e revisão.
         </>}
       />
       <VehicleForm

@@ -2,6 +2,7 @@ import { test as base, expect, type Page } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { randomInt, randomUUID } from "node:crypto";
+import { ADMIN_VEHICLE_FORM_FIPE_ENABLED } from "../src/lib/admin-vehicle-form-fipe";
 import { conferirRodapeDoAnuncio } from "./admin-form-footer";
 
 const database = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/");
@@ -40,7 +41,7 @@ test.skip(!local, "Requer banco local dedicado.");
 test.afterAll(async () => { await prisma.$disconnect(); });
 
 async function step(page: Page, number: number) {
-  await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
+  await expect(page.locator("#wizard-title")).toBeVisible();
   await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: new RegExp(`^${number}\\.`) }).click();
   await expect(page.locator("#wizard-title")).toContainText(`Etapa ${number} de 4`);
 }
@@ -66,10 +67,31 @@ async function choose(page: Page) {
   await expect(dialog).toBeHidden();
 }
 
+test("com flag FIPE desligada, cadastro e edição escondem FIPE e não consultam /api/admin/fipe", async ({ page, vehicleId }) => {
+  test.skip(ADMIN_VEHICLE_FORM_FIPE_ENABLED, "Teste específico para a flag FIPE desligada no formulário.");
+  const requests: string[] = [];
+  page.on("request", request => { if (request.url().includes("/api/admin/fipe")) requests.push(request.url()); });
+
+  await page.goto("/admin/veiculos/novo");
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 1 de 4");
+  await expect(page.getByRole("button", { name: "Buscar na FIPE" })).toHaveCount(0);
+  await expect(page.getByText(/pela FIPE/i)).toHaveCount(0);
+
+  await page.goto(`/admin/veiculos/${vehicleId}`);
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 3 de 4");
+  await expect(page.getByRole("button", { name: "Consultar referência FIPE" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Usar média do estoque/ })).toHaveCount(0);
+
+  await step(page, 1);
+  await expect(page.getByRole("button", { name: "Buscar na FIPE" })).toHaveCount(0);
+  expect(requests).toHaveLength(0);
+});
+
 test("preenche pela FIPE sem placa, preserva fabricação e exige Usar para alterar preço", async ({ page, vehicleId }) => {
+  test.skip(!ADMIN_VEHICLE_FORM_FIPE_ENABLED, "FIPE desligada neste formulário por ADMIN_VEHICLE_FORM_FIPE_ENABLED.");
   await mockFipe(page);
   await page.goto(`/admin/veiculos/${vehicleId}`);
-  await step(page, 2);
+  await step(page, 1);
   await page.getByRole("button", { name: "Buscar na FIPE", exact: true }).click();
   await choose(page);
   await expect(page.locator('[name="brand"]')).toHaveValue("Volkswagen");
@@ -88,7 +110,7 @@ test("preenche pela FIPE sem placa, preserva fabricação e exige Usar para alte
   await expect(page.locator('[name="priceDisplay"]')).toHaveValue("82.400,00");
   await page.getByRole("button", { name: /^Usar média do estoque/ }).click();
   await expect(page.locator('[name="priceDisplay"]')).toHaveValue("82.950,00");
-  await step(page, 2);
+  await step(page, 1);
   await page.locator('[name="yearModel"]').fill("2021");
   await step(page, 3);
   await expect(page.getByRole("button", { name: /^Usar R\$/ })).toBeHidden();
@@ -98,6 +120,7 @@ test("preenche pela FIPE sem placa, preserva fabricação e exige Usar para alte
 });
 
 test("consulta só abre por intenção, recupera falha e fecha com Escape", async ({ page, vehicleId }) => {
+  test.skip(!ADMIN_VEHICLE_FORM_FIPE_ENABLED, "FIPE desligada neste formulário por ADMIN_VEHICLE_FORM_FIPE_ENABLED.");
   const requests: string[] = [];
   page.on("request", request => { if (request.url().includes("/api/admin/fipe?")) requests.push(request.url()); });
   await mockFipe(page, true);
@@ -110,7 +133,7 @@ test("consulta só abre por intenção, recupera falha e fecha com Escape", asyn
   await page.getByRole("button", { name: "Tentar novamente" }).click();
   await choose(page);
   await expect(page.locator('[name="priceDisplay"]')).toHaveValue("79.900,00");
-  await step(page, 2);
+  await step(page, 1);
   await page.getByRole("button", { name: "Buscar na FIPE", exact: true }).click();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeHidden();

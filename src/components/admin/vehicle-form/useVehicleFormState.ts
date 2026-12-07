@@ -83,19 +83,16 @@ export function useVehicleFormState({
   draftId,
   mode,
   adminId,
-  initialTab = "anuncio",
+  initialStep,
 }: VehicleFormProps) {
   const router = useRouter();
-  const [step, setStep] = useState<VehicleWizardStep>(1);
+  const defaultStep: VehicleWizardStep = initialStep ?? (mode === "edit" ? 3 : 1);
+  const [step, setStep] = useState<VehicleWizardStep>(defaultStep);
   const init: Partial<VehicleWithPhotos> | undefined = vehicle ?? prefill;
-  const [activeTab, setActiveTab] = useState<"anuncio" | "fotos">(
-    initialTab === "fotos" ? "fotos" : "anuncio",
-  );
 
   useEffect(() => {
-    setActiveTab(initialTab === "fotos" ? "fotos" : "anuncio");
-    if (initialTab === "fotos") setStep(1);
-  }, [initialTab]);
+    if (initialStep) setStep(initialStep);
+  }, [initialStep]);
   const boundUpdate = useMemo(
     () => (vehicle ? updateVehicle.bind(null, vehicle.id) : createVehicle),
     [vehicle],
@@ -197,7 +194,6 @@ export function useVehicleFormState({
         SECTIONS_BY_STEP[candidate].includes(scrollTo),
       );
       if (target) setStep(target);
-      setActiveTab(ids.some((id) => id !== "fotos") ? "anuncio" : "fotos");
       if (!scrollTo) return;
       requestAnimationFrame(() => {
         document.getElementById(sectionAnchor(scrollTo))?.scrollIntoView({
@@ -211,51 +207,6 @@ export function useVehicleFormState({
     },
     [],
   );
-
-  useEffect(() => {
-    if (mode !== "edit") return;
-    function onTabClick(event: MouseEvent) {
-      if (
-        event.defaultPrevented ||
-        event.button !== 0 ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        event.altKey
-      )
-        return;
-      const anchor = (event.target as Element | null)?.closest?.(
-        'a[data-vehicle-tab="anuncio"], a[data-vehicle-tab="fotos"]',
-      );
-      if (!(anchor instanceof HTMLAnchorElement)) return;
-      const tab = anchor.getAttribute("data-vehicle-tab");
-      if (tab !== "anuncio" && tab !== "fotos") return;
-      event.preventDefault();
-      setActiveTab(tab);
-      if (tab === "fotos") setStep(1);
-      window.history.replaceState(window.history.state, "", anchor.href);
-    }
-    window.addEventListener("click", onTabClick, true);
-    return () => window.removeEventListener("click", onTabClick, true);
-  }, [mode]);
-
-  useEffect(() => {
-    if (mode !== "edit") return;
-    for (const tab of ["anuncio", "fotos"] as const) {
-      const el = document.querySelector<HTMLAnchorElement>(
-        `a[data-vehicle-tab="${tab}"]`,
-      );
-      if (!el) continue;
-      const isActive = activeTab === tab;
-      if (isActive) el.setAttribute("aria-current", "page");
-      else el.removeAttribute("aria-current");
-      el.classList.toggle("border-brand", isActive);
-      el.classList.toggle("text-cream", isActive);
-      el.classList.toggle("border-transparent", !isActive);
-      el.classList.toggle("text-muted", !isActive);
-      el.classList.toggle("hover:text-cream", !isActive);
-    }
-  }, [mode, activeTab]);
 
   useEffect(() => {
     if (state.error) {

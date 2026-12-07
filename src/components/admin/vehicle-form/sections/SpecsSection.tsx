@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { WizardSection } from "../WizardSection";
 import { Field, inputClass } from "@/components/admin/ui";
 import { errorBorder } from "../types";
@@ -9,7 +10,7 @@ import { kmHint } from "@/lib/admin-vehicle-validate";
 export function SpecsSection({
   form,
   vehicle,
-  collapseAdvanced = false,
+  collapseAdvanced = true,
 }: {
   collapseAdvanced?: boolean;
   form: Pick<
@@ -61,6 +62,10 @@ export function SpecsSection({
     canFixTransmission,
     sectionProps,
   } = form;
+  const [advancedOpen, setAdvancedOpen] = useState(Boolean(errors.doors));
+  useEffect(() => {
+    if (errors.doors) setAdvancedOpen(true);
+  }, [errors.doors]);
   const engineAndDoors = (
     <>
       <Field
@@ -95,7 +100,7 @@ export function SpecsSection({
   );
   const origin = (
     <>
-      <h3 className="mb-3 mt-6 border-t border-white/10 pt-5 font-display text-xs font-semibold uppercase tracking-wider text-muted">
+      <h3 className="mb-3 mt-6 border-t border-white/10 pt-5 font-display text-sm font-semibold uppercase tracking-wider text-muted">
         Procedência e garantia
       </h3>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -237,7 +242,7 @@ export function SpecsSection({
             ))}
           </select>
           {transmissionAlert ? (
-            <p className="mt-2 text-xs leading-relaxed text-brand-orange">
+            <p className="mt-2 text-sm leading-relaxed text-brand-orange">
               {transmissionAlert}. O site público mostra{" "}
               {transmissionSuggestion}.
               {canFixTransmission ? (
@@ -259,10 +264,14 @@ export function SpecsSection({
       </div>
 
       {collapseAdvanced ? (
-        <details className="mt-4 border-t border-white/10 pt-3">
-          <summary className="min-h-11 cursor-pointer touch-manipulation py-2 font-display text-xs font-semibold uppercase tracking-wider text-muted">
-            Mais detalhes (opcional)
-            <span className="ml-2 font-body normal-case tracking-normal">
+        <details
+          open={advancedOpen}
+          onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}
+          className="mt-4 border-t border-white/10 pt-3"
+        >
+          <summary className="flex min-h-11 cursor-pointer touch-manipulation flex-wrap items-center gap-x-2 py-2 font-display text-sm font-semibold uppercase tracking-wider text-cream">
+            Mais da ficha (opcional)
+            <span className="font-body text-sm font-normal normal-case tracking-normal text-muted">
               Motor, portas, garantia, vistoria
             </span>
           </summary>

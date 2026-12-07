@@ -1,3 +1,4 @@
+import { ADMIN_VEHICLE_FORM_FIPE_ENABLED } from "@/lib/admin-vehicle-form-fipe";
 import { FipeDataLink, type FipeForm } from "../FipeFields";
 import { WizardSection } from "../WizardSection";
 import { Field, inputClass } from "@/components/admin/ui";
@@ -10,7 +11,9 @@ import { SEGMENT, SEGMENT_ON, SEGMENT_OFF } from "../types";
 
 export function IdentitySection({
   form,
+  fipeEnabled = ADMIN_VEHICLE_FORM_FIPE_ENABLED,
 }: {
+  fipeEnabled?: boolean;
   form: FipeForm & Pick<
     VehicleFormModel,
     | "category"
@@ -50,7 +53,7 @@ export function IdentitySection({
   return (
     <WizardSection {...sectionProps("identificacao")}>
       <div className="mb-5">
-        <span className="mb-1.5 block text-xs uppercase tracking-wider text-muted">
+        <span className="mb-1.5 block text-sm uppercase tracking-wider text-muted">
           Tipo do anúncio
         </span>
         <div className="flex gap-2" role="group" aria-label="Tipo do anúncio">
@@ -77,13 +80,15 @@ export function IdentitySection({
           })}
         </div>
       </div>
-      <div className="mb-4 border border-white/10 p-3">
-        <FipeDataLink form={form} />
-        <p className="text-xs leading-relaxed text-muted">
-          Preencha marca, modelo, versão, ano modelo e combustível pela FIPE.
-          A consulta não usa a placa.
-        </p>
-      </div>
+      {fipeEnabled ? (
+        <div className="mb-4 border border-white/10 p-3">
+          <FipeDataLink form={form} />
+          <p className="text-sm leading-relaxed text-muted">
+            Preencha marca, modelo, versão, ano modelo e combustível pela FIPE.
+            A consulta não usa a placa.
+          </p>
+        </div>
+      ) : null}
       <Field
         label="Placa (interna)"
         error={errors.plate}

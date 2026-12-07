@@ -72,7 +72,7 @@ for (const draft of [undefined, "new", "new-a", "new-b"]) {
         headers: { Origin: baseURL! },
         data: {
           key: `vehicle:${scope}`,
-          payload: { fields: {}, model: `Modelo ${scope}`, step: 2 },
+          payload: { fields: {}, model: `Modelo ${scope}`, step: 1 },
           photoUrls: [],
           expectedUpdatedAt: null,
         },
@@ -113,7 +113,7 @@ for (const draft of [undefined, "new", "new-a", "new-b"]) {
       const stored = await prisma.adminDraft.findUniqueOrThrow({
         where: { adminId_key: { adminId, key: `vehicle:${other}` } },
       });
-      expect(stored.payload).toEqual({ fields: {}, model: `Modelo ${other}`, step: 2 });
+      expect(stored.payload).toEqual({ fields: {}, model: `Modelo ${other}`, step: 1 });
     }
   });
 }
@@ -127,7 +127,7 @@ test("descartar na barra: falha do DELETE mostra erro e sucesso apaga o rascunho
     headers: { Origin: baseURL! },
     data: {
       key: "vehicle:new",
-      payload: { fields: {}, model: "Descartável", step: 2 },
+      payload: { fields: {}, model: "Descartável", step: 1 },
       photoUrls: [],
       expectedUpdatedAt: null,
     },
@@ -179,7 +179,7 @@ test("substituir o rascunho usa o diálogo do painel e cancelar preserva a vers�
     fields: {},
     brand: "Marca fictícia",
     model: "Preservar",
-    step: 2,
+    step: 1,
   };
   expect(
     (

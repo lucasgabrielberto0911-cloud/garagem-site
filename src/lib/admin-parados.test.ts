@@ -394,7 +394,7 @@ test("segurança, privacidade e UI: select e HTML nunca expõem placa/chassi/REN
   assert.match(html, /Pouca visita → divulgar mais/);
   assert.match(html, /Alterar preço/);
   assert.match(html, /Trocar capa/);
-  assert.match(html, /\?view=fotos/);
+  assert.match(html, /\?etapa=fotos/);
   assert.match(html, /Fixar na home/);
   assert.match(html, /Fixado na home/);
   assert.match(html, /Abrir ficha do carro/);
