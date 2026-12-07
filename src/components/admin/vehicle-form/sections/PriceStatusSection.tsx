@@ -64,11 +64,15 @@ export function PriceStatusSection({
             }
             onBlur={() => {
               const amount = parseMoneyBR(values.price);
-              if (amount != null)
-                setValues((current) => ({
-                  ...current,
-                  price: moneyInput(amount),
-                }));
+              if (amount != null) {
+                const formatted = moneyInput(amount);
+                if (formatted !== values.price) {
+                  setValues((current) => ({
+                    ...current,
+                    price: formatted,
+                  }));
+                }
+              }
             }}
             placeholder="0"
             className={`${inputClass} font-display text-lg font-semibold ${errors.price ? errorBorder : ""}`}

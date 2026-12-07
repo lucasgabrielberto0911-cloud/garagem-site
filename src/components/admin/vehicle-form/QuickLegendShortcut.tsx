@@ -2,26 +2,17 @@
 
 import { useRef, useState } from "react";
 import { btn, inputClass } from "@/components/admin/ui";
-import { parseMoneyBR } from "@/lib/admin-money";
-import { parseVehicleKm } from "@/lib/admin-vehicle-fields";
 import {
-  LEGEND_FIELDS,
-  fold,
   parseLegend,
   sanitizeLegendText,
   type LegendData,
   type LegendField,
 } from "@/lib/legend-parser";
+import { findQuickLegendConflicts } from "@/lib/quick-legend";
 import type { VehicleFormModel } from "./useVehicleFormState";
 
-function sameValue(field: LegendField, a: string, b: string) {
-  if (field === "price") return parseMoneyBR(a) === parseMoneyBR(b);
-  if (field === "km") return parseVehicleKm(a) === parseVehicleKm(b);
-  return fold(a.trim()) === fold(b.trim());
-}
-
 /**
- * Atalho "Colar legenda" no começo da etapa Dados do veículo.
+ * Atalho "Colar legenda" no começo da etapa Dados do veículo (cadastro e edição).
  * Preenche os campos no mesmo lugar, sem trocar de etapa às escondidas, e
  * preserva qualquer valor já digitado (mostrando "Usar valor da legenda" em divergência).
  */
@@ -37,6 +28,11 @@ export function QuickLegendShortcut({
     | "transmission"
     | "fuel"
     | "engine"
+    | "description"
+    | "accessories"
+    | "setDescription"
+    | "setAccessories"
+    | "setDirty"
     | "applyLegend"
     | "changeLegendField"
     | "setLegendRevision"
@@ -45,6 +41,8 @@ export function QuickLegendShortcut({
   const [open, setOpen] = useState(false);
   const [rawText, setRawText] = useState("");
   const [detected, setDetected] = useState<LegendData>({});
+  const [detectedDescription, setDetectedDescription] = useState("");
+  const [detectedAccessories, setDetectedAccessories] = useState<string[]>([]);
   const [sensitive, setSensitive] = useState<string[]>([]);
   const [appliedCount, setAppliedCount] = useState<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -66,22 +64,29 @@ export function QuickLegendShortcut({
     setSensitive(sanitized.found);
     const parsed = parseLegend(sanitized.clean);
     setDetected(parsed.data);
-    form.applyLegend({ ...parsed, sensitive: sanitized.found });
+    setDetectedDescription(parsed.description);
+    setDetectedAccessories(parsed.accessories);
+    form.applyLegend(
+      { ...parsed, sensitive: sanitized.found },
+      { preserveExistingText: true },
+    );
     form.setLegendRevision((rev) => rev + 1);
     const foundFields = Object.values(parsed.data).filter(Boolean).length;
-    setAppliedCount(
-      sanitized.clean.trim() ? foundFields + parsed.accessories.length : null,
-    );
+    const foundTotal =
+      foundFields +
+      parsed.accessories.length +
+      (parsed.description.trim() ? 1 : 0);
+    setAppliedCount(sanitized.clean.trim() ? foundTotal : null);
   }
 
-  const conflicts = (Object.entries(LEGEND_FIELDS) as Array<[LegendField, string]>)
-    .map(([field, label]) => {
-      const incoming = detected[field];
-      const current = currentData[field];
-      if (!incoming || !current || sameValue(field, incoming, current)) return null;
-      return { field, label, incoming, current };
-    })
-    .filter((item): item is NonNullable<typeof item> => item !== null);
+  const conflicts = findQuickLegendConflicts({
+    detectedData: detected,
+    detectedDescription,
+    detectedAccessories,
+    currentData,
+    currentDescription: form.description,
+    currentAccessories: form.accessories,
+  });
 
   return (
     <div
@@ -95,7 +100,8 @@ export function QuickLegendShortcut({
           </p>
           <p className="mt-1 text-sm leading-relaxed text-muted">
             Cole a legenda aqui para preencher ano, km, cor, combustível, câmbio,
-            preço e opcionais sem sair desta etapa.
+            preço e opcionais sem sair desta etapa. Campos já preenchidos não são
+            sobrescritos sem confirmação.
           </p>
         </div>
         <button
@@ -127,8 +133,9 @@ export function QuickLegendShortcut({
             Cole a legenda do anúncio
           </label>
           <p className="text-sm text-muted">
-            Campos já preenchidos são mantidos. Descrição e opcionais ficam salvos
-            na etapa Preço e anúncio.
+            Campos já preenchidos são mantidos e divergências aparecem abaixo para
+            você escolher. Para editar a descrição final, remover opcionais ou
+            revisar com IA, use a etapa Preço e anúncio.
           </p>
           {sensitive.length > 0 ? (
             <p role="alert" className="text-sm text-cream">
@@ -153,22 +160,66 @@ export function QuickLegendShortcut({
           ) : null}
           {conflicts.length > 0 ? (
             <div className="space-y-2 border border-brand-orange/40 bg-brand-orange/10 p-3 text-sm">
-              {conflicts.map((conflict) => (
-                <p key={conflict.field} role="status" className="text-cream">
-                  Divergência em {conflict.label}: legenda informa{" "}
-                  {conflict.incoming}. Campo mantido: {conflict.current}.{" "}
-                  <button
-                    type="button"
-                    className="min-h-11 font-semibold underline underline-offset-4"
-                    onClick={() => {
-                      form.changeLegendField(conflict.field, conflict.incoming);
-                      form.setLegendRevision((rev) => rev + 1);
-                    }}
-                  >
-                    Usar valor da legenda
-                  </button>
-                </p>
-              ))}
+              {conflicts.map((conflict) => {
+                if (conflict.kind === "field") {
+                  return (
+                    <p key={conflict.field} role="status" className="text-cream">
+                      Divergência em {conflict.label}: legenda informa{" "}
+                      {conflict.incoming}. Campo mantido: {conflict.current}.{" "}
+                      <button
+                        type="button"
+                        className="min-h-11 font-semibold underline underline-offset-4"
+                        onClick={() => {
+                          form.changeLegendField(
+                            conflict.field,
+                            conflict.incoming,
+                          );
+                          form.setLegendRevision((rev) => rev + 1);
+                        }}
+                      >
+                        Usar valor da legenda
+                      </button>
+                    </p>
+                  );
+                }
+                if (conflict.kind === "description") {
+                  return (
+                    <p key="description" role="status" className="text-cream">
+                      Divergência em Descrição: a legenda traz outro texto.
+                      Descrição atual mantida.{" "}
+                      <button
+                        type="button"
+                        className="min-h-11 font-semibold underline underline-offset-4"
+                        onClick={() => {
+                          form.setDescription(conflict.incoming);
+                          form.setDirty(true);
+                          form.setLegendRevision((rev) => rev + 1);
+                        }}
+                      >
+                        Usar valor da legenda
+                      </button>
+                    </p>
+                  );
+                }
+                return (
+                  <p key="accessories" role="status" className="text-cream">
+                    Divergência em Opcionais: a legenda informa{" "}
+                    {conflict.incoming.length}{" "}
+                    {conflict.incoming.length === 1 ? "item" : "itens"}.
+                    Opcionais atuais mantidos.{" "}
+                    <button
+                      type="button"
+                      className="min-h-11 font-semibold underline underline-offset-4"
+                      onClick={() => {
+                        form.setAccessories(conflict.incoming);
+                        form.setLegendRevision((rev) => rev + 1);
+                      }}
+                    >
+                      Usar valor da legenda
+                    </button>
+                  </p>
+                );
+              })}
             </div>
           ) : null}
         </div>

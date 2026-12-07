@@ -23,10 +23,13 @@ test("EditLayout mantém as 4 etapas com botões de acesso direto, Salvar altera
     "utf8",
   );
 
-  // EditLayout tem navegação de etapas com botões clicáveis para qualquer etapa e rótulos unificados
+  // EditLayout tem navegação de etapas com botões clicáveis para qualquer etapa, fonte >= 14px e rótulos unificados
   assert.match(editLayout, /<VehicleFormFooter>/);
   assert.match(editLayout, /onClick=\{\(\) => changeStep\(current\)\}/);
   assert.match(editLayout, /WIZARD_STEP_SHORT_LABELS/);
+  assert.match(editLayout, /step === 1 \? <QuickLegendShortcut\b/);
+  assert.doesNotMatch(editLayout, /\btext-xs\b/);
+  assert.doesNotMatch(wizardNav, /\btext-xs\b/);
   assert.match(wizardNav, /"Preço e anúncio"/);
   // Botão Salvar alterações sempre visível no rodapé da edição (fora de condicional step === 4)
   assert.match(editLayout, /Salvar alterações/);

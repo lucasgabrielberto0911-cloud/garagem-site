@@ -192,8 +192,10 @@ test.describe("edição M5: etapas com acesso direto, salvar sempre visível e a
     await expect(title).toContainText("Etapa 3 de 4");
 
     // Acesso direto às demais etapas (1, 2 e 4) e Salvar sempre visível em todas.
+    await expect(page.getByTestId("quick-legend-shortcut")).toHaveCount(0);
     await nav.getByRole("button", { name: /^1\./ }).click();
     await expect(title).toContainText("Etapa 1 de 4");
+    await expect(page.getByTestId("quick-legend-shortcut")).toBeVisible();
     await conferirRodapeDoAnuncio(page);
     await expect(saveButton).toBeVisible();
 

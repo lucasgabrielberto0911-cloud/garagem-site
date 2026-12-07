@@ -310,7 +310,8 @@ test.describe("wizard nos tamanhos configurados", () => {
       });
     }
 
-    test("edição abre em preço por padrão, remove aba Fotos duplicada e ?etapa=fotos abre Fotos e vídeo", async ({ page }) => {
+    test("edição abre em preço por padrão, remove aba Fotos duplicada e ?etapa=fotos abre Fotos e vídeo", async ({ page, modelName }) => {
+      expect(modelName).toBeTruthy();
       await page.goto(`/admin/veiculos/${samples[0].id}`);
       await expect(title(page)).toContainText("Etapa 3 de 4: Preço e anúncio");
       const tabsNav = page.getByRole("navigation", { name: "Abas da ficha do veículo" });

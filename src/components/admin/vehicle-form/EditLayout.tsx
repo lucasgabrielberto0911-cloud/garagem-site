@@ -13,6 +13,7 @@ import { PriceStatusSection } from "./sections/PriceStatusSection";
 import { PhotosSection } from "./sections/PhotosSection";
 import { SpecsSection } from "./sections/SpecsSection";
 import { LegendSection } from "./sections/LegendSection";
+import { QuickLegendShortcut } from "./QuickLegendShortcut";
 import { VehicleActionsMenu } from "./VehicleActionsMenu";
 import type { WizardLayoutProps } from "./CreateWizard";
 
@@ -40,6 +41,7 @@ export function EditLayout({
 
   return (
     <>
+      {step === 1 ? <QuickLegendShortcut form={form} /> : null}
       <div hidden={!visible.includes("identificacao")}>
         <IdentitySection form={form} />
       </div>
@@ -59,7 +61,7 @@ export function EditLayout({
 
       <VehicleFormFooter>
         <div className="mx-auto max-w-4xl space-y-2.5">
-          <ol className="grid grid-cols-4 gap-1.5 font-display text-xs sm:gap-2">
+          <ol className="grid grid-cols-4 gap-1.5 font-display text-sm sm:gap-2">
             {WIZARD_STEP_LABELS.map((label, index) => {
               const current = (index + 1) as VehicleWizardStep;
               const hasError = errorSteps.includes(current);
@@ -68,6 +70,7 @@ export function EditLayout({
                 <li
                   key={label}
                   aria-current={isActive ? "step" : undefined}
+                  className="min-w-0"
                 >
                   <button
                     type="button"
@@ -91,7 +94,7 @@ export function EditLayout({
                             : "bg-white/15 hover:bg-white/30"
                       }`}
                     />
-                    <span className="leading-tight">
+                    <span className="break-words leading-tight">
                       {current}.{" "}
                       <span className="sm:hidden">
                         {WIZARD_STEP_SHORT_LABELS[index]}
@@ -110,7 +113,7 @@ export function EditLayout({
               type="button"
               disabled={navDisabled || step === 1}
               onClick={() => changeStep((step - 1) as VehicleWizardStep)}
-              className="min-h-11 shrink-0 border border-white/20 px-2.5 py-2 text-xs text-cream transition hover:border-white/40 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-4 sm:text-sm"
+              className="min-h-11 shrink-0 border border-white/20 px-2 py-2 text-sm text-cream transition hover:border-white/40 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-4"
             >
               Voltar
             </button>
@@ -119,7 +122,7 @@ export function EditLayout({
                 type="button"
                 disabled={navDisabled}
                 onClick={() => changeStep((step + 1) as VehicleWizardStep)}
-                className="min-h-11 shrink-0 border border-white/20 px-2.5 py-2 text-xs text-cream transition hover:border-white/40 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-4 sm:text-sm"
+                className="min-h-11 shrink-0 border border-white/20 px-2 py-2 text-sm text-cream transition hover:border-white/40 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:px-4"
               >
                 Próximo
               </button>
@@ -128,7 +131,7 @@ export function EditLayout({
               type="submit"
               disabled={saveDisabled}
               aria-label={saving ? "Salvando..." : photosUploading || draftSaving ? "Aguarde as fotos..." : "Salvar alterações"}
-              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center bg-brand px-2.5 py-2 font-display text-xs font-semibold uppercase tracking-wide text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:ml-auto sm:flex-none sm:px-5"
+              className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center bg-brand px-2 py-2 font-display text-sm font-semibold uppercase tracking-wide text-white transition hover:bg-brand-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:ml-auto sm:flex-none sm:px-5"
             >
               {saving ? (
                 "Salvando..."

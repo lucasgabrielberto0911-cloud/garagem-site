@@ -33,12 +33,12 @@ export function VehicleWizardNav({
   onStepSelect?: (target: VehicleWizardStep) => void;
   onBack: () => void;
   onNext: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <VehicleFormFooter>
       <div className="mx-auto max-w-4xl space-y-2.5">
-        <ol className="grid grid-cols-4 gap-1.5 font-display text-xs sm:gap-2">
+        <ol className="grid grid-cols-4 gap-1.5 font-display text-sm sm:gap-2">
           {WIZARD_STEP_LABELS.map((label, index) => {
             const current = (index + 1) as VehicleWizardStep;
             const hasError = errorSteps.includes(current);
@@ -56,7 +56,7 @@ export function VehicleWizardNav({
                         : "bg-white/15 hover:bg-white/30"
                   }`}
                 />
-                <span className="leading-tight">
+                <span className="break-words leading-tight">
                   {current}.{" "}
                   <span className="sm:hidden">
                     {WIZARD_STEP_SHORT_LABELS[index]}
@@ -70,6 +70,7 @@ export function VehicleWizardNav({
               <li
                 key={label}
                 aria-current={isActive ? "step" : undefined}
+                className="min-w-0"
               >
                 {onStepSelect ? (
                   <button

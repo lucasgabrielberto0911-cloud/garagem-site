@@ -66,6 +66,10 @@ import {
 } from "@/lib/admin-vehicle-form-validate";
 import type { LegendField, LegendParseResult } from "@/lib/legend-parser";
 import {
+  computeLegendMerge,
+  type LegendAutoFilledState,
+} from "@/lib/quick-legend";
+import {
   STATUSES,
   type VehicleFormProps,
   type VehicleWithPhotos,
@@ -156,13 +160,9 @@ export function useVehicleFormState({
     setPhotos(next);
     setDirty(true);
   };
-  const [accessories, setAccessoriesState] = useState<string[]>(() =>
+  const [accessories, setAccessoriesRaw] = useState<string[]>(() =>
     normalizeAccessories(init?.accessories ?? []),
   );
-  const setAccessories: typeof setAccessoriesState = (next) => {
-    setAccessoriesState(next);
-    setDirty(true);
-  };
   const [consigned, setConsigned] = useState(init?.consigned ?? false);
   const [category, setCategory] = useState<VehicleCategory>(() =>
     parseVehicleCategory(init?.category),
@@ -170,12 +170,12 @@ export function useVehicleFormState({
   const [locationCity, setLocationCity] = useState<VehicleLocationCity | "">(
     () => parseVehicleLocationCity(init?.locationCity) ?? "",
   );
-  const [fuel, setFuel] = useState(
+  const [fuel, setFuelState] = useState(
     () =>
       init?.fuel ??
       (prefill ? "" : defaultFuel(parseVehicleCategory(init?.category))),
   );
-  const [transmission, setTransmission] = useState(init?.transmission ?? "");
+  const [transmission, setTransmissionState] = useState(init?.transmission ?? "");
   const [pendingAction, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -235,16 +235,16 @@ export function useVehicleFormState({
     if (state.success && state.id) router.push(`/admin/veiculos/${state.id}`);
   }, [state, draftScope, adminId, router, revealSections, mode]);
 
-  const [values, setValues] = useState({
+  const [values, setValuesState] = useState({
     price: init?.price != null ? moneyInput(init.price) : "",
     km: init?.km != null ? formatNumberBR(init.km) : "",
   });
   const [brand, setBrand] = useState(init?.brand ?? "");
   const [model, setModel] = useState(init?.model ?? "");
   const [version, setVersion] = useState(init?.version ?? "");
-  const [color, setColor] = useState(init?.color ?? "");
-  const [year, setYear] = useState(init?.year != null ? String(init.year) : "");
-  const [yearModel, setYearModel] = useState(
+  const [color, setColorState] = useState(init?.color ?? "");
+  const [year, setYearState] = useState(init?.year != null ? String(init.year) : "");
+  const [yearModel, setYearModelState] = useState(
     init?.yearModel != null ? String(init.yearModel) : "",
   );
   const fipe = useVehicleFipe({ category, brand, model, version, yearModel, fuel });
@@ -252,36 +252,90 @@ export function useVehicleFormState({
     init?.plate ? formatPlateDisplay(init.plate) : "",
   );
   const plateEnd = resolvePlateEnd(plate, init?.plateEnd);
-  const [engine, setEngine] = useState(init?.engine ?? "");
+  const [engine, setEngineState] = useState(init?.engine ?? "");
   const [purchase, setPurchase] = useState(
     prefill?.purchasePrice != null ? moneyInput(prefill.purchasePrice) : "",
   );
-  const [description, setDescription] = useState(init?.description ?? "");
+  const [description, setDescriptionState] = useState(init?.description ?? "");
   const [status, setStatus] = useState(vehicle?.status ?? "disponivel");
 
   const autoLegendData = useRef<Partial<Record<LegendField, string>>>({});
+  const autoLegendDescription = useRef<string | undefined>(undefined);
+  const autoLegendAccessories = useRef<string[] | undefined>(undefined);
   const [legendRevision, setLegendRevision] = useState(0);
+
+  // Edição manual do usuário tira o campo do modo "auto" da legenda.
+  const setFuel: typeof setFuelState = (next) => {
+    delete autoLegendData.current.fuel;
+    setFuelState(next);
+  };
+  const setTransmission: typeof setTransmissionState = (next) => {
+    delete autoLegendData.current.transmission;
+    setTransmissionState(next);
+  };
+  const setColor: typeof setColorState = (next) => {
+    delete autoLegendData.current.color;
+    setColorState(next);
+  };
+  const setYear: typeof setYearState = (next) => {
+    delete autoLegendData.current.year;
+    setYearState(next);
+  };
+  const setYearModel: typeof setYearModelState = (next) => {
+    delete autoLegendData.current.yearModel;
+    setYearModelState(next);
+  };
+  const setEngine: typeof setEngineState = (next) => {
+    delete autoLegendData.current.engine;
+    setEngineState(next);
+  };
+  const setValues: typeof setValuesState = (next) => {
+    setValuesState((current) => {
+      const resolved = typeof next === "function" ? next(current) : next;
+      if (resolved.price !== current.price) delete autoLegendData.current.price;
+      if (resolved.km !== current.km) delete autoLegendData.current.km;
+      return resolved;
+    });
+  };
+  const setDescription: typeof setDescriptionState = (next) => {
+    autoLegendDescription.current = undefined;
+    setDescriptionState(next);
+  };
+  const setAccessoriesState: typeof setAccessoriesRaw = (next) => {
+    autoLegendAccessories.current = undefined;
+    setAccessoriesRaw(next);
+  };
+  const setAccessories: typeof setAccessoriesRaw = (next) => {
+    autoLegendAccessories.current = undefined;
+    setAccessoriesRaw(next);
+    setDirty(true);
+  };
+
+  function setLegendFieldRaw(field: LegendField, value: string) {
+    if (field === "price" || field === "km")
+      setValuesState((current) => ({ ...current, [field]: value }));
+    else
+      ({
+        year: setYearState,
+        yearModel: setYearModelState,
+        color: setColorState,
+        transmission: setTransmissionState,
+        fuel: setFuelState,
+        engine: setEngineState,
+      })[field](value);
+  }
 
   function changeLegendField(field: LegendField, value: string) {
     delete autoLegendData.current[field];
-    if (field === "price" || field === "km")
-      setValues((current) => ({ ...current, [field]: value }));
-    else
-      ({
-        year: setYear,
-        yearModel: setYearModel,
-        color: setColor,
-        transmission: setTransmission,
-        fuel: setFuel,
-        engine: setEngine,
-      })[field](value);
+    setLegendFieldRaw(field, value);
     setDirty(true);
   }
 
-  function applyLegend(parsed: LegendParseResult) {
-    setDescription(parsed.description);
-    setAccessories(parsed.accessories);
-    const current = {
+  function applyLegend(
+    parsed: LegendParseResult,
+    options?: { preserveExistingText?: boolean },
+  ) {
+    const currentData: Record<LegendField, string> = {
       ...values,
       year,
       yearModel,
@@ -290,29 +344,42 @@ export function useVehicleFormState({
       fuel,
       engine,
     };
-    for (const key of Object.keys(current)) {
-      const field = key as LegendField;
-      if (
-        !current[field].trim() ||
-        current[field] === autoLegendData.current[field]
-      ) {
-        const value = parsed.data[field] ?? "";
-        if (
-          parsed.data[field] !== undefined ||
-          autoLegendData.current[field] !== undefined
-        ) {
-          changeLegendField(field, value);
-          autoLegendData.current[field] = value;
-        }
-      }
-    }
-    setErrors((current) => {
-      const next = { ...current };
-      delete next.accessories;
-      delete next.description;
-      return next;
+    const auto: LegendAutoFilledState = {
+      data: autoLegendData.current,
+      description: autoLegendDescription.current,
+      accessories: autoLegendAccessories.current,
+    };
+    const merged = computeLegendMerge({
+      parsed,
+      currentData,
+      currentDescription: description,
+      currentAccessories: accessories,
+      auto,
+      preserveExistingText: options?.preserveExistingText,
     });
-    setDirty(true);
+    if (merged.descriptionUpdate !== undefined) {
+      setDescriptionState(merged.descriptionUpdate);
+    }
+    if (merged.accessoriesUpdate !== undefined) {
+      setAccessoriesRaw(merged.accessoriesUpdate);
+    }
+    for (const [key, value] of Object.entries(merged.fieldUpdates) as Array<
+      [LegendField, string]
+    >) {
+      setLegendFieldRaw(key, value);
+    }
+    autoLegendData.current = merged.nextAuto.data;
+    autoLegendDescription.current = merged.nextAuto.description;
+    autoLegendAccessories.current = merged.nextAuto.accessories;
+    if (merged.changed) {
+      setErrors((current) => {
+        const next = { ...current };
+        delete next.accessories;
+        delete next.description;
+        return next;
+      });
+      setDirty(true);
+    }
   }
 
   const fuelOptions = getFuels(category);
