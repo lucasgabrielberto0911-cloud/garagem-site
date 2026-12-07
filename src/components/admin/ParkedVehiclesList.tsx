@@ -206,7 +206,7 @@ export function ParkedVehiclesList({
                 });
                 const encodedId = encodeURIComponent(item.id);
                 const editHref = `/admin/veiculos/${encodedId}`;
-                const photosHref = `/admin/veiculos/${encodedId}?view=fotos`;
+                const photosHref = `/admin/veiculos/${encodedId}?etapa=fotos`;
                 const isEditing = editingId === item.id;
                 const isSaving = savingId === item.id;
                 const isTogglingFeatured = togglingFeaturedId === item.id;

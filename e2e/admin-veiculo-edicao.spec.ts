@@ -151,18 +151,15 @@ test.describe("edição M5: etapas com acesso direto, salvar sempre visível e a
       exact: true,
     });
 
-    await expect(title).toContainText("Etapa 1 de 4");
+    await expect(title).toContainText("Etapa 3 de 4");
     await conferirRodapeDoAnuncio(page);
     if (page.viewportSize()!.width < 1024) {
       await page.getByRole("button", { name: "Menu do painel", exact: true }).click();
       await expect(page.getByRole("dialog", { name: "Menu do painel" })).toBeVisible();
       await page.getByRole("button", { name: "Fechar menu" }).click();
     }
-    await expect(
-      page.locator('#secao-fotos input[type="file"]'),
-    ).toBeEnabled();
 
-    // Salvar alterações e menu "⋯" sempre visíveis já na etapa 1, com alvo >= 44px e sem overflow horizontal.
+    // Salvar alterações e menu "⋯" sempre visíveis já na abertura (etapa 3: Preço e anúncio), com alvo >= 44px e sem overflow horizontal.
     await expect(saveButton).toBeVisible();
     await expect(moreButton).toBeVisible();
     expect((await saveButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -173,12 +170,10 @@ test.describe("edição M5: etapas com acesso direto, salvar sempre visível e a
       ),
     ).toBeTruthy();
 
-    // Acesso direto à etapa 3 (Preço) com 1 clique, sem precisar de 3 "Próximo".
-    await nav.getByRole("button", { name: /^3\./ }).click();
-    await expect(title).toContainText("Etapa 3 de 4");
-    await conferirRodapeDoAnuncio(page);
+    // Edição já abre na etapa 3 (Preço e anúncio), com preço e cidade à vista.
     const priceInput = page.locator('[name="priceDisplay"]');
     await expect(priceInput).toBeVisible();
+    await expect(page.getByRole("button", { name: "Linhares ES", exact: true })).toBeVisible();
     await priceInput.fill("64.800,00");
 
     // Salva direto da etapa 3, sem precisar avançar para a etapa 4.
@@ -196,14 +191,23 @@ test.describe("edição M5: etapas com acesso direto, salvar sempre visível e a
       .toBe(64800);
     await expect(title).toContainText("Etapa 3 de 4");
 
-    // Acesso direto às demais etapas (2, 4 e 1) e Salvar sempre visível em todas.
+    // Acesso direto às demais etapas (1, 2 e 4) e Salvar sempre visível em todas.
+    await expect(page.getByTestId("quick-legend-shortcut")).toHaveCount(0);
+    await nav.getByRole("button", { name: /^1\./ }).click();
+    await expect(title).toContainText("Etapa 1 de 4");
+    await expect(page.getByTestId("quick-legend-shortcut")).toBeVisible();
+    await conferirRodapeDoAnuncio(page);
+    await expect(saveButton).toBeVisible();
+
     await nav.getByRole("button", { name: /^2\./ }).click();
     await expect(title).toContainText("Etapa 2 de 4");
+    await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
     await conferirRodapeDoAnuncio(page);
     await expect(saveButton).toBeVisible();
 
     await nav.getByRole("button", { name: /^4\./ }).click();
     await expect(title).toContainText("Etapa 4 de 4");
+    await expect(page.getByTestId("listing-preview")).toBeVisible();
     await conferirRodapeDoAnuncio(page);
     await expect(saveButton).toBeVisible();
 
@@ -251,7 +255,7 @@ test.describe("edição M5: etapas com acesso direto, salvar sempre visível e a
 
     // Volta à edição e testa Excluir definitivamente.
     await page.goto(`/admin/veiculos/${fixture.vehicleId}`);
-    await expect(title).toContainText("Etapa 1 de 4");
+    await expect(title).toContainText("Etapa 3 de 4");
     await ensureNoUnsavedDialog(page);
     await moreButton.click();
     await expect(sheet).toBeVisible();

@@ -1,4 +1,5 @@
 import type { Photo, Vehicle } from "@prisma/client";
+import type { VehicleWizardStep } from "@/lib/admin-form-sections";
 import type { StoredListingScore } from "@/lib/listing-score";
 
 export type VehicleWithPhotos = Vehicle & { photos: Photo[] };
@@ -12,7 +13,7 @@ export type VehicleFormProps = {
   adminId: string;
   /** Nota gravada no último Salvar. O formulário nunca chama o Jev. */
   listingScore?: StoredListingScore | null;
-  initialTab?: "anuncio" | "fotos";
+  initialStep?: VehicleWizardStep;
   layout?: "wizard";
   autoRestoreDraft?: boolean;
 };

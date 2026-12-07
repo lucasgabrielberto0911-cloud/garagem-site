@@ -79,7 +79,7 @@ async function uploadPhotos(page: Page) {
     await input.setInputFiles([1, 2].map(index => ({ name: `foto-${index}.png`, mimeType: "image/png", buffer: Buffer.from(png, "base64") })));
     await expect(page.getByRole("progressbar", { name: "Progresso do envio das fotos" })).toBeVisible();
     await next(page).click();
-    await expect(title(page)).toContainText("Etapa 1 de 4");
+    await expect(title(page)).toContainText("Etapa 2 de 4");
   } finally {
     release();
   }
@@ -104,10 +104,30 @@ test.describe("wizard nos tamanhos configurados", () => {
 
     test("cria anúncio, bloqueia etapas inválidas e preserva campos ao voltar", async ({ page, modelName }) => {
       await page.goto("/admin/veiculos/novo");
-      await expect(title(page)).toContainText("Etapa 1 de 4");
+      await expect(title(page)).toContainText("Etapa 1 de 4: Dados do veículo");
       await conferirRodapeDoAnuncio(page);
       await expect(back(page)).toBeDisabled();
       expect((await next(page).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      // Atalho Colar legenda fica na Etapa 1 e não troca de etapa às escondidas.
+      await page.getByTestId("quick-legend-shortcut").getByRole("button", { name: "Colar legenda", exact: true }).click();
+      await expect(title(page)).toContainText("Etapa 1 de 4");
+      await page.getByLabel("Cole a legenda do anúncio", { exact: true }).fill("Cor: Preto\nAno: 2020/2021");
+      await expect(title(page)).toContainText("Etapa 1 de 4");
+      await expect(page.locator('[name="color"]')).toHaveValue("Preto");
+      await page.getByTestId("quick-legend-shortcut").getByRole("button", { name: "Fechar atalho", exact: true }).click();
+
+      // Etapa 1 bloqueia obrigatórios vazios (marca, modelo, km, câmbio etc.).
+      await next(page).click();
+      await expect(title(page)).toContainText("Etapa 1 de 4");
+      await expect(page.locator('[name="brand"]')).toBeFocused();
+      await expect(page.locator('[aria-current="step"]')).toContainText("(erro)");
+      await fillVehicle(page, modelName);
+      await next(page).click();
+
+      // Etapa 2: Fotos e vídeo (com roteiro opcional de ângulos e ordenação prioritária no iPhone).
+      await expect(title(page)).toContainText("Etapa 2 de 4: Fotos e vídeo");
+      await expect(page.getByTestId("photo-angles-guide")).toBeVisible();
       await next(page).click();
       await expect(page.getByText("Adicione pelo menos uma foto.", { exact: true })).toBeVisible();
       await uploadPhotos(page);
@@ -119,8 +139,6 @@ test.describe("wizard nos tamanhos configurados", () => {
         // CoverPhotoGuide carrega com dynamic() acima da grade e desloca a tela ao montar.
         await expect(page.getByText("Capa no card", { exact: true })).toBeVisible();
         await expect(handleButton).toBeEnabled();
-        // O mouse do Playwright usa coordenadas da janela: as duas fotos precisam estar visíveis.
-        // Centralizado, longe das bordas onde o arraste rola a página sozinho; "instant" porque o html tem scroll-behavior: smooth.
         await targetItem.evaluate(element => element.scrollIntoView({ block: "center", behavior: "instant" }));
         const handle = (await handleButton.boundingBox())!;
         const target = (await targetItem.boundingBox())!;
@@ -136,23 +154,18 @@ test.describe("wizard nos tamanhos configurados", () => {
       await page.getByRole("button", { name: /^Reordenar foto 1\./ }).focus();
       await page.keyboard.press("ArrowRight");
       await expect.poll(order).toEqual([original[1].url, original[0].url]);
-      // O foco acompanha a foto movida: a mesma alça volta com ArrowLeft.
       await page.keyboard.press("ArrowLeft");
       await expect.poll(order).toEqual(original.map((photo: { url: string }) => photo.url));
-      if (page.viewportSize()!.width < 1024) await page.getByRole("button", { name: "Mais ações da foto 2", exact: true }).click();
-      await page.getByRole("button", { name: "Definir como capa", exact: true }).last().click();
+      // Definir como capa agora fica direto no card tanto no celular quanto no desktop.
+      await page.locator('[data-photo-index="1"]').getByRole("button", { name: "Definir como capa", exact: true }).filter({ visible: true }).first().click();
       const reordered = JSON.parse(await page.locator('[name="photoUrls"]').inputValue());
       expect(reordered[0].url).toBe(original[1].url);
       await page.locator('[name="hasVideo"]').check();
       await next(page).click();
-      await expect(title(page)).toContainText("Etapa 2 de 4");
-      await next(page).click();
-      await expect(title(page)).toContainText("Etapa 2 de 4");
-      await expect(page.locator('[name="brand"]')).toBeFocused();
-      await expect(page.locator('[aria-current="step"]')).toContainText("(erro)");
-      await fillVehicle(page, modelName);
-      await next(page).click();
-      await expect(title(page)).toContainText("Etapa 3 de 4");
+
+      // Etapa 3: Preço e anúncio (cidade, destaque e consignado sempre visíveis).
+      await expect(title(page)).toContainText("Etapa 3 de 4: Preço e anúncio");
+      await expect(page.getByRole("button", { name: "Linhares ES", exact: true })).toBeVisible();
       await next(page).click();
       await expect(page.locator('[name="priceDisplay"]')).toBeFocused();
       await page.locator('[name="priceDisplay"]').fill("59.900,00");
@@ -168,35 +181,38 @@ test.describe("wizard nos tamanhos configurados", () => {
       await next(page).click();
       await expect(page.getByText("Cadastre como disponível antes de reservar o veículo.", { exact: true })).toBeVisible();
       await form.locator('[name="status"]').selectOption("disponivel");
-      await back(page).click();
+      // Volta direto para a Etapa 1 clicando no indicador clicável.
+      await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^1\./ }).click();
       await expect(page.locator('[name="model"]')).toHaveValue(modelName);
-      await next(page).click();
+      await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^3\./ }).click();
       await expect(form.locator('[name="description"]')).toHaveValue("Veículo revisado e bem cuidado.");
       await expect(form.getByRole("button", { name: "Remover Ar-condicionado", exact: true })).toBeVisible();
-      // Cidade e destaque ficam em "Mais detalhes" na etapa 3; o erro (já disparado ao tentar avançar sem preço) abre a seção sozinho.
+      // Cidade obrigatória na Etapa 3.
       await next(page).click();
       await expect(title(page)).toContainText("Etapa 3 de 4");
       await expect(page.getByText("Selecione a cidade onde o veículo está.", { exact: true }).first()).toBeVisible();
-      await expect(page.locator("#vehicle-more-details")).toHaveAttribute("open", "");
       await page.getByRole("button", { name: "Linhares ES", exact: true }).click();
       await page.locator('[name="featured"]').check();
       await next(page).click();
-      await expect(title(page)).toContainText("Etapa 4 de 4");
+
+      // Etapa 4: Revisar e publicar (prévia aberta por padrão + recado do catálogo da Meta).
+      await expect(title(page)).toContainText("Etapa 4 de 4: Revisar e publicar");
+      await expect(page.getByTestId("review-catalog-status")).toBeVisible();
       await expect(page.getByRole("button", { name: "Linhares ES", exact: true })).toBeHidden();
       await back(page).click();
       await expect(page.locator('[name="featured"]')).toBeChecked();
       await next(page).click();
-      // Prévia sob demanda: fechada ao chegar na revisão; abre com a foto local, preço e sem cidade.
-      await expect(page.getByTestId("listing-preview")).toBeHidden();
-      await page.getByRole("button", { name: "Ver como fica no site", exact: true }).click();
       const preview = page.getByTestId("listing-preview");
       await expect(preview).toBeVisible();
       await expect(preview).toContainText("59.900");
       await expect(preview).not.toContainText("Linhares");
-      await expect(preview.locator("img")).toHaveAttribute("src", /.+/);
+      await expect(preview.getByTestId("listing-preview-photo")).toHaveAttribute("src", /.+/);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await page.getByRole("button", { name: "Esconder prévia", exact: true }).click();
       await expect(preview).toBeHidden();
+      await page.getByRole("button", { name: "Ver como fica no site", exact: true }).click();
+      await expect(preview).toBeVisible();
+      await expect(preview).toContainText("59.900");
       await page.getByRole("button", { name: "Cadastrar veículo", exact: true }).click();
       await expect(page).toHaveURL(/\/admin\/veiculos\/(?!novo$)[^/?]+$/);
       await expect.poll(() => prisma.vehicle.findFirst({ where: { model: modelName } })).not.toBeNull();
@@ -215,13 +231,14 @@ test.describe("wizard nos tamanhos configurados", () => {
       await expect(page.getByRole("button", { name: "Continuar", exact: true })).toBeHidden();
       await expect(page.getByRole("button", { name: "Guardar agora", exact: true })).toBeHidden();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-      await uploadPhotos(page);
-      await next(page).click();
-      await expect(page.locator("details:visible", { hasText: "Mais detalhes (opcional)" })).not.toHaveAttribute("open", "");
+      await expect(page.locator("details:visible", { hasText: "Mais da ficha (opcional)" })).not.toHaveAttribute("open", "");
       await expect(page.locator('[name="engine"]')).toBeHidden();
       await fillVehicle(page, modelName);
       await next(page).click();
-      await expect(page.locator("#vehicle-more-details")).not.toHaveAttribute("open", "");
+      await uploadPhotos(page);
+      await next(page).click();
+      await expect(page.getByRole("button", { name: "Linhares ES", exact: true })).toBeVisible();
+      await expect(page.locator("#vehicle-internal-ops")).not.toHaveAttribute("open", "");
       await expect(page.locator('[name="purchasePrice"]')).toBeHidden();
       const status = page.locator("button[aria-expanded]").filter({ hasText: /Rascunho automático|Salvo às|Salvando/ });
       await status.click();
@@ -234,9 +251,9 @@ test.describe("wizard nos tamanhos configurados", () => {
 
     test("retoma a etapa e os campos do rascunho após reload", async ({ page, modelName }) => {
       await page.goto("/admin/veiculos/novo");
-      await uploadPhotos(page);
-      await next(page).click();
       await fillVehicle(page, modelName);
+      await next(page).click();
+      await uploadPhotos(page);
       await next(page).click();
       const form = page.locator("#vehicle-form");
       await form.getByLabel("Colar legenda", { exact: true }).fill("Texto preservado no rascunho.");
@@ -247,7 +264,7 @@ test.describe("wizard nos tamanhos configurados", () => {
       await page.getByRole("button", { name: "Retomar", exact: true }).click();
       await expect(title(page)).toContainText("Etapa 3 de 4");
       await expect(form.locator('[name="description"]')).toHaveValue("Texto preservado no rascunho.");
-      await back(page).click();
+      await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^1\./ }).click();
       await expect(page.locator('[name="model"]')).toHaveValue(modelName);
       expect(JSON.parse(await page.locator('[name="photoUrls"]').inputValue())).toHaveLength(2);
     });
@@ -270,7 +287,6 @@ test.describe("wizard nos tamanhos configurados", () => {
         }));
         let submissions = 0;
         page.on("request", request => {
-          // O painel também chama uma action automática para expirar reservas.
           if (request.headers()["next-action"] && request.headers()["content-type"]?.startsWith("multipart/form-data")) submissions++;
         });
         await page.goto("/admin/veiculos/novo");
@@ -278,7 +294,7 @@ test.describe("wizard nos tamanhos configurados", () => {
         await page.getByRole("button", { name: "Retomar", exact: true }).click();
         await expect(title(page)).toContainText("Etapa 4 de 4");
         await page.getByRole("button", { name: "Cadastrar veículo", exact: true }).click();
-        await expect(title(page)).toContainText(`Etapa ${invalid === "model" ? 2 : 3} de 4`);
+        await expect(title(page)).toContainText(`Etapa ${invalid === "model" ? 1 : 3} de 4`);
         const form = page.locator("#vehicle-form");
         if (invalid === "model") await expect(form.locator('[name="model"]')).toBeFocused();
         else if (invalid === "status") {
@@ -294,30 +310,22 @@ test.describe("wizard nos tamanhos configurados", () => {
       });
     }
 
-    test("edição preserva etapa em Anúncio e atalho de fotos abre a primeira", async ({ page, modelName }) => {
-      const original = await prisma.vehicle.findUniqueOrThrow({ where: { id: samples[0].id }, select: { model: true } });
-      try {
-        await page.goto(`/admin/veiculos/${samples[0].id}?view=anuncio`);
-        await expect(title(page)).toContainText("Etapa 1 de 4");
-        // O input só habilita após a hidratação e a recuperação da fila de fotos.
-        await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
-        await next(page).click();
-        await expect(title(page)).toContainText("Etapa 2 de 4");
-        await page.locator('[name="model"]').fill(modelName);
-        await page.locator('a[data-vehicle-tab="anuncio"]').click();
-        await expect(title(page)).toContainText("Etapa 2 de 4");
-        await expect(page.locator('[name="model"]')).toHaveValue(modelName);
-        await page.locator('a[data-vehicle-tab="fotos"]').click();
-        await expect(title(page)).toContainText("Etapa 1 de 4");
-        await next(page).click();
-        await expect(title(page)).toContainText("Etapa 2 de 4");
-        await expect(page.locator('[name="model"]')).toHaveValue(modelName);
-        await page.goto(`/admin/veiculos/${samples[0].id}?view=fotos`);
-        await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
-        await expect(title(page)).toContainText("Etapa 1 de 4");
-        await expect(page.locator("#secao-fotos")).toBeVisible();
-      } finally {
-        await prisma.vehicle.updateMany({ where: { id: samples[0].id, model: modelName }, data: { model: original.model } });
+    test("edição abre em preço por padrão, remove aba Fotos duplicada e ?etapa=fotos abre Fotos e vídeo", async ({ page, modelName }) => {
+      expect(modelName).toBeTruthy();
+      await page.goto(`/admin/veiculos/${samples[0].id}`);
+      await expect(title(page)).toContainText("Etapa 3 de 4: Preço e anúncio");
+      const tabsNav = page.getByRole("navigation", { name: "Abas da ficha do veículo" });
+      await expect(tabsNav.locator('a[data-vehicle-tab="fotos"]')).toHaveCount(0);
+      for (const label of ["Anúncio", "Iniciar venda", "Custos e docs", "Verificado"]) {
+        await expect(tabsNav.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
       }
+      await page.goto(`/admin/veiculos/${samples[0].id}?etapa=fotos`);
+      await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
+      await expect(title(page)).toContainText("Etapa 2 de 4: Fotos e vídeo");
+      await expect(page.locator("#secao-fotos")).toBeVisible();
+      // Compatibilidade com atalho legado ?view=fotos
+      await page.goto(`/admin/veiculos/${samples[0].id}?view=fotos`);
+      await expect(title(page)).toContainText("Etapa 2 de 4: Fotos e vídeo");
+      await expect(page.locator("#secao-fotos")).toBeVisible();
     });
 });

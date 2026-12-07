@@ -6,33 +6,36 @@ import {
   descriptionSummary,
   fichaSummary,
   identitySummary,
-  initialOpenSections,
+  resolveInitialVehicleStep,
   sectionForField,
   sectionsWithErrors,
   vehicleFormSections,
 } from "./admin-form-sections";
 
-test("ordem mobile-first: veículo, preço, fotos, ficha, descrição, itens", () => {
+test("ordem unificada das seções no cadastro e na edição", () => {
   assert.deepEqual(
     vehicleFormSections("edit").map((section) => section.id),
-    ["identificacao", "essencial", "fotos", "ficha", "itens"],
+    ["identificacao", "ficha", "fotos", "essencial", "itens"],
   );
   assert.equal(vehicleFormSections("create").at(-1)?.id, "operacao");
 });
 
-test("edição abre só preço/status e fotos; cadastro novo abre o que precisa preencher", () => {
-  assert.deepEqual(initialOpenSections("edit"), ["essencial", "fotos"]);
-  assert.deepEqual(
-    initialOpenSections("edit", { descriptionNeedsAttention: true }),
-    ["essencial", "fotos", "itens"],
+test("etapa inicial respeita modo e parâmetro de URL (preço por padrão na edição, fotos por parâmetro)", () => {
+  assert.equal(resolveInitialVehicleStep("create"), 1);
+  assert.equal(resolveInitialVehicleStep("edit"), 3);
+  assert.equal(resolveInitialVehicleStep("edit", { etapa: "fotos" }), 2);
+  assert.equal(resolveInitialVehicleStep("edit", { etapa: "dados" }), 1);
+  assert.equal(resolveInitialVehicleStep("edit", { etapa: "preco" }), 3);
+  assert.equal(resolveInitialVehicleStep("edit", { etapa: "revisar" }), 4);
+  assert.equal(resolveInitialVehicleStep("edit", { view: "fotos" }), 2);
+  assert.equal(
+    resolveInitialVehicleStep("edit", { etapa: "fotos", view: "anuncio" }),
+    2,
   );
-  const create = initialOpenSections("create");
-  assert.ok(create.includes("identificacao"));
-  assert.deepEqual(create, ["identificacao"]);
-  assert.ok(!create.includes("operacao"));
-
-  const createQuick = initialOpenSections("create", { quickMode: true });
-  assert.deepEqual(createQuick, ["identificacao", "essencial", "fotos", "ficha"]);
+  assert.equal(
+    resolveInitialVehicleStep("edit", { etapa: "desconhecida" }),
+    3,
+  );
 });
 
 test("erro de validação aponta a seção certa, na ordem da tela", () => {
@@ -114,13 +117,11 @@ test("sectionForField: mapeia todos os campos conhecidos e ignora desconhecidos"
   assert.equal(sectionForField("warranty"), "ficha");
   assert.equal(sectionForField("inspection"), "ficha");
 
-  // Descrição
+  // Legenda e opcionais
   assert.equal(sectionForField("description"), "itens");
-
-  // Itens
   assert.equal(sectionForField("accessories"), "itens");
 
-  // Operação
+  // Uso interno
   assert.equal(sectionForField("purchasePrice"), "operacao");
 
   // Desconhecido
@@ -128,7 +129,6 @@ test("sectionForField: mapeia todos os campos conhecidos e ignora desconhecidos"
 });
 
 test("sectionsWithErrors: agrupa múltiplos erros da mesma seção sem duplicar", () => {
-  // Vários erros dentro de identificação e vários dentro de ficha
   const result = sectionsWithErrors({
     brand: "Marca obrigatória",
     model: "Modelo obrigatório",
@@ -142,22 +142,22 @@ test("sectionsWithErrors: agrupa múltiplos erros da mesma seção sem duplicar"
   assert.deepEqual(result, ["identificacao", "ficha"]);
 });
 
-test("sectionsWithErrors: cobre todas as 7 seções na ordem correta da tela", () => {
+test("sectionsWithErrors: cobre todas as 6 seções na ordem das etapas", () => {
   const result = sectionsWithErrors({
     purchasePrice: "Custo inválido",
     accessories: "Mínimo de itens não atingido",
     description: "Descrição muito curta",
     km: "KM obrigatório",
-    photos: "Mínimo de 3 fotos",
+    photos: "Mínimo de 1 foto",
     price: "Preço zerado",
     brand: "Marca obrigatória",
   });
 
   assert.deepEqual(result, [
     "identificacao",
-    "essencial",
-    "fotos",
     "ficha",
+    "fotos",
+    "essencial",
     "itens",
     "operacao",
   ]);
@@ -187,21 +187,14 @@ test("vehicleFormSections: confere propriedades id, label e nav para todos os mo
 });
 
 test("detalhes dos resumos: limites e formatação", () => {
-  // descriptionSummary: limite exato não coloca reticências
   assert.equal(descriptionSummary("1234567890", 10), "1234567890");
   assert.equal(descriptionSummary("12345678901", 10), "123456789…");
-
-  // descriptionSummary: múltiplos espaços e quebras colapsam
   assert.equal(
     descriptionSummary("   Primeiro    parágrafo\n\nSegundo   "),
     "Primeiro parágrafo Segundo",
   );
-
-  // accessoriesSummary: contagem exata no limite não adiciona +0
   assert.equal(accessoriesSummary(["A", "B", "C"], 3), "A, B, C");
   assert.equal(accessoriesSummary(["A", "B", "C", "D"], 3), "A, B, C +1");
-
-  // fichaSummary: com ano ausente ou vazio
   assert.equal(
     fichaSummary({ year: "", yearModel: "", km: "10.000", transmission: "Manual" }),
     "10.000 km · Manual",
@@ -212,14 +205,19 @@ test("detalhes dos resumos: limites e formatação", () => {
   );
 });
 
-test("wizard distribui cada seção uma vez nas quatro etapas", () => {
+test("wizard distribui cada seção uma vez nas quatro etapas na nova ordem unificada", () => {
   assert.deepEqual(SECTIONS_BY_STEP, {
-    1: ["fotos"],
-    2: ["identificacao", "ficha"],
+    1: ["identificacao", "ficha"],
+    2: ["fotos"],
     3: ["essencial", "itens", "operacao"],
     4: [],
   });
   const sections = Object.values(SECTIONS_BY_STEP).flat();
   assert.equal(new Set(sections).size, sections.length);
-  assert.deepEqual([...sections].sort(), vehicleFormSections("create").map(s => s.id).sort());
+  assert.deepEqual(
+    [...sections].sort(),
+    vehicleFormSections("create")
+      .map((s) => s.id)
+      .sort(),
+  );
 });

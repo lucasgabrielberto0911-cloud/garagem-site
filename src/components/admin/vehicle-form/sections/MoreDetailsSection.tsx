@@ -46,7 +46,7 @@ export function MoreDetailsSection({
         className="grid grid-cols-2 gap-x-3 gap-y-4 sm:gap-x-4"
       >
         <div className="col-span-2 sm:col-span-1">
-          <span className="mb-1.5 block text-xs uppercase tracking-wider text-muted">
+          <span className="mb-1.5 block text-sm uppercase tracking-wider text-muted">
             Onde está o veículo *
           </span>
           <div
@@ -85,14 +85,14 @@ export function MoreDetailsSection({
             })}
           </div>
           {!locationCity && !errors.locationCity ? (
-            <p className="mt-1.5 text-xs text-muted">
+            <p className="mt-1.5 text-sm text-muted">
               Selecione a cidade onde o veículo está.
             </p>
           ) : null}
           {errors.locationCity ? (
-            <p className="mt-1.5 text-xs text-red-400">{errors.locationCity}</p>
+            <p className="mt-1.5 text-sm text-red-400">{errors.locationCity}</p>
           ) : (
-            <details className="mt-1.5 text-xs text-muted">
+            <details className="mt-1.5 text-sm text-muted">
               <summary className="cursor-pointer py-1 touch-manipulation">
                 Para que serve?
               </summary>
@@ -102,7 +102,7 @@ export function MoreDetailsSection({
         </div>
 
         <div className="col-span-2 sm:col-span-1">
-          <span className="mb-1.5 block text-xs uppercase tracking-wider text-muted">
+          <span className="mb-1.5 block text-sm uppercase tracking-wider text-muted">
             Vitrine
           </span>
           <label className="flex min-h-[44px] w-full cursor-pointer items-center gap-2.5 border border-white/10 bg-ink px-3 py-2.5 text-sm text-cream transition touch-manipulation hover:border-brand/50">
@@ -112,16 +112,16 @@ export function MoreDetailsSection({
               defaultChecked={vehicle?.featured ?? false}
               className="h-5 w-5 accent-brand"
             />
-            <IconStar className="h-4 w-4 text-brand-yellow" />
+            <IconStar className="h-4 w-4 text-brand" />
             Destaque na home
           </label>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-muted">
             Até {MAX_FEATURED_PINS} fixos na home (só disponível). O restante gira sozinho a cada 2 dias.
           </p>
         </div>
 
         <div className="col-span-2 sm:col-span-1">
-          <span className="mb-1.5 block text-xs uppercase tracking-wider text-muted">
+          <span className="mb-1.5 block text-sm uppercase tracking-wider text-muted">
             Interno · não aparece no site
           </span>
           <label
@@ -141,7 +141,7 @@ export function MoreDetailsSection({
             />
             {CONSIGNED_LABEL}
           </label>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted">
+          <p className="mt-1.5 text-sm leading-relaxed text-muted">
             {CONSIGNED_HINT}
           </p>
         </div>

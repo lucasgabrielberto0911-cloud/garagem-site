@@ -16,7 +16,7 @@ export function OperationSection({
     <WizardSection
       {...sectionProps("operacao")}
 
-      action={<span className="text-xs text-muted">Não aparece no site</span>}
+      action={<span className="text-sm text-muted">Não aparece no site</span>}
     >
       <div className="grid gap-4 sm:grid-cols-2">
         {consigned ? (
@@ -30,7 +30,7 @@ export function OperationSection({
           <Field
             label="Preço de compra"
             error={errors.purchasePrice}
-            hint="Opcional. Custos extras entram depois, na aba Operação."
+            hint="Opcional. Custos extras entram depois, na aba Custos e docs."
           >
             <input
               name="purchasePrice"

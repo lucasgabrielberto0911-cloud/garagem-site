@@ -208,7 +208,7 @@ test("ações de vendas e clientes têm espaço de toque nas telas estreitas", a
 test("fotos permitem giro no celular, borrão com área útil e kit com fechar de 44px", async ({ page, audit }) => {
   await db.photo.create({ data: { vehicleId: audit.vehicleId, url: "/fotos/fixture-auditoria.webp", order: 0 } });
   await page.route("**/api/upload/rotate?**", route => route.fulfill({ status: 200, contentType: "application/json", body: '{"hasPrevious":false}' }));
-  await page.goto(`/admin/veiculos/${audit.vehicleId}`);
+  await page.goto(`/admin/veiculos/${audit.vehicleId}?etapa=fotos`);
   await expect(page.locator('input[type="file"]').first()).toBeEnabled();
   const menu = page.getByRole("button", { name: "Mais ações da foto 1", exact: true });
   if (page.viewportSize()!.width < 1024) {
