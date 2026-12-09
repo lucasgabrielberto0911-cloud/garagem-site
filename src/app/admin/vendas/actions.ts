@@ -7,7 +7,7 @@ import { commercialStoreSnapshot } from "@/lib/commercial-store";
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { parseMoneyBR } from "@/lib/admin-money";
-import { businessDay } from "@/lib/admin-date";
+import { adminDate, businessDay } from "@/lib/admin-date";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -22,6 +22,178 @@ import { formatSaleNotes } from "@/lib/sales-goals";
 import { type ContractPaymentItem, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, summarizeContractPayments } from "@/lib/admin-commercial";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSignal } from "@/lib/sale-flow";
+import type { SoldCommercialDoc } from "@/lib/sold-vehicle-view";
+
+export type SaleContractContext = {
+  vehicle: { id: string; chassis: string | null; renavam: string | null };
+  sale: {
+    id: string;
+    salePrice: number;
+    customerId: string | null;
+    customer: { id: string; name: string; cpf: string | null } | null;
+  };
+  reservation: {
+    customerId: string;
+    deposit: number;
+    status: string;
+  } | null;
+  documents: SoldCommercialDoc[];
+};
+
+/** Contexto da venda para emissão ou reemissão de contrato no card único de edição em /admin/vendas. */
+export async function getSaleContractContext(
+  saleId: string,
+): Promise<SaleContractContext | null> {
+  await requireAdmin();
+  const id = saleId.trim();
+  if (!id) return null;
+  const sale = await prisma.sale.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      vehicleId: true,
+      salePrice: true,
+      customerId: true,
+      customer: { select: { id: true, name: true, cpf: true } },
+      vehicle: {
+        select: { id: true, historical: true, chassis: true, renavam: true },
+      },
+    },
+  });
+  if (!sale || sale.vehicle.historical) return null;
+  const [reservation, docs] = await Promise.all([
+    prisma.vehicleReservation.findFirst({
+      where: {
+        vehicleId: sale.vehicleId,
+        status: { in: ["ativa", "convertida"] },
+        ...(sale.customerId ? { customerId: sale.customerId } : {}),
+      },
+      orderBy: { createdAt: "desc" },
+      select: { customerId: true, deposit: true, status: true },
+    }),
+    prisma.commercialDocument.findMany({
+      where: { vehicleId: sale.vehicleId },
+      orderBy: { createdAt: "desc" },
+      take: 25,
+      select: {
+        id: true,
+        kind: true,
+        number: true,
+        createdAt: true,
+        snapshot: true,
+      },
+    }),
+  ]);
+
+  return {
+    vehicle: {
+      id: sale.vehicle.id,
+      chassis: sale.vehicle.chassis,
+      renavam: sale.vehicle.renavam,
+    },
+    sale: {
+      id: sale.id,
+      salePrice: sale.salePrice,
+      customerId: sale.customerId,
+      customer: sale.customer,
+    },
+    reservation: reservation
+      ? {
+          customerId: reservation.customerId,
+          deposit: Number(reservation.deposit),
+          status: reservation.status,
+        }
+      : null,
+    documents: docs.map((d) => {
+      const snapshot = d.snapshot as {
+        saleId?: string | null;
+        customerId?: string | null;
+        customer?: string;
+        cpf?: string;
+        conditions?: string;
+        signal?: { amount?: number; receiptId?: string; date?: string };
+        payments?: ContractPaymentItem[];
+      } | null;
+      return {
+        id: d.id,
+        kind: d.kind,
+        number: d.number,
+        date: adminDate(d.createdAt),
+        saleId: snapshot?.saleId,
+        customerId: snapshot?.customerId,
+        customer: snapshot?.customer,
+        cpf: snapshot?.cpf,
+        conditions: snapshot?.conditions,
+        signal: snapshot?.signal,
+        payments: snapshot?.payments,
+      };
+    }),
+  };
+}
+
+/** Restaura veículo e cliente salvos apenas por ID no rascunho da venda, sem armazenar dados pessoais no rascunho. */
+export async function resolveSaleDraftEntities(input: {
+  vehicleId?: string | null;
+  customerId?: string | null;
+}) {
+  await requireAdmin();
+  const vehicleId = input.vehicleId?.trim() || null;
+  const customerId = input.customerId?.trim() || null;
+  const [vehicle, customer] = await Promise.all([
+    vehicleId
+      ? prisma.vehicle.findUnique({
+          where: { id: vehicleId },
+          include: {
+            sale: { select: { id: true } },
+            reservations: {
+              where: { status: "ativa", expiresAt: { gt: new Date() } },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              include: { customer: true },
+            },
+          },
+        })
+      : Promise.resolve(null),
+    customerId
+      ? prisma.customer.findUnique({ where: { id: customerId } })
+      : Promise.resolve(null),
+  ]);
+
+  const validVehicle =
+    vehicle && !vehicle.historical && !vehicle.sale ? vehicle : null;
+  const activeReservation = validVehicle?.reservations[0] ?? null;
+
+  return {
+    vehicle: validVehicle
+      ? {
+          id: validVehicle.id,
+          label: `${validVehicle.brand} ${validVehicle.model} ${validVehicle.yearModel}`,
+          price: validVehicle.price,
+          status: validVehicle.status,
+          chassis: validVehicle.chassis,
+          renavam: validVehicle.renavam,
+          reservation: activeReservation
+            ? {
+                customerId: activeReservation.customerId,
+                customerName: activeReservation.customer.name,
+                deposit: Number(activeReservation.deposit),
+              }
+            : null,
+        }
+      : null,
+    customer: customer
+      ? {
+          id: customer.id,
+          label: `${customer.name} · ${customer.phone}`,
+          name: customer.name,
+          phone: customer.phone,
+          cpf: customer.cpf ?? "",
+          rg: customer.rg ?? "",
+          address: customer.address ?? "",
+        }
+      : null,
+  };
+}
 
 export type SaleActionState = {
   ok: boolean;

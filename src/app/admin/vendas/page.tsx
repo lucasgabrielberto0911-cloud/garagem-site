@@ -106,6 +106,7 @@ export default async function VendasPage({
       <SalesManager
         key={`${period}:${query}:${saleId ?? ""}`}
         query={query}
+        initialSaleId={saleId}
         sales={list.sales}
         salesTotal={list.total}
         pageSize={list.pageSize}

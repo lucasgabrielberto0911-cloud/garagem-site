@@ -35,6 +35,7 @@ import {
   mobileActionCell,
 } from "@/components/admin/ui";
 import { SearchSelect } from "@/components/admin/SearchSelect";
+import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
 import { createSale, deleteSale, updateSale } from "@/app/admin/vendas/actions";
 import {
   extractSaleCommission,
@@ -183,6 +184,7 @@ export function SalesManager({
   period,
   periodRevenue,
   query = "",
+  initialSaleId,
 }: {
   sales: SaleRow[];
   salesTotal: number;
@@ -190,6 +192,7 @@ export function SalesManager({
   period: Period;
   periodRevenue: number;
   query?: string;
+  initialSaleId?: string;
 }) {
   const [confirmAction, confirmDialog] = useConfirmDialog();
   const router = useRouter();
@@ -228,6 +231,8 @@ export function SalesManager({
   const [pickedCustomer, setPickedCustomer] = useState<CustomerOption | null>(
     null,
   );
+  const [contractAutoOpen, setContractAutoOpen] = useState(false);
+  const autoOpenedSaleRef = useRef<string | null>(null);
 
   const isEditing = editingId !== null;
   const isHistorical = source === "historica";
@@ -292,6 +297,18 @@ export function SalesManager({
     setTotal(salesTotal);
     setPage(1);
   }, [sales, salesTotal]);
+
+  useEffect(() => {
+    if (!initialSaleId || autoOpenedSaleRef.current === initialSaleId) return;
+    const match = sales.find((sale) => sale.id === initialSaleId);
+    if (!match) return;
+    autoOpenedSaleRef.current = initialSaleId;
+    const shouldOpenContract =
+      typeof window !== "undefined" && window.location.hash === "#contrato";
+    setContractAutoOpen(shouldOpenContract);
+    void startEdit(hydrateSale(match));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialSaleId, sales]);
 
   const periodTotal = periodRevenue;
 
@@ -834,6 +851,14 @@ export function SalesManager({
               </div>
             </fieldset>
           </form>
+          {isEditing && !isHistorical && editingSale ? (
+            <SaleContractReissue
+              key={`${editingSale.id}:${editingSale.updatedAt.toString()}`}
+              saleId={editingSale.id}
+              defaultOpen={contractAutoOpen}
+              hasUnsavedSaleChanges={dirty}
+            />
+          ) : null}
         </Card>
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">

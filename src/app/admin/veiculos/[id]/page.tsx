@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { BrandModelOptions } from "@/components/admin/BrandModelOptions";
 import { CommercialPanel } from "@/components/admin/CommercialPanel";
+import { SoldVehicleView } from "@/components/admin/SoldVehicleView";
 import type { Prisma } from "@prisma/client";
 import { adminDate, reservationDeadline } from "@/lib/admin-date";
 import { VehicleTabsLoader } from "@/components/admin/VehicleTabsLoader";
@@ -8,9 +9,11 @@ import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
 import { AdminPageHeader, Badge } from "@/components/admin/ui";
 import { daysInStock } from "@/lib/admin-stats";
+import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { editListingGapLine } from "@/lib/stock-quality";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isSoldVehicleView } from "@/lib/sold-vehicle-view";
 import { vehicleCategoryLabel } from "@/lib/vehicle-accessories";
 import { vehicleLocationLabel } from "@/lib/vehicle-location";
 import { CONSIGNED_LABEL } from "@/lib/vehicle-ops";
@@ -71,10 +74,18 @@ export default async function EditVehiclePage({
             vehicleId: true,
           },
         },
-        // Preço de venda só entra na aba Custos e docs (Operação).
-        ...(view === "operacao" || view === "venda"
-          ? { sale: { select: { id: true, salePrice: true, paymentMethod: true, customerId: true, customer: { select: { name: true, cpf: true } } } } }
-          : {}),
+        // Venda sempre carregada para ativar a visão própria "Carro vendido" em qualquer aba.
+        sale: {
+          select: {
+            id: true,
+            salePrice: true,
+            saleDate: true,
+            paymentMethod: true,
+            notes: true,
+            customerId: true,
+            customer: { select: { id: true, name: true, phone: true, cpf: true } },
+          },
+        },
       },
     }),
     view === "operacao" || view === "venda"
@@ -104,9 +115,97 @@ export default async function EditVehiclePage({
   }
 
   if (view === "venda") {
-    const sale = await prisma.sale.findUnique({ where: { vehicleId: id }, select: { id: true } });
-    if (sale) redirect(`/admin/vendas?venda=${sale.id}`);
+    if (vehicle.sale) redirect(`/admin/vendas?venda=${vehicle.sale.id}`);
     redirect(`/admin/vendas/nova?veiculo=${id}`);
+  }
+
+  if (isSoldVehicleView(vehicle)) {
+    const [soldCosts, soldVehicleDocs, soldCommercialDocs] = await Promise.all([
+      view === "operacao"
+        ? Promise.resolve(costs)
+        : prisma.vehicleCost.findMany({
+            where: { vehicleId: id },
+            orderBy: { incurredAt: "desc" },
+          }),
+      view === "operacao"
+        ? Promise.resolve(documents)
+        : prisma.vehicleDocument.findMany({
+            where: { vehicleId: id },
+            orderBy: { createdAt: "desc" },
+          }),
+      prisma.commercialDocument.findMany({
+        where: { vehicleId: id },
+        orderBy: { createdAt: "desc" },
+        take: 30,
+        select: {
+          id: true,
+          kind: true,
+          number: true,
+          createdAt: true,
+          snapshot: true,
+        },
+      }),
+    ]);
+
+    const commercialDocs = soldCommercialDocs.map((d) => {
+      const snapshot = d.snapshot as {
+        saleId?: string | null;
+        customerId?: string | null;
+        customer?: string;
+        cpf?: string;
+        conditions?: string;
+        signal?: { amount?: number; receiptId?: string; date?: string };
+        payments?: ContractPaymentItem[];
+      } | null;
+      return {
+        id: d.id,
+        kind: d.kind,
+        number: d.number,
+        date: adminDate(d.createdAt),
+        saleId: snapshot?.saleId,
+        customerId: snapshot?.customerId,
+        customer: snapshot?.customer,
+        cpf: snapshot?.cpf,
+        conditions: snapshot?.conditions,
+        signal: snapshot?.signal,
+        payments: snapshot?.payments,
+      };
+    });
+
+    return (
+      <SoldVehicleView
+        vehicle={{
+          id: vehicle.id,
+          brand: vehicle.brand,
+          model: vehicle.model,
+          version: vehicle.version,
+          year: vehicle.year,
+          yearModel: vehicle.yearModel,
+          plate: vehicle.plate,
+          km: vehicle.km,
+          color: vehicle.color,
+          category: vehicle.category,
+          locationCity: vehicle.locationCity,
+          status: vehicle.status,
+          price: vehicle.price,
+          purchasePrice: vehicle.purchasePrice,
+          consigned: vehicle.consigned,
+          inStoreName: vehicle.inStoreName,
+          hasSpareKey: vehicle.hasSpareKey,
+          hasManual: vehicle.hasManual,
+          createdAt: vehicle.createdAt,
+        }}
+        sale={vehicle.sale}
+        documents={commercialDocs}
+        costs={soldCosts}
+        vehicleDocuments={soldVehicleDocs}
+        photos={vehicle.photos.map(({ id, url, thumbnailUrl }) => ({
+          id,
+          url,
+          thumbnailUrl,
+        }))}
+      />
+    );
   }
 
   const commercial = view === "operacao" ? await Promise.all([
