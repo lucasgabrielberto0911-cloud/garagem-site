@@ -14,7 +14,9 @@ import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
 import { completeCustomerFields } from "@/lib/admin-customer-complete";
+import { PROMISSORY_COMPAT_OMIT } from "@/lib/promissory-notes";
 import { expireReservations } from "@/lib/reservations";
+import { salePromissorySnapshots } from "@/lib/sale-promissories";
 
 class CommercialError extends Error {}
 
@@ -136,7 +138,32 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         const rg = resolveIdField(form.has("rg"), ids.rg, customer.rg);
         const isContract = kind === "proposta" || kind === "contrato";
         const parsedPayments = isContract ? parseContractPaymentsJson(text("payments")) : undefined;
-        if (parsedPayments?.some((payment) => payment.method === "promissoria")) throw new CommercialError("Para usar promissórias, registre a venda pelo assistente em Vendas > Iniciar venda.");
+        const promissoryItem = parsedPayments?.find((payment) => payment.method === "promissoria");
+        if (promissoryItem) {
+          if (kind !== "contrato" || !vehicle.sale) {
+            throw new CommercialError("Para usar promissórias, registre a venda pelo assistente em Vendas > Iniciar venda.");
+          }
+          const linkedNotes = await tx.promissoryNote.findMany({
+            where: { id: { in: promissoryItem.noteIds } },
+            omit: PROMISSORY_COMPAT_OMIT,
+          });
+          try {
+            promissoryItem.notes = salePromissorySnapshots(
+              promissoryItem,
+              linkedNotes.map((note) => ({
+                ...note,
+                amount: Number(note.amount),
+                dueDate: note.dueDate.toISOString().slice(0, 10),
+              })),
+              customer,
+              vehicle.sale.id,
+            );
+          } catch {
+            throw new CommercialError(
+              "As promissórias desta venda não podem ser preservadas na reemissão. Confira se as notas continuam vinculadas a esta venda e ao mesmo comprador.",
+            );
+          }
+        }
         let paymentText = text("payment");
         if (!paymentText && parsedPayments) {
           paymentText = summarizeContractPayments(parsedPayments);

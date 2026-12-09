@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveCommercial } from "@/app/admin/veiculos/commercial-actions";
 import {
@@ -9,12 +9,17 @@ import {
 } from "@/app/admin/vendas/actions";
 import { CustomerSelect } from "@/components/admin/CommercialPanel";
 import { btn, inputClass } from "@/components/admin/ui";
+import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import {
   formatAdminMoney as brl,
   moneyInput,
   parseMoneyBR,
 } from "@/lib/admin-money";
-import { commercialDocumentKindLabel } from "@/lib/sold-vehicle-view";
+import { formatCivilDate } from "@/lib/promissory-notes";
+import {
+  buildReissuePaymentsPayload,
+  commercialDocumentKindLabel,
+} from "@/lib/sold-vehicle-view";
 
 const CONTRACT_METHODS = [
   { id: "pix", label: "À vista/PIX" },
@@ -54,13 +59,21 @@ function Field({
 export function SaleContractReissue({
   saleId,
   defaultOpen = false,
+  autoFocusSummary = false,
   hasUnsavedSaleChanges = false,
 }: {
   saleId: string;
   defaultOpen?: boolean;
+  autoFocusSummary?: boolean;
   hasUnsavedSaleChanges?: boolean;
 }) {
   const router = useRouter();
+  const unsavedNoteId = useId();
+  const promissoryBlockId = useId();
+  const summaryRef = useRef<HTMLElement | null>(null);
+  const loadedSaleIdRef = useRef<string | null>(null);
+  const autoFocusedRef = useRef(false);
+
   const [open, setOpen] = useState(defaultOpen);
   const [ctx, setCtx] = useState<SaleContractContext | null>(null);
   const [loading, setLoading] = useState(false);
@@ -70,18 +83,36 @@ export function SaleContractReissue({
   const [message, setMessage] = useState("");
 
   useEffect(() => {
-    if (!open) return;
+    if (defaultOpen) {
+      setOpen(true);
+    }
+  }, [defaultOpen]);
+
+  useEffect(() => {
+    if (!autoFocusSummary || autoFocusedRef.current) return;
+    const target = summaryRef.current;
+    if (!target) return;
+    autoFocusedRef.current = true;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.focus();
+  }, [autoFocusSummary, open]);
+
+  useEffect(() => {
+    if (!open || loadedSaleIdRef.current === saleId) return;
     let active = true;
     setLoading(true);
     setLoadError("");
     getSaleContractContext(saleId)
       .then((data) => {
         if (!active) return;
+        loadedSaleIdRef.current = saleId;
         setCtx(data);
         setSelectedCustomerId(data?.sale.customerId ?? "");
       })
       .catch(() => {
-        if (active) setLoadError("Não foi possível carregar os dados do contrato.");
+        if (active) {
+          setLoadError("Não foi possível carregar os dados do contrato.");
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -94,36 +125,28 @@ export function SaleContractReissue({
   const sale = ctx?.sale;
   const reservation = ctx?.reservation ?? null;
   const documents = ctx?.documents ?? [];
+  const documentsTotal = ctx?.documentsTotal ?? documents.length;
   const selectedReservation =
     reservation?.customerId === selectedCustomerId ? reservation : null;
-  const legacyCpf = (value?: string | null) => value?.replace(/\D/g, "");
-  const previousContract = sale?.customerId
-    ? documents.find(
-        (doc) =>
-          doc.kind === "contrato" &&
-          doc.saleId === sale.id &&
-          (doc.customerId === sale.customerId ||
-            (!doc.customerId &&
-              Boolean(
-                sale.customer?.cpf &&
-                  legacyCpf(doc.cpf) === legacyCpf(sale.customer.cpf),
-              ))),
-      )
-    : undefined;
-  const hasSaleContract = Boolean(
-    sale &&
-      documents.some(
-        (doc) => doc.kind === "contrato" && doc.saleId === sale.id,
-      ),
-  );
+  const previousContract = ctx?.previousContract ?? null;
+  const hasSaleContract = Boolean(ctx?.hasSaleContract);
+  const preservedPromissory = ctx?.preservedPromissory ?? null;
+  const isPromissoryBlocked = preservedPromissory?.status === "blocked";
   const previousSignal = previousContract?.signal;
   const previousPayments = previousContract?.payments ?? [];
   const previousPayment = (method: string) =>
     previousPayments.find((payment) => payment.method === method);
 
+  const describedByIds = [
+    hasUnsavedSaleChanges ? unsavedNoteId : null,
+    isPromissoryBlocked ? promissoryBlockId : null,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!ctx) return;
+    if (!ctx || hasUnsavedSaleChanges || isPromissoryBlocked) return;
     const form = new FormData(event.currentTarget);
     if (!String(form.get("rg") ?? "").trim()) form.delete("rg");
     const customerId = String(form.get("customerId") ?? "");
@@ -136,40 +159,43 @@ export function SaleContractReissue({
     const selectedMethods = new Set(
       form.getAll("legacyPaymentMethod").map(String),
     );
-    form.set(
-      "payments",
-      JSON.stringify([
-        ...(signalAmount > 0
-          ? [{ method: "sinal", amount: signalAmount, signalDate: previousSignal?.date }]
-          : []),
-        ...CONTRACT_METHODS.filter(({ id }) => selectedMethods.has(id)).map(
-          ({ id }) => ({
-            method: id,
-            amount: parseMoneyBR(form.get(`legacyPaymentAmount_${id}`)) ?? 0,
-            ...(id === "troca"
-              ? {
-                  tradeVehicle: form.get("legacyTradeVehicle"),
-                  tradePlate: form.get("legacyTradePlate"),
-                }
-              : {}),
-            ...(id === "cartao"
-              ? { installments: Number(form.get("legacyInstallments_cartao")) }
-              : {}),
-            ...(id === "financiamento"
-              ? {
-                  bank: form.get("legacyBank"),
-                  downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
-                  installments: Number(
-                    form.get("legacyInstallments_financiamento"),
-                  ),
-                  installmentAmount:
-                    parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
-                }
-              : {}),
-          }),
-        ),
-      ]),
-    );
+    const manualPayments: ContractPaymentItem[] = CONTRACT_METHODS.filter(
+      ({ id }) => selectedMethods.has(id),
+    ).map(({ id }) => ({
+      method: id,
+      amount: parseMoneyBR(form.get(`legacyPaymentAmount_${id}`)) ?? 0,
+      ...(id === "troca"
+        ? {
+            tradeVehicle: String(form.get("legacyTradeVehicle") ?? ""),
+            tradePlate: String(form.get("legacyTradePlate") ?? ""),
+          }
+        : {}),
+      ...(id === "cartao"
+        ? { installments: Number(form.get("legacyInstallments_cartao")) }
+        : {}),
+      ...(id === "financiamento"
+        ? {
+            bank: String(form.get("legacyBank") ?? ""),
+            downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
+            installments: Number(form.get("legacyInstallments_financiamento")),
+            installmentAmount:
+              parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
+          }
+        : {}),
+    }));
+
+    const payload = buildReissuePaymentsPayload({
+      signalAmount,
+      previousSignalDate: previousSignal?.date,
+      manualPayments,
+      preservedPromissory,
+    });
+    if (!payload.ok) {
+      setMessage(payload.message);
+      return;
+    }
+
+    form.set("payments", JSON.stringify(payload.payments));
     start(async () => {
       try {
         const result = await saveCommercial(ctx.vehicle.id, form);
@@ -194,7 +220,10 @@ export function SaleContractReissue({
       onToggle={(event) => setOpen(event.currentTarget.open)}
       className="mt-5 border border-white/15 bg-asphalt/40"
     >
-      <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-display text-sm font-semibold uppercase tracking-wider text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
+      <summary
+        ref={summaryRef}
+        className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 py-3 font-display text-sm font-semibold uppercase tracking-wider text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+      >
         <span>Emitir / gerar nova versão do contrato</span>
         <span className="text-xs font-normal normal-case text-cream/75">
           {open ? "Ocultar" : "Abrir"}
@@ -203,21 +232,64 @@ export function SaleContractReissue({
       <div className="space-y-4 border-t border-white/15 p-4">
         <p className="text-xs text-cream/80">
           Gerar uma nova versão cria um novo PDF sem apagar versões anteriores.
-          {hasUnsavedSaleChanges
-            ? " Salve as alterações da venda acima antes de emitir um contrato com novos dados."
-            : ""}
         </p>
 
-        {loading ? (
+        {hasUnsavedSaleChanges ? (
+          <p
+            id={unsavedNoteId}
+            role="status"
+            className="border border-brand/50 bg-brand/10 p-3 text-xs text-cream"
+          >
+            Há alterações não salvas na venda acima. Salve a venda primeiro para
+            habilitar a emissão do contrato com os dados atualizados.
+          </p>
+        ) : null}
+
+        {loading && !ctx ? (
           <p role="status" className="text-sm text-cream/80">
             Carregando dados do contrato…
           </p>
-        ) : loadError ? (
-          <p role="alert" className="text-sm text-red-400">
-            {loadError}
-          </p>
+        ) : loadError && !ctx ? (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-red-400">
+              {loadError}
+            </p>
+            <button
+              type="button"
+              className={btn.outline}
+              onClick={() => {
+                loadedSaleIdRef.current = null;
+                setLoadError("");
+                setLoading(true);
+                getSaleContractContext(saleId)
+                  .then((data) => {
+                    loadedSaleIdRef.current = saleId;
+                    setCtx(data);
+                    setSelectedCustomerId(data?.sale.customerId ?? "");
+                  })
+                  .catch(() => {
+                    setLoadError(
+                      "Não foi possível carregar os dados do contrato.",
+                    );
+                  })
+                  .finally(() => setLoading(false));
+              }}
+            >
+              Tentar carregar novamente
+            </button>
+          </div>
         ) : ctx && sale ? (
           <>
+            {preservedPromissory?.status === "blocked" ? (
+              <p
+                id={promissoryBlockId}
+                role="alert"
+                className="border border-red-500/50 bg-red-500/10 p-3 text-sm text-red-300"
+              >
+                {preservedPromissory.reason}
+              </p>
+            ) : null}
+
             <form onSubmit={handleSubmit} className="space-y-3">
               <fieldset disabled={pending} className="min-w-0 space-y-3">
                 <input type="hidden" name="operation" value="document" />
@@ -265,6 +337,27 @@ export function SaleContractReissue({
                   <legend className="text-sm font-medium text-cream">
                     Pagamentos reais do saldo
                   </legend>
+                  {preservedPromissory?.status === "preserved" ? (
+                    <div
+                      data-testid="preserved-promissory-summary"
+                      className="space-y-1.5 border border-white/15 bg-ink/50 p-3 text-sm"
+                    >
+                      <p className="font-medium text-cream">
+                        Promissória vinculada (preservada na reemissão):{" "}
+                        {brl(preservedPromissory.payment.amount)}
+                      </p>
+                      <ul className="space-y-0.5 text-xs text-cream/80">
+                        {(preservedPromissory.payment.notes ?? []).map(
+                          (note) => (
+                            <li key={note.id}>
+                              Nota nº {note.number} · {brl(note.amount)} · vence{" "}
+                              {formatCivilDate(note.dueDate)}
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    </div>
+                  ) : null}
                   {CONTRACT_METHODS.map(({ id, label }, index) => {
                     const payment = previousPayment(id);
                     return (
@@ -389,7 +482,14 @@ export function SaleContractReissue({
                     {message}
                   </p>
                 ) : null}
-                <button type="submit" className={btn.primary} disabled={pending}>
+                <button
+                  type="submit"
+                  className={btn.primary}
+                  disabled={
+                    pending || hasUnsavedSaleChanges || isPromissoryBlocked
+                  }
+                  aria-describedby={describedByIds || undefined}
+                >
                   {pending
                     ? "Emitindo…"
                     : hasSaleContract
@@ -402,8 +502,14 @@ export function SaleContractReissue({
             {documents.length > 0 ? (
               <div className="border-t border-white/15 pt-3">
                 <p className="mb-2 text-xs uppercase tracking-wider text-cream/70">
-                  Documentos emitidos
+                  Documentos emitidos ({documentsTotal})
                 </p>
+                {documentsTotal > documents.length ? (
+                  <p className="mb-2 text-xs text-cream/80">
+                    Exibindo os {documents.length} documentos mais recentes de{" "}
+                    {documentsTotal}.
+                  </p>
+                ) : null}
                 <ul className="divide-y divide-white/10">
                   {documents.map((doc) => (
                     <li

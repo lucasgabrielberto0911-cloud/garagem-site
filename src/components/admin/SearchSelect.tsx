@@ -12,6 +12,7 @@ export type SearchSelectItem = { id: string; label: string };
 export function SearchSelect<T extends SearchSelectItem>({
   name,
   id,
+  "aria-label": ariaLabel,
   "aria-describedby": describedBy,
   "aria-invalid": invalid,
   value,
@@ -26,6 +27,7 @@ export function SearchSelect<T extends SearchSelectItem>({
 }: {
   name: string;
   id?: string;
+  "aria-label"?: string;
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
   value: string;
@@ -152,6 +154,7 @@ export function SearchSelect<T extends SearchSelectItem>({
       <input type="hidden" name={name} value={value} />
       <input
         id={id}
+        aria-label={ariaLabel}
         aria-describedby={describedBy}
         aria-invalid={invalid}
         type="text"

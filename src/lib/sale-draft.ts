@@ -45,6 +45,79 @@ export function resolveRestoredSaleStage(
   return Number.isInteger(savedStage) ? Math.min(2, Math.max(0, savedStage)) : 0;
 }
 
+export type RestorableSaleVehicle = {
+  id: string;
+  chassis: string | null;
+  renavam: string | null;
+};
+
+export type RestorableSaleCustomer = {
+  id: string;
+  rg: string;
+};
+
+/**
+ * Restaura as entidades de um rascunho de venda via `resolveEntities`.
+ * Propaga erros de rede/servidor para o chamador nunca marcar o rascunho como salvo
+ * nem sobrescrever os IDs originais com `null`.
+ */
+export async function restoreSaleDraftState<
+  TVehicle extends RestorableSaleVehicle,
+  TCustomer extends RestorableSaleCustomer,
+>(
+  saved: ReturnType<typeof saleDraftFields>,
+  deps: {
+    initialVehicle: TVehicle | null;
+    initialCustomer: TCustomer | null;
+    resolveEntities: (input: {
+      vehicleId?: string | null;
+      customerId?: string | null;
+    }) => Promise<{ vehicle: TVehicle | null; customer: TCustomer | null }>;
+  },
+) {
+  let vehicle: TVehicle | null =
+    saved.vehicleId && deps.initialVehicle?.id === saved.vehicleId
+      ? deps.initialVehicle
+      : null;
+  let customer: TCustomer | null =
+    saved.customerId && deps.initialCustomer?.id === saved.customerId
+      ? deps.initialCustomer
+      : null;
+
+  const needVehicleId = saved.vehicleId && !vehicle ? saved.vehicleId : null;
+  const needCustomerId = saved.customerId && !customer ? saved.customerId : null;
+
+  if (needVehicleId || needCustomerId) {
+    const resolved = await deps.resolveEntities({
+      vehicleId: needVehicleId,
+      customerId: needCustomerId,
+    });
+    if (needVehicleId) vehicle = resolved.vehicle;
+    if (needCustomerId) customer = resolved.customer;
+  }
+
+  return {
+    vehicle,
+    customer,
+    ids: {
+      chassis: vehicle?.chassis ?? "",
+      renavam: vehicle?.renavam ?? "",
+      rg: customer?.rg ?? "",
+    },
+    stage: resolveRestoredSaleStage(
+      saved.stage,
+      Boolean(vehicle),
+      Boolean(customer),
+    ),
+    total: saved.total,
+    payments: saved.payments,
+    signal: saved.signal,
+    seller: saved.seller,
+    commission: saved.commission,
+    includeProposal: saved.includeProposal,
+  };
+}
+
 /** Também protege a leitura de rascunhos gravados por versões anteriores. */
 export function safeAdminDraftPayload(key: string, payload: unknown) {
   if (!key.startsWith("sale:")) return payload;

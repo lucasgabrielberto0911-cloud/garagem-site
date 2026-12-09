@@ -1,3 +1,4 @@
+import { localDateInput } from "./admin-date";
 import { formatAdminMoney } from "./admin-money";
 import type { ContractPaymentItem } from "./admin-commercial";
 import { parseContractPaymentsJson } from "./admin-commercial";
@@ -11,6 +12,8 @@ import {
 const DAY_MS = 86_400_000;
 const SELLER_NOTE_REGEX =
   /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/gi;
+
+const digitsOnly = (value?: string | null) => (value ?? "").replace(/\D/g, "");
 
 export type SoldCommercialDoc = {
   id: string;
@@ -26,6 +29,16 @@ export type SoldCommercialDoc = {
   payments?: ContractPaymentItem[];
 };
 
+export type SaleContractMatchInput = {
+  id: string;
+  customerId?: string | null;
+  customer?: { id?: string | null; cpf?: string | null } | null;
+};
+
+export type ReissuePreservedPromissory =
+  | { status: "preserved"; payment: ContractPaymentItem }
+  | { status: "blocked"; reason: string; amount: number };
+
 /** Ativa a visão própria "Carro vendido" quando o status é vendido ou já existe venda vinculada. */
 export function isSoldVehicleView(vehicle: {
   status: string;
@@ -34,15 +47,32 @@ export function isSoldVehicleView(vehicle: {
   return vehicle.status === "vendido" || Boolean(vehicle.sale);
 }
 
-/** Dias que o carro ficou no estoque até a data da venda (nunca conta dias após a venda). */
+/** A visão própria de carro vendido só entra na aba operação (outras views preservam o comportamento atual). */
+export function shouldRenderSoldVehicleView(
+  vehicle: { status: string; sale?: { id: string } | null },
+  view: string,
+): boolean {
+  return view === "operacao" && isSoldVehicleView(vehicle);
+}
+
+function civilDayTimestamp(date: Date): number | null {
+  if (Number.isNaN(date.getTime())) return null;
+  const iso = localDateInput(date);
+  const [year, month, day] = iso.split("-").map(Number);
+  if (!year || !month || !day) return null;
+  return Date.UTC(year, month - 1, day);
+}
+
+/** Dias corridos em America/Sao_Paulo que o carro ficou no estoque até a data da venda. */
 export function daysInStockUntilSale(
   createdAt: Date,
   saleDate?: Date | null,
 ): number | null {
   if (!saleDate) return null;
-  const diff = saleDate.getTime() - createdAt.getTime();
-  if (!Number.isFinite(diff)) return null;
-  return Math.max(0, Math.floor(diff / DAY_MS));
+  const start = civilDayTimestamp(createdAt);
+  const end = civilDayTimestamp(saleDate);
+  if (start === null || end === null) return null;
+  return Math.max(0, Math.round((end - start) / DAY_MS));
 }
 
 export function soldVehicleHeaderFacts(vehicle: {
@@ -115,18 +145,79 @@ export function formatSoldPaymentLine(
   }
 }
 
+/**
+ * Helper único de vínculo contrato ↔ venda:
+ * 1) Primeiro casa exclusivamente por `saleId === sale.id`.
+ * 2) Para contratos legados sem `saleId`, exige casamento explícito do comprador (`customerId` ou CPF de 11 dígitos).
+ * Nunca cai para contrato de outra venda ou sem vínculo identificável.
+ */
+export function findContractForSale(
+  sale: SaleContractMatchInput,
+  documents: SoldCommercialDoc[],
+): SoldCommercialDoc | null {
+  const bySaleId = documents.find(
+    (doc) => doc.kind === "contrato" && doc.saleId === sale.id,
+  );
+  if (bySaleId) return bySaleId;
+
+  const saleCustomerId = sale.customerId ?? sale.customer?.id ?? null;
+  const saleCpf = digitsOnly(sale.customer?.cpf);
+
+  return (
+    documents.find((doc) => {
+      if (doc.kind !== "contrato" || doc.saleId) return false;
+      if (saleCustomerId && doc.customerId) {
+        return doc.customerId === saleCustomerId;
+      }
+      if (!doc.customerId && saleCpf.length === 11) {
+        return digitsOnly(doc.cpf) === saleCpf;
+      }
+      return false;
+    }) ?? null
+  );
+}
+
+/** Monta os pagamentos para reemissão preservando promissória vinculada ou bloqueando explicitamente. */
+export function buildReissuePaymentsPayload(input: {
+  signalAmount: number;
+  previousSignalDate?: string;
+  manualPayments: ContractPaymentItem[];
+  preservedPromissory?: ReissuePreservedPromissory | null;
+}):
+  | { ok: true; payments: ContractPaymentItem[] }
+  | { ok: false; message: string } {
+  if (input.preservedPromissory?.status === "blocked") {
+    return { ok: false, message: input.preservedPromissory.reason };
+  }
+  const payments: ContractPaymentItem[] = [
+    ...(input.signalAmount > 0
+      ? [
+          {
+            method: "sinal" as const,
+            amount: input.signalAmount,
+            signalDate: input.previousSignalDate,
+          },
+        ]
+      : []),
+    ...input.manualPayments.filter(
+      (item) => item.method !== "sinal" && item.method !== "promissoria",
+    ),
+    ...(input.preservedPromissory?.status === "preserved"
+      ? [input.preservedPromissory.payment]
+      : []),
+  ];
+  return { ok: true, payments };
+}
+
 export function extractSalePaymentBreakdown(
-  sale: { id: string; paymentMethod: string },
+  sale: SaleContractMatchInput & { paymentMethod: string },
   documents: SoldCommercialDoc[],
 ): {
   fromContract: boolean;
   summary: string;
   lines: string[];
 } {
-  const contract =
-    documents.find(
-      (doc) => doc.kind === "contrato" && doc.saleId === sale.id,
-    ) ?? documents.find((doc) => doc.kind === "contrato");
+  const contract = findContractForSale(sale, documents);
 
   const parsedPayments = contract?.payments?.length
     ? parseContractPaymentsJson(JSON.stringify(contract.payments))

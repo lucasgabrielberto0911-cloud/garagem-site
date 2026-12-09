@@ -22,7 +22,13 @@ export const dynamic = "force-dynamic";
 export default async function VendasPage({
   searchParams,
 }: {
-  searchParams: Promise<{ period?: string | string[]; vehicle?: string | string[]; q?: string | string[]; venda?: string | string[] }>;
+  searchParams: Promise<{
+    period?: string | string[];
+    vehicle?: string | string[];
+    q?: string | string[];
+    venda?: string | string[];
+    contrato?: string | string[];
+  }>;
 }) {
   const session = await getSession();
   if (!session) redirect("/admin/login");
@@ -32,6 +38,11 @@ export default async function VendasPage({
   const periodParam = first(params.period);
   const vehicleId = first(params.vehicle);
   const saleId = first(params.venda);
+  const contratoParam = first(params.contrato);
+  const initialOpenContract =
+    contratoParam !== undefined &&
+    contratoParam !== "0" &&
+    contratoParam.toLowerCase() !== "false";
   if (vehicleId && !saleId) redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
   const query = normalizeSalesQuery(first(params.q));
   const period = parseSalesPeriod(periodParam);
@@ -104,9 +115,10 @@ export default async function VendasPage({
       />
 
       <SalesManager
-        key={`${period}:${query}:${saleId ?? ""}`}
+        key={`${period}:${query}:${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
         query={query}
         initialSaleId={saleId}
+        initialOpenContract={initialOpenContract}
         sales={list.sales}
         salesTotal={list.total}
         pageSize={list.pageSize}

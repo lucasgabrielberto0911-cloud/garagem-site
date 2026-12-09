@@ -36,7 +36,12 @@ import {
 } from "@/components/admin/ui";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
-import { createSale, deleteSale, updateSale } from "@/app/admin/vendas/actions";
+import {
+  createSale,
+  deleteSale,
+  getAdminSaleById,
+  updateSale,
+} from "@/app/admin/vendas/actions";
 import {
   extractSaleCommission,
   hasSaleCommission,
@@ -185,6 +190,7 @@ export function SalesManager({
   periodRevenue,
   query = "",
   initialSaleId,
+  initialOpenContract = false,
 }: {
   sales: SaleRow[];
   salesTotal: number;
@@ -193,6 +199,7 @@ export function SalesManager({
   periodRevenue: number;
   query?: string;
   initialSaleId?: string;
+  initialOpenContract?: boolean;
 }) {
   const [confirmAction, confirmDialog] = useConfirmDialog();
   const router = useRouter();
@@ -231,7 +238,10 @@ export function SalesManager({
   const [pickedCustomer, setPickedCustomer] = useState<CustomerOption | null>(
     null,
   );
-  const [contractAutoOpen, setContractAutoOpen] = useState(false);
+  const [contractAutoOpenSaleId, setContractAutoOpenSaleId] = useState<
+    string | null
+  >(null);
+  const [deepLinkNotice, setDeepLinkNotice] = useState("");
   const autoOpenedSaleRef = useRef<string | null>(null);
 
   const isEditing = editingId !== null;
@@ -300,15 +310,51 @@ export function SalesManager({
 
   useEffect(() => {
     if (!initialSaleId || autoOpenedSaleRef.current === initialSaleId) return;
-    const match = sales.find((sale) => sale.id === initialSaleId);
-    if (!match) return;
-    autoOpenedSaleRef.current = initialSaleId;
+    let active = true;
     const shouldOpenContract =
-      typeof window !== "undefined" && window.location.hash === "#contrato";
-    setContractAutoOpen(shouldOpenContract);
-    void startEdit(hydrateSale(match));
+      initialOpenContract ||
+      (typeof window !== "undefined" && window.location.hash === "#contrato");
+
+    async function openInitialSale() {
+      let match = sales.find((sale) => sale.id === initialSaleId) ?? null;
+      if (!match) {
+        try {
+          match = await getAdminSaleById(initialSaleId!);
+        } catch {
+          if (active) {
+            setDeepLinkNotice(
+              "Não foi possível carregar a venda selecionada.",
+            );
+          }
+          return;
+        }
+        if (!active) return;
+        if (!match) {
+          setDeepLinkNotice("Venda não encontrada.");
+          return;
+        }
+        const fetched = hydrateSale(match);
+        setRows((current) =>
+          current.some((item) => item.id === fetched.id)
+            ? current
+            : [fetched, ...current],
+        );
+      }
+      if (!active || !match) return;
+      autoOpenedSaleRef.current = initialSaleId!;
+      setDeepLinkNotice("");
+      setContractAutoOpenSaleId(shouldOpenContract ? match.id : null);
+      await startEdit(hydrateSale(match), {
+        preserveContractAutoOpen: shouldOpenContract,
+      });
+    }
+
+    void openInitialSale();
+    return () => {
+      active = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialSaleId, sales]);
+  }, [initialSaleId, initialOpenContract, sales]);
 
   const periodTotal = periodRevenue;
 
@@ -351,6 +397,7 @@ export function SalesManager({
 
   function resetForm() {
     setEditingId(null);
+    setContractAutoOpenSaleId(null);
     setSource("estoque");
     setVehicleId("");
     setPickedVehicle(null);
@@ -375,7 +422,10 @@ export function SalesManager({
     router.push(`/admin/veiculos/${sale.vehicle.id}?view=operacao`);
   }
 
-  async function startEdit(sale: SaleRow) {
+  async function startEdit(
+    sale: SaleRow,
+    options?: { preserveContractAutoOpen?: boolean },
+  ) {
     if (
       dirty &&
       open &&
@@ -385,6 +435,9 @@ export function SalesManager({
     setDirty(false);
     setOpen(true);
     setEditingId(sale.id);
+    if (!options?.preserveContractAutoOpen) {
+      setContractAutoOpenSaleId(null);
+    }
     setSource(sale.vehicle.historical ? "historica" : "estoque");
     setVehicleId(sale.vehicle.id);
     setPickedVehicle(
@@ -513,6 +566,15 @@ export function SalesManager({
   return (
     <div className="space-y-5">
       {confirmDialog}
+      {deepLinkNotice ? (
+        <p
+          role="status"
+          aria-live="polite"
+          className="border border-brand/40 bg-brand/10 p-3 text-sm text-cream"
+        >
+          {deepLinkNotice}
+        </p>
+      ) : null}
       {open ? (
         <Card title={isEditing ? "Editar venda" : "Registrar venda"}>
           <form
@@ -855,7 +917,8 @@ export function SalesManager({
             <SaleContractReissue
               key={`${editingSale.id}:${editingSale.updatedAt.toString()}`}
               saleId={editingSale.id}
-              defaultOpen={contractAutoOpen}
+              defaultOpen={contractAutoOpenSaleId === editingSale.id}
+              autoFocusSummary={contractAutoOpenSaleId === editingSale.id}
               hasUnsavedSaleChanges={dirty}
             />
           ) : null}

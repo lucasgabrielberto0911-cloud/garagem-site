@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { resolveRestoredSaleStage, saleDraftFields } from "@/lib/sale-draft";
+import { restoreSaleDraftState, saleDraftFields } from "@/lib/sale-draft";
 import { useSaleDraft } from "./useSaleDraft";
 import { stages } from "./SaleFlowStages";
 import { useRouter } from "next/navigation";
@@ -28,7 +28,10 @@ import type {
 import { adminMutation } from "@/lib/admin-mutation";
 import { moneyInput, parseMoneyBR } from "@/lib/admin-money";
 import {
+  applyMoneyDraftsToPayments,
   firstSaleProblem,
+  parseMoneyDraftBR,
+  resolveHeldDeposit,
   SALE_STAGE,
   validateSaleStage,
   type MissingContractField,
@@ -56,17 +59,19 @@ export function SaleFlow({
   );
   const [payments, setPayments] = useState<ContractPaymentItem[]>([]);
   const [signal, setSignal] = useState(
-    Boolean(initialVehicle?.reservation && initialVehicle.reservation.deposit > 0),
+    resolveHeldDeposit(initialVehicle, initialCustomer) !== null,
   );
   const [moneyDrafts, setMoneyDrafts] = useState<Record<string, string>>({});
   const [seller, setSeller] = useState("");
   const [commission, setCommission] = useState("");
+  const [sellerOpenSignal, setSellerOpenSignal] = useState(0);
   const [error, setError] = useState("");
   const [result, setResult] = useState<SaleResultData | null>(null);
   const [conditions, setConditions] = useState("");
   const [includeProposal, setIncludeProposal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issuingNotes, setIssuingNotes] = useState(false);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [ids, setIds] = useState<SaleIds>({
     chassis: initialVehicle?.chassis ?? "",
@@ -74,6 +79,7 @@ export function SaleFlow({
     rg: initialCustomer?.rg ?? "",
   });
   const section = useRef<HTMLElement>(null);
+  const duplicateCheckRef = useRef<(() => Promise<Customer | null>) | null>(null);
   const pendingFocus = useRef<{
     section?: "vehicle" | "customer" | "payment";
     fieldKey?: MissingContractField["key"];
@@ -82,54 +88,26 @@ export function SaleFlow({
 
   const restoreDraft = useCallback(
     async (saved: ReturnType<typeof saleDraftFields>) => {
-      let restoredVehicle: Vehicle | null =
-        saved.vehicleId && initialVehicle?.id === saved.vehicleId
-          ? initialVehicle
-          : null;
-      let restoredCustomer: Customer | null =
-        saved.customerId && initialCustomer?.id === saved.customerId
-          ? initialCustomer
-          : null;
-
-      const needVehicleId =
-        saved.vehicleId && !restoredVehicle ? saved.vehicleId : null;
-      const needCustomerId =
-        saved.customerId && !restoredCustomer ? saved.customerId : null;
-
-      if (needVehicleId || needCustomerId) {
-        try {
-          const resolved = await resolveSaleDraftEntities({
-            vehicleId: needVehicleId,
-            customerId: needCustomerId,
-          });
-          if (needVehicleId) restoredVehicle = resolved.vehicle;
-          if (needCustomerId) restoredCustomer = resolved.customer;
-        } catch {
-          // Falha de rede ao recuperar entidades: mantém seleção manual na etapa 0.
-        }
-      }
-
-      setVehicle(restoredVehicle);
-      setCustomer(restoredCustomer);
-      setNewCustomer(false);
-      setIds({
-        chassis: restoredVehicle?.chassis ?? "",
-        renavam: restoredVehicle?.renavam ?? "",
-        rg: restoredCustomer?.rg ?? "",
+      const restored = await restoreSaleDraftState(saved, {
+        initialVehicle,
+        initialCustomer,
+        resolveEntities: resolveSaleDraftEntities,
       });
-      setStage(
-        resolveRestoredSaleStage(
-          saved.stage,
-          Boolean(restoredVehicle),
-          Boolean(restoredCustomer),
-        ),
-      );
-      setTotal(saved.total);
-      setPayments(saved.payments);
-      setSignal(saved.signal);
-      setSeller(saved.seller);
-      setCommission(saved.commission);
-      setIncludeProposal(saved.includeProposal);
+
+      setVehicle(restored.vehicle);
+      setCustomer(restored.customer);
+      setNewCustomer(false);
+      setIds(restored.ids);
+      setStage(restored.stage);
+      setTotal(restored.total);
+      setPayments(restored.payments);
+      setSignal(restored.signal);
+      setSeller(restored.seller);
+      setCommission(restored.commission);
+      if (restored.seller.trim() || restored.commission.trim()) {
+        setSellerOpenSignal((value) => value + 1);
+      }
+      setIncludeProposal(restored.includeProposal);
     },
     [initialVehicle, initialCustomer],
   );
@@ -178,12 +156,9 @@ export function SaleFlow({
     section.current?.querySelector<HTMLElement>("h2")?.focus();
   }, [stage, recovery.ready]);
 
-  const totalNumber = parseMoneyBR(total) ?? 0;
-  const heldDeposit =
-    vehicle?.reservation && vehicle.reservation.deposit > 0
-      ? vehicle.reservation.deposit
-      : null;
-  const selectedPayments = signal
+  const totalNumber = parseMoneyDraftBR(total) ?? 0;
+  const heldDeposit = resolveHeldDeposit(vehicle, customer);
+  const baseSelectedPayments = signal
     ? [
         ...payments.filter((p) => p.method !== "sinal"),
         {
@@ -195,6 +170,10 @@ export function SaleFlow({
         },
       ]
     : payments;
+  const selectedPayments = applyMoneyDraftsToPayments(
+    baseSelectedPayments,
+    moneyDrafts,
+  );
   const paymentTotal = sumContractPayments(selectedPayments);
 
   const draft: SaleDraft = {
@@ -249,10 +228,7 @@ export function SaleFlow({
         return;
       }
       if (/comissão/i.test(message)) {
-        const sellerDetails = section.current?.querySelector<HTMLDetailsElement>(
-          "[data-sale-seller-details]",
-        );
-        if (sellerDetails) sellerDetails.open = true;
+        setSellerOpenSignal((value) => value + 1);
       }
       let label = /nome/i.test(message)
         ? "Nome"
@@ -295,7 +271,16 @@ export function SaleFlow({
     });
   }
 
-  function advance() {
+  async function advance() {
+    if (stage === SALE_STAGE.vehicleCustomer && newCustomer) {
+      const duplicateFound = await duplicateCheckRef.current?.();
+      if (duplicateFound) {
+        setError(
+          "Já existe cliente cadastrado com este telefone ou CPF. Clique em “Usar este cadastro” ou corrija os dados.",
+        );
+        return;
+      }
+    }
     const message = validateSaleStage(stage, draft) ?? notesProblem(stage);
     if (message) {
       setError(message);
@@ -321,10 +306,10 @@ export function SaleFlow({
       onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
         const value = event.target.value;
         setMoneyDrafts((drafts) => ({ ...drafts, [key]: value }));
-        update(parseMoneyBR(value) ?? 0);
+        update(parseMoneyDraftBR(value) ?? 0);
       },
       onBlur: () => {
-        const parsed = parseMoneyBR(moneyDrafts[key] ?? moneyInput(value));
+        const parsed = parseMoneyDraftBR(moneyDrafts[key] ?? moneyInput(value));
         if (parsed !== null) update(parsed);
         dropDraft();
       },
@@ -361,16 +346,15 @@ export function SaleFlow({
     method: ContractPaymentMethod,
     amount: number,
   ) {
-    const draftKey = method === "financiamento" ? "financiado" : method;
-    setMoneyDrafts((drafts) => {
-      const next = { ...drafts };
-      delete next[draftKey];
-      return next;
-    });
-    updatePayment(method, { amount });
+    const committed = applyMoneyDraftsToPayments(payments, moneyDrafts);
+    const nextPayments = committed.map((p) =>
+      p.method === method ? { ...p, amount } : p,
+    );
+    setMoneyDrafts({});
+    setPayments(nextPayments);
   }
 
-  function changeVehicle(item: VehicleOption | null) {
+  async function changeVehicle(item: VehicleOption | null) {
     const v = item
       ? {
           id: item.id,
@@ -382,17 +366,47 @@ export function SaleFlow({
           renavam: item.renavam,
         }
       : null;
+
+    let nextCustomer = customer;
+    let nextNewCustomer = newCustomer;
+
+    if (item?.reservedCustomer) {
+      const hasCurrentBuyer = Boolean(
+        customer &&
+          (customer.id || customer.name.trim() || customer.phone.trim()),
+      );
+      if (!hasCurrentBuyer) {
+        nextCustomer = item.reservedCustomer;
+        nextNewCustomer = false;
+      } else if (customer?.id !== item.reservedCustomer.id) {
+        const switchToHolder = await confirm({
+          title: "Usar titular da reserva?",
+          description: `Este carro tem reserva ativa de ${item.reservedCustomer.name}. Deseja trocar o comprador atual pelo titular da reserva?`,
+          confirmLabel: "Usar titular da reserva",
+          cancelLabel: "Manter comprador atual",
+          danger: false,
+        });
+        if (switchToHolder) {
+          nextCustomer = item.reservedCustomer;
+          nextNewCustomer = false;
+        }
+      }
+    }
+
     setVehicle(v);
     setTotal(v ? moneyInput(v.price) : "");
     setPayments([]);
-    setSignal(Boolean(v?.reservation && v.reservation.deposit > 0));
+    setSignal(resolveHeldDeposit(v, nextCustomer) !== null);
     setMoneyDrafts({});
-    setCustomer(item?.reservedCustomer ?? (item?.reservation ? null : customer));
-    setNewCustomer(false);
+    setCustomer(nextCustomer);
+    setNewCustomer(nextNewCustomer);
     setIds({
       chassis: v?.chassis ?? "",
       renavam: v?.renavam ?? "",
-      rg: item?.reservedCustomer?.rg ?? customer?.rg ?? "",
+      rg:
+        nextCustomer?.id && nextCustomer.id !== customer?.id
+          ? nextCustomer.rg
+          : ids.rg,
     });
   }
 
@@ -402,6 +416,9 @@ export function SaleFlow({
     );
     setNewCustomer(checked);
     if (checked) {
+      if (!payments.some((payment) => payment.method === "sinal")) {
+        setSignal(false);
+      }
       setCustomer({
         id: "",
         label: "Novo cliente",
@@ -422,6 +439,11 @@ export function SaleFlow({
       rows.filter((payment) => payment.method !== "promissoria"),
     );
     setCustomer(item);
+    if (resolveHeldDeposit(vehicle, item) !== null) {
+      setSignal(true);
+    } else if (!payments.some((payment) => payment.method === "sinal")) {
+      setSignal(false);
+    }
     setIds({ ...ids, rg: item?.rg ?? "" });
   }
 
@@ -500,6 +522,24 @@ export function SaleFlow({
       <p role="status" className="text-sm text-muted">
         {recovery.status}
       </p>
+      {recovery.restoreFailed ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 border border-red-500/40 bg-red-500/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
+        >
+          <p className="text-red-300">
+            Falha ao restaurar o rascunho. Os dados salvos não foram
+            sobrescritos.
+          </p>
+          <button
+            type="button"
+            className={`${btn.outline} shrink-0`}
+            onClick={recovery.retryRestore}
+          >
+            Tentar de novo
+          </button>
+        </div>
+      ) : null}
       <p className="text-sm text-muted">
         Dados pessoais e textos livres digitados não ficam guardados no
         rascunho.
@@ -549,7 +589,9 @@ export function SaleFlow({
               customer={customer}
               newCustomer={newCustomer}
               ids={ids}
-              onVehicleChange={changeVehicle}
+              duplicateCheckRef={duplicateCheckRef}
+              onCheckingDuplicateChange={setCheckingDuplicate}
+              onVehicleChange={(item) => void changeVehicle(item)}
               onNewCustomerToggle={toggleNewCustomer}
               onCustomerPick={pickCustomer}
               onCustomerEdit={(item) => {
@@ -592,6 +634,7 @@ export function SaleFlow({
               selectedPayments={selectedPayments}
               seller={seller}
               commission={commission}
+              sellerOpenSignal={sellerOpenSignal}
               includeProposal={includeProposal}
               conditions={conditions}
               onSellerChange={setSeller}
@@ -622,10 +665,10 @@ export function SaleFlow({
               <button
                 type="button"
                 className={`${btn.primary} w-full sm:w-auto`}
-                disabled={issuingNotes}
-                onClick={advance}
+                disabled={issuingNotes || checkingDuplicate}
+                onClick={() => void advance()}
               >
-                Continuar
+                {checkingDuplicate ? "Verificando cadastro…" : "Continuar"}
               </button>
             )}
           </div>

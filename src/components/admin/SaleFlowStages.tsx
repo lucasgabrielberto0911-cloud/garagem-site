@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { adminDate } from "@/lib/admin-date";
 import { SalePromissoryPayment } from "./SalePromissoryPayment";
 import { SearchSelect } from "@/components/admin/SearchSelect";
@@ -8,11 +8,15 @@ import { AdminPageHeader, btn, inputClass } from "@/components/admin/ui";
 import { formatAdminMoney, parseMoneyBR } from "@/lib/admin-money";
 import type { ContractPaymentItem, ContractPaymentMethod } from "@/lib/admin-commercial";
 import { formatCpfBR, formatPhoneBR } from "@/lib/format";
-import { normalizeAdminPhone } from "@/lib/admin-phone";
 import {
   computeRemainingForPayment,
+  duplicateCustomerQueries,
   findDuplicateCustomer,
+  hasReservationCustomerMismatch,
+  lastMethodEligibleForRemaining,
+  mergeCustomerCandidates,
   missingContractFields,
+  resolveHeldDeposit,
   type MissingContractField,
 } from "@/lib/sale-flow-validation";
 
@@ -70,6 +74,7 @@ type ControlProps = {
   inputMode?: "numeric" | "decimal" | "tel";
   hint?: string;
   fieldKey?: string;
+  describedBy?: string;
   className?: string;
 };
 
@@ -83,6 +88,7 @@ function Control({
   inputMode,
   hint,
   fieldKey,
+  describedBy,
   className,
 }: ControlProps) {
   return (
@@ -95,6 +101,7 @@ function Control({
           inputMode={inputMode}
           autoComplete="off"
           data-sale-field={fieldKey}
+          aria-describedby={describedBy}
           className={`${inputClass} mt-1.5`}
           value={value}
           onChange={onChange}
@@ -219,18 +226,15 @@ export function StageProgress({ stage }: { stage: number }) {
   const percent = Math.round(((stage + 1) / stages.length) * 100);
   return (
     <nav aria-label="Etapas da venda" className="space-y-2">
-      <div className="space-y-1.5 sm:hidden" data-testid="sale-mobile-stepper">
+      <div
+        className="space-y-1.5 sm:hidden"
+        data-testid="sale-mobile-stepper"
+        aria-hidden="true"
+      >
         <p className="font-display text-xs font-semibold uppercase tracking-wide text-cream">
           Etapa {stage + 1} de {stages.length} · {stages[stage]}
         </p>
-        <div
-          className="h-1.5 w-full overflow-hidden bg-white/15"
-          role="progressbar"
-          aria-valuenow={stage + 1}
-          aria-valuemin={1}
-          aria-valuemax={stages.length}
-          aria-label={`Etapa ${stage + 1} de ${stages.length}`}
-        >
+        <div className="h-1.5 w-full overflow-hidden bg-white/15">
           <div
             className="h-full bg-brand transition-all"
             style={{ width: `${percent}%` }}
@@ -267,6 +271,8 @@ export function VehicleCustomerStage({
   customer,
   newCustomer,
   ids,
+  duplicateCheckRef,
+  onCheckingDuplicateChange,
   onVehicleChange,
   onNewCustomerToggle,
   onCustomerPick,
@@ -278,6 +284,8 @@ export function VehicleCustomerStage({
   customer: Customer | null;
   newCustomer: boolean;
   ids: SaleIds;
+  duplicateCheckRef: React.MutableRefObject<(() => Promise<Customer | null>) | null>;
+  onCheckingDuplicateChange: (checking: boolean) => void;
   onVehicleChange: (item: VehicleOption | null) => void;
   onNewCustomerToggle: (checked: boolean) => void;
   onCustomerPick: (customer: Customer | null) => void;
@@ -285,37 +293,101 @@ export function VehicleCustomerStage({
   onUseExistingCustomer: (customer: Customer) => void;
   onIdsChange: (ids: SaleIds) => void;
 }) {
+  const duplicateAlertId = useId();
   const [duplicate, setDuplicate] = useState<Customer | null>(null);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const checkAbort = useRef<AbortController | null>(null);
+  const inFlightRef = useRef<{ key: string; promise: Promise<Customer | null> } | null>(
+    null,
+  );
+  const lastResultRef = useRef<{ key: string; found: Customer | null } | null>(null);
+  const useExistingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
 
   useEffect(() => {
-    return () => checkAbort.current?.abort();
-  }, []);
+    return () => {
+      checkAbort.current?.abort();
+      onCheckingDuplicateChange(false);
+    };
+  }, [onCheckingDuplicateChange]);
 
-  async function checkDuplicateCustomer(phoneValue: string, cpfValue: string) {
-    if (!newCustomer) return;
-    const phoneDigits = normalizeAdminPhone(phoneValue) ?? "";
-    const cpfDigits = cpfValue.replace(/\D/g, "");
-    const query = cpfDigits.length === 11 ? cpfDigits : phoneDigits;
-    if (!query) {
+  function checkDuplicateCustomer(
+    phoneValue: string,
+    cpfValue: string,
+  ): Promise<Customer | null> {
+    if (!newCustomer) return Promise.resolve(null);
+    const queries = duplicateCustomerQueries({
+      phone: phoneValue,
+      cpf: cpfValue,
+    });
+    const key = queries.join("|");
+    if (!key) {
+      checkAbort.current?.abort();
+      inFlightRef.current = null;
+      lastResultRef.current = { key: "", found: null };
       setDuplicate(null);
-      return;
+      setCheckingDuplicate(false);
+      onCheckingDuplicateChange(false);
+      return Promise.resolve(null);
     }
+    if (inFlightRef.current?.key === key) {
+      return inFlightRef.current.promise;
+    }
+    if (lastResultRef.current?.key === key) {
+      return Promise.resolve(lastResultRef.current.found);
+    }
+
     checkAbort.current?.abort();
     const controller = new AbortController();
     checkAbort.current = controller;
-    try {
-      const candidates = await searchCustomers(query, controller.signal);
-      if (controller.signal.aborted) return;
-      const found = findDuplicateCustomer(candidates, {
-        phone: phoneValue,
-        cpf: cpfValue,
+    setCheckingDuplicate(true);
+    onCheckingDuplicateChange(true);
+
+    const promise = Promise.all(
+      queries.map((query) => searchCustomers(query, controller.signal)),
+    )
+      .then((lists) => {
+        if (controller.signal.aborted) return null;
+        const candidates = mergeCustomerCandidates(lists);
+        const found = findDuplicateCustomer(candidates, {
+          phone: phoneValue,
+          cpf: cpfValue,
+        });
+        lastResultRef.current = { key, found };
+        setDuplicate(found);
+        return found;
+      })
+      .catch(() => {
+        // Erro transitório na busca de duplicidade não bloqueia o preenchimento.
+        return null;
+      })
+      .finally(() => {
+        if (inFlightRef.current?.key === key) {
+          inFlightRef.current = null;
+        }
+        if (!controller.signal.aborted) {
+          setCheckingDuplicate(false);
+          onCheckingDuplicateChange(false);
+        }
       });
-      setDuplicate(found);
-    } catch {
-      // Erro transitório na busca de duplicidade não bloqueia o preenchimento.
-    }
+
+    inFlightRef.current = { key, promise };
+    return promise;
   }
+
+  useEffect(() => {
+    duplicateCheckRef.current = async () => {
+      if (!newCustomer || !customer) return null;
+      const found = await checkDuplicateCustomer(customer.phone, customer.cpf);
+      if (found) {
+        requestAnimationFrame(() => useExistingBtnRef.current?.focus());
+      }
+      return found;
+    };
+    return () => {
+      duplicateCheckRef.current = null;
+    };
+  });
 
   return (
     <>
@@ -329,10 +401,12 @@ export function VehicleCustomerStage({
         </h3>
         <SearchSelect<VehicleOption>
           name="vehicle"
+          aria-label="Buscar veículo"
           value={vehicle?.id ?? ""}
           selectedLabel={vehicle?.label ?? ""}
           onChange={(_, item) => {
             setDuplicate(null);
+            lastResultRef.current = null;
             onVehicleChange(item);
           }}
           loadOptions={searchVehicles}
@@ -348,6 +422,17 @@ export function VehicleCustomerStage({
             {formatAdminMoney(vehicle.reservation.deposit)}.
           </p>
         )}
+        {reservationMismatch && vehicle?.reservation ? (
+          <p
+            role="alert"
+            className="border border-brand/50 bg-brand/10 p-3 text-sm text-cream"
+          >
+            A reserva ativa pertence a{" "}
+            <strong>{vehicle.reservation.customerName}</strong>. O sinal da
+            reserva não será creditado a outro comprador; cancele a reserva ou
+            selecione o titular antes de concluir.
+          </p>
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Control
             label="Chassi"
@@ -377,6 +462,7 @@ export function VehicleCustomerStage({
             checked={newCustomer}
             onChange={(e) => {
               setDuplicate(null);
+              lastResultRef.current = null;
               onNewCustomerToggle(e.target.checked);
             }}
           />
@@ -385,10 +471,12 @@ export function VehicleCustomerStage({
         {!newCustomer && (
           <SearchSelect<Customer>
             name="customer"
+            aria-label="Buscar cliente"
             value={customer?.id ?? ""}
             selectedLabel={customer?.label ?? ""}
             onChange={(_, item) => {
               setDuplicate(null);
+              lastResultRef.current = null;
               onCustomerPick(item);
             }}
             loadOptions={searchCustomers}
@@ -411,10 +499,12 @@ export function VehicleCustomerStage({
               fieldKey="phone"
               inputMode="tel"
               hint="Obrigatório, com DDD."
+              describedBy={newCustomer && duplicate ? duplicateAlertId : undefined}
               value={formatPhoneBR(customer.phone)}
               onChange={(e) => {
                 const nextPhone = formatPhoneBR(e.target.value);
                 setDuplicate(null);
+                lastResultRef.current = null;
                 onCustomerEdit({ ...customer, phone: nextPhone });
               }}
               onBlur={(e) =>
@@ -426,10 +516,12 @@ export function VehicleCustomerStage({
               fieldKey="cpf"
               inputMode="numeric"
               hint="Opcional, mas entra no contrato."
+              describedBy={newCustomer && duplicate ? duplicateAlertId : undefined}
               value={formatCpfBR(customer.cpf)}
               onChange={(e) => {
                 const nextCpf = formatCpfBR(e.target.value);
                 setDuplicate(null);
+                lastResultRef.current = null;
                 onCustomerEdit({ ...customer, cpf: nextCpf });
               }}
               onBlur={(e) =>
@@ -453,9 +545,15 @@ export function VehicleCustomerStage({
             />
           </div>
         )}
+        {newCustomer && checkingDuplicate ? (
+          <p role="status" className="text-xs text-muted">
+            Verificando se já existe cliente com este telefone ou CPF…
+          </p>
+        ) : null}
         {newCustomer && duplicate ? (
           <div
-            role="status"
+            id={duplicateAlertId}
+            role="alert"
             aria-live="polite"
             className="flex flex-col gap-2 border border-brand/50 bg-brand/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between"
           >
@@ -466,11 +564,13 @@ export function VehicleCustomerStage({
               {duplicate.cpf ? ` · CPF ${formatCpfBR(duplicate.cpf)}` : ""}.
             </p>
             <button
+              ref={useExistingBtnRef}
               type="button"
               className={`${btn.outline} shrink-0`}
               onClick={() => {
                 const match = duplicate;
                 setDuplicate(null);
+                lastResultRef.current = null;
                 onUseExistingCustomer(match);
               }}
             >
@@ -618,20 +718,29 @@ export function PaymentStage({
   ) => void;
   onUseRemaining: (method: ContractPaymentMethod, amount: number) => void;
 }) {
-  const hasReservedSignal = Boolean(
-    vehicle?.reservation && vehicle.reservation.deposit > 0,
-  );
+  const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
+  const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
   const editablePayments = payments.filter(
     (p) => p.method !== "sinal" && p.method !== "promissoria",
   );
-  const lastEditableMethod =
-    editablePayments[editablePayments.length - 1]?.method ?? null;
+  const lastEligibleMethod = lastMethodEligibleForRemaining(payments);
 
   return (
     <>
       <h2 tabIndex={-1} className="text-lg font-semibold outline-none">
         Pagamento
       </h2>
+      {reservationMismatch && vehicle?.reservation ? (
+        <p
+          role="alert"
+          className="border border-brand/50 bg-brand/10 p-3 text-sm text-cream"
+        >
+          A reserva ativa pertence a{" "}
+          <strong>{vehicle.reservation.customerName}</strong>. O sinal da
+          reserva não é aplicado automaticamente a outro comprador; se houver
+          sinal deste cliente, informe o valor manualmente.
+        </p>
+      ) : null}
       <Control
         label="Valor total negociado"
         inputMode="decimal"
@@ -682,7 +791,7 @@ export function PaymentStage({
         />
       )}
       {editablePayments.map((p) => {
-        const isLast = p.method === lastEditableMethod;
+        const isLast = p.method === lastEligibleMethod;
         const remainingForMethod = isLast
           ? computeRemainingForPayment(totalNumber, selectedPayments, p.method)
           : undefined;
@@ -742,6 +851,7 @@ export function ReviewStage({
   selectedPayments,
   seller,
   commission,
+  sellerOpenSignal = 0,
   includeProposal,
   conditions,
   onSellerChange,
@@ -757,6 +867,7 @@ export function ReviewStage({
   selectedPayments: ContractPaymentItem[];
   seller: string;
   commission: string;
+  sellerOpenSignal?: number;
   includeProposal: boolean;
   conditions: string;
   onSellerChange: (value: string) => void;
@@ -769,13 +880,19 @@ export function ReviewStage({
     fieldKey?: MissingContractField["key"],
   ) => void;
 }) {
-  const hasReservedSignal = Boolean(
-    vehicle?.reservation && vehicle.reservation.deposit > 0,
-  );
+  const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
   const missing = missingContractFields({ customer, ids });
   const missingVehicle = missing.filter((item) => item.section === "vehicle");
   const missingCustomer = missing.filter((item) => item.section === "customer");
-  const sellerHasData = Boolean(seller.trim() || commission.trim());
+  const [sellerOpen, setSellerOpen] = useState(() =>
+    Boolean(seller.trim() || commission.trim()),
+  );
+
+  useEffect(() => {
+    if (sellerOpenSignal > 0) {
+      setSellerOpen(true);
+    }
+  }, [sellerOpenSignal]);
 
   return (
     <>
@@ -893,7 +1010,8 @@ export function ReviewStage({
 
       <details
         data-sale-seller-details
-        open={sellerHasData ? true : undefined}
+        open={sellerOpen}
+        onToggle={(event) => setSellerOpen(event.currentTarget.open)}
         className="border border-white/15 bg-asphalt/30"
       >
         <summary className="flex min-h-12 cursor-pointer items-center justify-between gap-2 px-3 py-2 font-display text-sm font-semibold text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand">
@@ -949,8 +1067,21 @@ export function SaleResult({ result }: { result: SaleResultData }) {
   const [canShareFile, setCanShareFile] = useState(false);
   const [sharing, setSharing] = useState(false);
   const [shareNote, setShareNote] = useState("");
+  const printFrameRef = useRef<HTMLIFrameElement | null>(null);
+  const printTimerRef = useRef<number | null>(null);
   const pdfInline = (id: string) => `/api/admin/documentos/${id}?inline`;
   const pdfDownload = (id: string) => `/api/admin/documentos/${id}`;
+
+  function cleanupPrintFrame() {
+    if (printTimerRef.current !== null) {
+      window.clearTimeout(printTimerRef.current);
+      printTimerRef.current = null;
+    }
+    if (printFrameRef.current) {
+      printFrameRef.current.remove();
+      printFrameRef.current = null;
+    }
+  }
 
   useEffect(() => {
     try {
@@ -967,26 +1098,43 @@ export function SaleResult({ result }: { result: SaleResultData }) {
     } catch {
       setCanShareFile(false);
     }
+    return () => {
+      cleanupPrintFrame();
+    };
   }, []);
 
   function handlePrint() {
+    cleanupPrintFrame();
     const url = pdfInline(result.contractId);
     const frame = document.createElement("iframe");
+    frame.title = "Impressão do contrato";
+    frame.setAttribute("aria-hidden", "true");
+    frame.tabIndex = -1;
     frame.style.position = "fixed";
     frame.style.width = "0";
     frame.style.height = "0";
     frame.style.border = "0";
     frame.src = url;
+    frame.onerror = () => {
+      cleanupPrintFrame();
+      window.open(url, "_blank", "noopener,noreferrer");
+    };
     frame.onload = () => {
       try {
-        frame.contentWindow?.focus();
-        frame.contentWindow?.print();
+        const win = frame.contentWindow;
+        if (!win) throw new Error("no-window");
+        win.addEventListener("afterprint", () => cleanupPrintFrame(), {
+          once: true,
+        });
+        win.focus();
+        win.print();
+        printTimerRef.current = window.setTimeout(cleanupPrintFrame, 15_000);
       } catch {
+        cleanupPrintFrame();
         window.open(url, "_blank", "noopener,noreferrer");
-      } finally {
-        setTimeout(() => frame.remove(), 60_000);
       }
     };
+    printFrameRef.current = frame;
     document.body.appendChild(frame);
   }
 
@@ -1038,9 +1186,10 @@ export function SaleResult({ result }: { result: SaleResultData }) {
             type="button"
             className={btn.outline}
             disabled={sharing}
+            title="Abre o menu de compartilhamento do aparelho para escolher o destinatário"
             onClick={() => void handleShareWhatsApp()}
           >
-            {sharing ? "Preparando PDF…" : "Enviar no WhatsApp"}
+            {sharing ? "Preparando PDF…" : "Compartilhar PDF (WhatsApp)"}
           </button>
         ) : null}
         {result.receiptId && (

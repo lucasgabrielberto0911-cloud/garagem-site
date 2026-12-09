@@ -226,6 +226,9 @@ test("fluxo completo valida cada etapa, preserva campos ao voltar, sem abrir ven
   await expect(page.getByText("VENDIDO", { exact: true })).toBeVisible();
   await expect(page.getByText("Sugestão de preço por giro")).toHaveCount(0);
   await expect(page.getByText("Reserva com sinal e prazo")).toHaveCount(0);
+  await expect(page.getByText("Checklist interno")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Iniciar venda" })).toHaveCount(0);
+  await expect(page.locator("details#acervo")).not.toHaveAttribute("open", "");
   await expect(page.getByText("Mecânica / revisão · Revisão de teste", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Editar venda", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/vendas\\?venda=${sale.id}`));

@@ -6,8 +6,9 @@ import { commercialStoreSnapshot } from "@/lib/commercial-store";
 
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { recordAdminAudit } from "@/lib/admin-audit";
-import { parseMoneyBR } from "@/lib/admin-money";
+import { formatAdminMoney, parseMoneyBR } from "@/lib/admin-money";
 import { adminDate, businessDay } from "@/lib/admin-date";
+import { getAdminSalesPage } from "@/lib/admin-vehicles";
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -22,7 +23,24 @@ import { formatSaleNotes } from "@/lib/sales-goals";
 import { type ContractPaymentItem, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, summarizeContractPayments } from "@/lib/admin-commercial";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSignal } from "@/lib/sale-flow";
-import type { SoldCommercialDoc } from "@/lib/sold-vehicle-view";
+import {
+  findContractForSale,
+  type ReissuePreservedPromissory,
+  type SoldCommercialDoc,
+} from "@/lib/sold-vehicle-view";
+
+export type SaleContractDocMeta = {
+  id: string;
+  kind: string;
+  number: number;
+  date: string;
+};
+
+export type SaleContractPreviousSummary = {
+  conditions: string;
+  signal?: { amount?: number; receiptId?: string; date?: string };
+  payments: ContractPaymentItem[];
+};
 
 export type SaleContractContext = {
   vehicle: { id: string; chassis: string | null; renavam: string | null };
@@ -30,17 +48,30 @@ export type SaleContractContext = {
     id: string;
     salePrice: number;
     customerId: string | null;
-    customer: { id: string; name: string; cpf: string | null } | null;
+    customer: { id: string; name: string } | null;
   };
   reservation: {
     customerId: string;
     deposit: number;
     status: string;
   } | null;
-  documents: SoldCommercialDoc[];
+  hasSaleContract: boolean;
+  previousContract: SaleContractPreviousSummary | null;
+  preservedPromissory: ReissuePreservedPromissory | null;
+  documents: SaleContractDocMeta[];
+  documentsTotal: number;
 };
 
-/** Contexto da venda para emissão ou reemissão de contrato no card único de edição em /admin/vendas. */
+/** Busca uma venda específica por ID (usado quando o deep-link aponta para uma venda fora da lista carregada). */
+export async function getAdminSaleById(saleId: string) {
+  await requireAdmin();
+  const id = saleId.trim();
+  if (!id) return null;
+  const result = await getAdminSalesPage({ id });
+  return result.sales[0] ?? null;
+}
+
+/** Contexto mínimo da venda para emissão ou reemissão de contrato no card único de edição em /admin/vendas. */
 export async function getSaleContractContext(
   saleId: string,
 ): Promise<SaleContractContext | null> {
@@ -61,29 +92,128 @@ export async function getSaleContractContext(
     },
   });
   if (!sale || sale.vehicle.historical) return null;
-  const [reservation, docs] = await Promise.all([
-    prisma.vehicleReservation.findFirst({
-      where: {
-        vehicleId: sale.vehicleId,
-        status: { in: ["ativa", "convertida"] },
-        ...(sale.customerId ? { customerId: sale.customerId } : {}),
-      },
-      orderBy: { createdAt: "desc" },
-      select: { customerId: true, deposit: true, status: true },
-    }),
-    prisma.commercialDocument.findMany({
-      where: { vehicleId: sale.vehicleId },
-      orderBy: { createdAt: "desc" },
-      take: 25,
-      select: {
-        id: true,
-        kind: true,
-        number: true,
-        createdAt: true,
-        snapshot: true,
-      },
-    }),
-  ]);
+  const [reservation, docs, documentsTotal, saleLatestContract] =
+    await Promise.all([
+      prisma.vehicleReservation.findFirst({
+        where: {
+          vehicleId: sale.vehicleId,
+          status: { in: ["ativa", "convertida"] },
+          ...(sale.customerId ? { customerId: sale.customerId } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+        select: { customerId: true, deposit: true, status: true },
+      }),
+      prisma.commercialDocument.findMany({
+        where: { vehicleId: sale.vehicleId },
+        orderBy: { createdAt: "desc" },
+        take: 50,
+        select: {
+          id: true,
+          kind: true,
+          number: true,
+          createdAt: true,
+          snapshot: true,
+        },
+      }),
+      prisma.commercialDocument.count({ where: { vehicleId: sale.vehicleId } }),
+      prisma.commercialDocument.findFirst({
+        where: {
+          vehicleId: sale.vehicleId,
+          kind: "contrato",
+          snapshot: { path: ["saleId"], equals: sale.id },
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: {
+          id: true,
+          kind: true,
+          number: true,
+          createdAt: true,
+          snapshot: true,
+        },
+      }),
+    ]);
+
+  const rawDocs =
+    saleLatestContract && !docs.some((doc) => doc.id === saleLatestContract.id)
+      ? [...docs, saleLatestContract]
+      : docs;
+
+  const mappedDocs: SoldCommercialDoc[] = rawDocs.map((d) => {
+    const snapshot = d.snapshot as {
+      saleId?: string | null;
+      customerId?: string | null;
+      customer?: string;
+      cpf?: string;
+      conditions?: string;
+      signal?: { amount?: number; receiptId?: string; date?: string };
+      payments?: ContractPaymentItem[];
+    } | null;
+    return {
+      id: d.id,
+      kind: d.kind,
+      number: d.number,
+      date: adminDate(d.createdAt),
+      saleId: snapshot?.saleId,
+      customerId: snapshot?.customerId,
+      customer: snapshot?.customer,
+      cpf: snapshot?.cpf,
+      conditions: snapshot?.conditions,
+      signal: snapshot?.signal,
+      payments: snapshot?.payments,
+    };
+  });
+
+  const previous = findContractForSale(sale, mappedDocs);
+  const previousPayments = previous?.payments ?? [];
+  const previousPromissory = previousPayments.find(
+    (payment) => payment.method === "promissoria",
+  );
+
+  let preservedPromissory: ReissuePreservedPromissory | null = null;
+  if (previousPromissory) {
+    const noteIds = previousPromissory.noteIds ?? [];
+    if (!noteIds.length || !sale.customer) {
+      preservedPromissory = {
+        status: "blocked",
+        amount: previousPromissory.amount,
+        reason:
+          "O contrato anterior possui promissória sem notas vinculadas identificáveis ou sem comprador vinculado. Não é possível reemitir preservando a promissória.",
+      };
+    } else {
+      const dbNotes = await prisma.promissoryNote.findMany({
+        where: { id: { in: noteIds } },
+        omit: PROMISSORY_COMPAT_OMIT,
+      });
+      try {
+        const verifiedNotes = salePromissorySnapshots(
+          previousPromissory,
+          dbNotes.map((note) => ({
+            ...note,
+            amount: Number(note.amount),
+            dueDate: note.dueDate.toISOString().slice(0, 10),
+          })),
+          sale.customer,
+          sale.id,
+        );
+        preservedPromissory = {
+          status: "preserved",
+          payment: {
+            method: "promissoria",
+            amount: previousPromissory.amount,
+            noteIds: verifiedNotes.map((note) => note.id),
+            notes: verifiedNotes,
+          },
+        };
+      } catch {
+        preservedPromissory = {
+          status: "blocked",
+          amount: previousPromissory.amount,
+          reason:
+            "As promissórias do contrato anterior não conferem mais com as notas vinculadas a esta venda ou ao comprador atual. Regularize antes de reemitir.",
+        };
+      }
+    }
+  }
 
   return {
     vehicle: {
@@ -95,7 +225,9 @@ export async function getSaleContractContext(
       id: sale.id,
       salePrice: sale.salePrice,
       customerId: sale.customerId,
-      customer: sale.customer,
+      customer: sale.customer
+        ? { id: sale.customer.id, name: sale.customer.name }
+        : null,
     },
     reservation: reservation
       ? {
@@ -104,30 +236,22 @@ export async function getSaleContractContext(
           status: reservation.status,
         }
       : null,
-    documents: docs.map((d) => {
-      const snapshot = d.snapshot as {
-        saleId?: string | null;
-        customerId?: string | null;
-        customer?: string;
-        cpf?: string;
-        conditions?: string;
-        signal?: { amount?: number; receiptId?: string; date?: string };
-        payments?: ContractPaymentItem[];
-      } | null;
-      return {
-        id: d.id,
-        kind: d.kind,
-        number: d.number,
-        date: adminDate(d.createdAt),
-        saleId: snapshot?.saleId,
-        customerId: snapshot?.customerId,
-        customer: snapshot?.customer,
-        cpf: snapshot?.cpf,
-        conditions: snapshot?.conditions,
-        signal: snapshot?.signal,
-        payments: snapshot?.payments,
-      };
-    }),
+    hasSaleContract: Boolean(previous),
+    previousContract: previous
+      ? {
+          conditions: previous.conditions ?? "",
+          signal: previous.signal,
+          payments: previousPayments,
+        }
+      : null,
+    preservedPromissory,
+    documents: docs.map((d) => ({
+      id: d.id,
+      kind: d.kind,
+      number: d.number,
+      date: adminDate(d.createdAt),
+    })),
+    documentsTotal,
   };
 }
 
@@ -143,19 +267,42 @@ export async function resolveSaleDraftEntities(input: {
     vehicleId
       ? prisma.vehicle.findUnique({
           where: { id: vehicleId },
-          include: {
+          select: {
+            id: true,
+            brand: true,
+            model: true,
+            yearModel: true,
+            price: true,
+            status: true,
+            historical: true,
+            chassis: true,
+            renavam: true,
             sale: { select: { id: true } },
             reservations: {
               where: { status: "ativa", expiresAt: { gt: new Date() } },
               orderBy: { createdAt: "desc" },
               take: 1,
-              include: { customer: true },
+              select: {
+                customerId: true,
+                deposit: true,
+                customer: { select: { name: true } },
+              },
             },
           },
         })
       : Promise.resolve(null),
     customerId
-      ? prisma.customer.findUnique({ where: { id: customerId } })
+      ? prisma.customer.findUnique({
+          where: { id: customerId },
+          select: {
+            id: true,
+            name: true,
+            phone: true,
+            cpf: true,
+            rg: true,
+            address: true,
+          },
+        })
       : Promise.resolve(null),
   ]);
 
@@ -167,7 +314,7 @@ export async function resolveSaleDraftEntities(input: {
     vehicle: validVehicle
       ? {
           id: validVehicle.id,
-          label: `${validVehicle.brand} ${validVehicle.model} ${validVehicle.yearModel}`,
+          label: `${validVehicle.brand} ${validVehicle.model} ${validVehicle.yearModel} · ${formatAdminMoney(validVehicle.price)}`,
           price: validVehicle.price,
           status: validVehicle.status,
           chassis: validVehicle.chassis,

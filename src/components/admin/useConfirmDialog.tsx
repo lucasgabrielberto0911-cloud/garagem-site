@@ -7,6 +7,7 @@ type ConfirmOptions = {
   title: string;
   description?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   danger?: boolean;
 };
 
@@ -39,6 +40,7 @@ export function useConfirmDialog(): [
       title={options?.title ?? ""}
       description={options?.description}
       confirmLabel={options?.confirmLabel}
+      cancelLabel={options?.cancelLabel}
       danger={options?.danger ?? false}
       onCancel={() => close(false)}
       onConfirm={() => close(true)}

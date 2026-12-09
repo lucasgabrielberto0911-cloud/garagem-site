@@ -7,6 +7,8 @@ import { useUnsavedChangesWarning } from "./useUnsavedChangesWarning";
 /** Reaproveita rascunhos privados do admin: sessão autenticada, versão e retenção de 24h. */
 export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFields>, restore: (value: ReturnType<typeof saleDraftFields>) => void | Promise<void>) {
   const [ready, setReady] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [status, setStatus] = useState("Carregando rascunho…");
   const [pending, setPending] = useState(false);
   const version = useRef<string | null>(null);
@@ -19,6 +21,9 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
 
   useEffect(() => {
     let active = true;
+    setRestoreFailed(false);
+    setReady(false);
+    setStatus("Carregando rascunho…");
     fetch(`/api/admin/drafts?key=${encodeURIComponent(key)}`, { cache: "no-store" }).then(async (response) => {
       if (!response.ok) throw new Error();
       const { draft } = await response.json();
@@ -32,9 +37,13 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
         setStatus("Rascunho recuperado. Confira os dados antes de concluir.");
       } else setStatus("O preenchimento será guardado por 24 horas, somente para seu usuário.");
       setReady(true);
-    }).catch(() => { if (active) setStatus("Rascunho indisponível. Recarregue para tentar novamente antes de preencher."); });
+    }).catch(() => {
+      if (!active) return;
+      setRestoreFailed(true);
+      setStatus("Não foi possível recuperar o rascunho salvo. Tente novamente para preservar veículo e cliente selecionados.");
+    });
     return () => { active = false; };
-  }, [key]);
+  }, [key, loadAttempt]);
 
   const persist = useCallback((snapshot: string) => {
     if (closed.current || !snapshot || snapshot === saved.current) return;
@@ -79,5 +88,13 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
     closed.current = true;
     setPending(false);
   }
-  return { ready, status, clear, release, retry: () => persist(latest.current) };
+  return {
+    ready,
+    restoreFailed,
+    status,
+    clear,
+    release,
+    retry: () => persist(latest.current),
+    retryRestore: () => setLoadAttempt((attempt) => attempt + 1),
+  };
 }

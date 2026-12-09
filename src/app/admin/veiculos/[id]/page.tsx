@@ -13,7 +13,7 @@ import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { editListingGapLine } from "@/lib/stock-quality";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isSoldVehicleView } from "@/lib/sold-vehicle-view";
+import { shouldRenderSoldVehicleView } from "@/lib/sold-vehicle-view";
 import { vehicleCategoryLabel } from "@/lib/vehicle-accessories";
 import { vehicleLocationLabel } from "@/lib/vehicle-location";
 import { CONSIGNED_LABEL } from "@/lib/vehicle-ops";
@@ -119,35 +119,48 @@ export default async function EditVehiclePage({
     redirect(`/admin/vendas/nova?veiculo=${id}`);
   }
 
-  if (isSoldVehicleView(vehicle)) {
-    const [soldCosts, soldVehicleDocs, soldCommercialDocs] = await Promise.all([
-      view === "operacao"
-        ? Promise.resolve(costs)
-        : prisma.vehicleCost.findMany({
-            where: { vehicleId: id },
-            orderBy: { incurredAt: "desc" },
-          }),
-      view === "operacao"
-        ? Promise.resolve(documents)
-        : prisma.vehicleDocument.findMany({
-            where: { vehicleId: id },
-            orderBy: { createdAt: "desc" },
-          }),
-      prisma.commercialDocument.findMany({
-        where: { vehicleId: id },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-        select: {
-          id: true,
-          kind: true,
-          number: true,
-          createdAt: true,
-          snapshot: true,
-        },
-      }),
-    ]);
+  if (shouldRenderSoldVehicleView(vehicle, view)) {
+    const [soldCommercialDocs, soldCommercialTotal, saleLatestContract] =
+      await Promise.all([
+        prisma.commercialDocument.findMany({
+          where: { vehicleId: id },
+          orderBy: { createdAt: "desc" },
+          take: 50,
+          select: {
+            id: true,
+            kind: true,
+            number: true,
+            createdAt: true,
+            snapshot: true,
+          },
+        }),
+        prisma.commercialDocument.count({ where: { vehicleId: id } }),
+        vehicle.sale
+          ? prisma.commercialDocument.findFirst({
+              where: {
+                vehicleId: id,
+                kind: "contrato",
+                snapshot: { path: ["saleId"], equals: vehicle.sale.id },
+              },
+              orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+              select: {
+                id: true,
+                kind: true,
+                number: true,
+                createdAt: true,
+                snapshot: true,
+              },
+            })
+          : Promise.resolve(null),
+      ]);
 
-    const commercialDocs = soldCommercialDocs.map((d) => {
+    const mergedRawDocs =
+      saleLatestContract &&
+      !soldCommercialDocs.some((doc) => doc.id === saleLatestContract.id)
+        ? [...soldCommercialDocs, saleLatestContract]
+        : soldCommercialDocs;
+
+    const commercialDocs = mergedRawDocs.map((d) => {
       const snapshot = d.snapshot as {
         saleId?: string | null;
         customerId?: string | null;
@@ -190,6 +203,7 @@ export default async function EditVehiclePage({
           price: vehicle.price,
           purchasePrice: vehicle.purchasePrice,
           consigned: vehicle.consigned,
+          historical: vehicle.historical,
           inStoreName: vehicle.inStoreName,
           hasSpareKey: vehicle.hasSpareKey,
           hasManual: vehicle.hasManual,
@@ -197,8 +211,9 @@ export default async function EditVehiclePage({
         }}
         sale={vehicle.sale}
         documents={commercialDocs}
-        costs={soldCosts}
-        vehicleDocuments={soldVehicleDocs}
+        documentsTotal={soldCommercialTotal}
+        costs={costs}
+        vehicleDocuments={documents}
         photos={vehicle.photos.map(({ id, url, thumbnailUrl }) => ({
           id,
           url,

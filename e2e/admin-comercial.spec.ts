@@ -537,6 +537,12 @@ test.describe("fluxo único de venda", () => {
     }
     await page.getByLabel("CPF").fill("529.982.247-25");
     await page.getByRole("button", { name: "Continuar" }).click();
+    if (useNewCustomer) {
+      await expect(page.getByRole("button", { name: "Usar este cadastro" })).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: /Já existe cliente/ })).toBeVisible();
+      expect(await db.sale.count({ where: { vehicleId: flowVehicleId } })).toBe(0);
+      return;
+    }
     await page.getByLabel("Valor total negociado").fill("67.000,00");
     await page.getByRole("button", { name: /À vista\/PIX/ }).click();
     await page.getByLabel("Valor", { exact: true }).fill("67.000,00");

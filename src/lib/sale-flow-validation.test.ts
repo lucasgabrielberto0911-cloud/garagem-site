@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  applyMoneyDraftsToPayments,
   computeRemainingForPayment,
+  duplicateCustomerQueries,
   findDuplicateCustomer,
   firstSaleProblem,
+  hasReservationCustomerMismatch,
+  lastMethodEligibleForRemaining,
+  mergeCustomerCandidates,
   missingContractFields,
+  parseMoneyDraftBR,
+  resolveHeldDeposit,
   SALE_STAGE,
   validateSaleStage,
   type SaleDraft,
@@ -179,5 +186,98 @@ test("findDuplicateCustomer encontra cadastro existente por telefone ou CPF", ()
   assert.equal(
     findDuplicateCustomer(candidates, { phone: "(27) 97777-9999", cpf: "" }),
     null,
+  );
+});
+
+test("duplicateCustomerQueries busca telefone E CPF separadamente e mergeCustomerCandidates mescla sem duplicar", () => {
+  const queries = duplicateCustomerQueries({
+    phone: "(27) 98888-0002",
+    cpf: "529.982.247-25",
+  });
+  assert.deepEqual(queries, ["27988880002", "52998224725"]);
+
+  // Telefone já cadastrado + CPF novo único: busca separada encontra o cadastro pelo telefone.
+  const byPhone = [{ id: "c2", name: "Bruno", phone: "27988880002", cpf: null }];
+  const byCpf: typeof byPhone = [];
+  const merged = mergeCustomerCandidates([byPhone, byCpf]);
+  assert.equal(
+    findDuplicateCustomer(merged, {
+      phone: "(27) 98888-0002",
+      cpf: "529.982.247-25",
+    })?.id,
+    "c2",
+  );
+
+  // Deduplica quando ambos retornam o mesmo registro.
+  const deduped = mergeCustomerCandidates([
+    [{ id: "c1", name: "Ana" }],
+    [{ id: "c1", name: "Ana" }, { id: "c2", name: "Bruno" }],
+  ]);
+  assert.deepEqual(
+    deduped.map((c) => c.id),
+    ["c1", "c2"],
+  );
+});
+
+test("lastMethodEligibleForRemaining e applyMoneyDraftsToPayments respeitam promissória e valores sem blur", () => {
+  // pix -> promissória: promissória é a última escolhida, então não mostra botão no card anterior.
+  assert.equal(
+    lastMethodEligibleForRemaining([
+      { method: "pix", amount: 10000 },
+      { method: "promissoria", amount: 5000 },
+    ]),
+    null,
+  );
+  // promissória -> pix: pix é a última escolhida.
+  assert.equal(
+    lastMethodEligibleForRemaining([
+      { method: "promissoria", amount: 5000 },
+      { method: "pix", amount: 0 },
+    ]),
+    "pix",
+  );
+  // sinal não desloca a última forma escolhida.
+  assert.equal(
+    lastMethodEligibleForRemaining([
+      { method: "troca", amount: 15000 },
+      { method: "sinal", amount: 2000 },
+    ]),
+    "troca",
+  );
+
+  // Valor digitado em rascunho ainda sem blur (ex.: "15.000," antes dos centavos).
+  assert.equal(parseMoneyDraftBR("15.000,"), 15000);
+  const withDrafts = applyMoneyDraftsToPayments(
+    [
+      { method: "troca", amount: 0 },
+      { method: "pix", amount: 0 },
+    ],
+    { troca: "15.000," },
+  );
+  assert.equal(computeRemainingForPayment(50000, withDrafts, "pix"), 35000);
+});
+
+test("resolveHeldDeposit e hasReservationCustomerMismatch só aplicam sinal ao titular da reserva", () => {
+  const vehicle = {
+    reservation: { customerId: "cust-titular", deposit: 3000 },
+  };
+  assert.equal(resolveHeldDeposit(vehicle, { id: "cust-titular" }), 3000);
+  assert.equal(
+    hasReservationCustomerMismatch(vehicle, { id: "cust-titular", name: "Ana", phone: "27999990001" }),
+    false,
+  );
+
+  // Outro cliente cadastrado.
+  assert.equal(resolveHeldDeposit(vehicle, { id: "cust-outro" }), null);
+  assert.equal(
+    hasReservationCustomerMismatch(vehicle, { id: "cust-outro", name: "João", phone: "27999990002" }),
+    true,
+  );
+
+  // Cliente novo digitado manualmente (id vazio).
+  assert.equal(resolveHeldDeposit(vehicle, { id: "" }), null);
+  assert.equal(
+    hasReservationCustomerMismatch(vehicle, { id: "", name: "Manual", phone: "27999990003" }),
+    true,
   );
 });

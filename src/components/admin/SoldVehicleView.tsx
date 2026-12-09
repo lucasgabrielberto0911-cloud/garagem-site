@@ -12,6 +12,7 @@ import {
   daysInStockUntilSale,
   extractSalePaymentBreakdown,
   extractSaleSellerSummary,
+  findContractForSale,
   soldVehicleHeaderFacts,
   type SoldCommercialDoc,
 } from "@/lib/sold-vehicle-view";
@@ -36,6 +37,7 @@ export type SoldVehicleViewProps = {
     price: number;
     purchasePrice: number | null;
     consigned: boolean;
+    historical?: boolean;
     inStoreName: boolean;
     hasSpareKey: boolean;
     hasManual: boolean;
@@ -47,6 +49,7 @@ export type SoldVehicleViewProps = {
     saleDate: Date;
     paymentMethod: string;
     notes: string | null;
+    customerId?: string | null;
     customer: {
       id: string;
       name: string;
@@ -55,6 +58,7 @@ export type SoldVehicleViewProps = {
     } | null;
   } | null;
   documents: SoldCommercialDoc[];
+  documentsTotal?: number;
   costs: VehicleCost[];
   vehicleDocuments: VehicleDocument[];
   photos: ArchivePhotoItem[];
@@ -64,10 +68,12 @@ export function SoldVehicleView({
   vehicle,
   sale,
   documents,
+  documentsTotal,
   costs,
   vehicleDocuments,
   photos,
 }: SoldVehicleViewProps) {
+  const isHistorical = Boolean(vehicle.historical);
   const facts = soldVehicleHeaderFacts(vehicle);
   const stockDays = sale
     ? daysInStockUntilSale(vehicle.createdAt, sale.saleDate)
@@ -76,7 +82,9 @@ export function SoldVehicleView({
     ? extractSalePaymentBreakdown(sale, documents)
     : null;
   const sellerSummary = sale ? extractSaleSellerSummary(sale) : null;
-  const hasContract = documents.some((doc) => doc.kind === "contrato");
+  const hasContract = Boolean(sale && findContractForSale(sale, documents));
+  const totalDocs = documentsTotal ?? documents.length;
+  const hasMoreDocs = totalDocs > documents.length;
 
   return (
     <div className="space-y-6" data-testid="sold-vehicle-view">
@@ -124,9 +132,11 @@ export function SoldVehicleView({
         <Card
           title="Venda"
           action={
-            <Link href={`/admin/vendas?venda=${sale.id}`} className={btn.outline}>
-              Editar venda
-            </Link>
+            !isHistorical ? (
+              <Link href={`/admin/vendas?venda=${sale.id}`} className={btn.outline}>
+                Editar venda
+              </Link>
+            ) : undefined
           }
         >
           <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
@@ -203,7 +213,7 @@ export function SoldVehicleView({
                 <p className="font-medium">
                   {sellerSummary?.hasExplicitSeller
                     ? sellerSummary.seller
-                    : "Geral"}
+                    : "Não informado"}
                 </p>
                 <p className="text-xs text-cream/80">
                   Comissão:{" "}
@@ -238,24 +248,26 @@ export function SoldVehicleView({
                 acompanhar o faturamento.
               </p>
             </div>
-            <Link
-              href={`/admin/vendas/nova?veiculo=${vehicle.id}`}
-              className={`${btn.primary} shrink-0`}
-            >
-              Registrar dados da venda
-            </Link>
+            {!isHistorical ? (
+              <Link
+                href={`/admin/vendas/nova?veiculo=${vehicle.id}`}
+                className={`${btn.primary} shrink-0`}
+              >
+                Registrar dados da venda
+              </Link>
+            ) : null}
           </div>
         </Card>
       )}
 
       <Card
         title={
-          documents.length > 0
-            ? `Documentos da venda · ${documents.length}`
+          totalDocs > 0
+            ? `Documentos da venda · ${totalDocs}`
             : "Documentos da venda"
         }
         action={
-          sale ? (
+          sale && !isHistorical ? (
             <Link
               href={`/admin/vendas?venda=${sale.id}#contrato`}
               className={btn.ghost}
@@ -267,6 +279,12 @@ export function SoldVehicleView({
           ) : undefined
         }
       >
+        {hasMoreDocs ? (
+          <p className="mb-3 text-xs text-cream/80">
+            Exibindo os {documents.length} documentos mais recentes de{" "}
+            {totalDocs}.
+          </p>
+        ) : null}
         {documents.length === 0 ? (
           <p className="text-sm text-cream/80">
             Nenhum contrato, recibo ou proposta emitido para este veículo.
@@ -311,25 +329,27 @@ export function SoldVehicleView({
         )}
       </Card>
 
-      <VehicleTabsLoader
-        view="operacao"
-        panelProps={{
-          mode: "sold",
-          vehicle: {
-            id: vehicle.id,
-            price: vehicle.price,
-            salePrice: sale?.salePrice ?? null,
-            purchasePrice: vehicle.purchasePrice,
-            consigned: vehicle.consigned,
-            inStoreName: vehicle.inStoreName,
-            hasSpareKey: vehicle.hasSpareKey,
-            hasManual: vehicle.hasManual,
-          },
-          photos,
-          costs,
-          documents: vehicleDocuments,
-        }}
-      />
+      {!isHistorical ? (
+        <VehicleTabsLoader
+          view="operacao"
+          panelProps={{
+            mode: "sold",
+            vehicle: {
+              id: vehicle.id,
+              price: vehicle.price,
+              salePrice: sale?.salePrice ?? null,
+              purchasePrice: vehicle.purchasePrice,
+              consigned: vehicle.consigned,
+              inStoreName: vehicle.inStoreName,
+              hasSpareKey: vehicle.hasSpareKey,
+              hasManual: vehicle.hasManual,
+            },
+            photos,
+            costs,
+            documents: vehicleDocuments,
+          }}
+        />
+      ) : null}
     </div>
   );
 }

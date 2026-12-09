@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   resolveRestoredSaleStage,
+  restoreSaleDraftState,
   safeAdminDraftPayload,
   saleDraftFields,
 } from "./sale-draft";
@@ -66,4 +67,87 @@ test("rascunho legado ou malformado é filtrado também na leitura", () => {
 test("contrato dos rascunhos de veículos continua preservado", () => {
   const payload = { fields: { model: "Fictício" }, photos: [] };
   assert.deepEqual(safeAdminDraftPayload("vehicle:new", payload), payload);
+});
+
+test("restoreSaleDraftState restaura veículo, cliente e vendedor via resolveEntities e retoma etapa", async () => {
+  let calledWith: { vehicleId?: string | null; customerId?: string | null } | null = null;
+  const saved = saleDraftFields({
+    vehicleId: "veh-1",
+    customerId: "cust-1",
+    stage: 2,
+    total: "65.000,00",
+    seller: "Lucas",
+    commission: "1.200,00",
+    signal: true,
+    includeProposal: true,
+    payments: [{ method: "pix", amount: 65000 }],
+  });
+
+  const restored = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: null,
+    resolveEntities: async (input) => {
+      calledWith = input;
+      return {
+        vehicle: { id: "veh-1", chassis: "9BWZZZ377VT004251", renavam: "12345678901" },
+        customer: { id: "cust-1", rg: "MG-12.345.678" },
+      };
+    },
+  });
+
+  assert.deepEqual(calledWith, { vehicleId: "veh-1", customerId: "cust-1" });
+  assert.equal(restored.vehicle?.id, "veh-1");
+  assert.equal(restored.customer?.id, "cust-1");
+  assert.equal(restored.stage, 2);
+  assert.equal(restored.seller, "Lucas");
+  assert.equal(restored.commission, "1.200,00");
+  assert.deepEqual(restored.ids, {
+    chassis: "9BWZZZ377VT004251",
+    renavam: "12345678901",
+    rg: "MG-12.345.678",
+  });
+});
+
+test("restoreSaleDraftState propaga erro quando resolveEntities falha (sem zerar nem marcar salvo)", async () => {
+  const saved = saleDraftFields({
+    vehicleId: "veh-1",
+    customerId: "cust-1",
+    stage: 1,
+    total: "50.000,00",
+  });
+
+  await assert.rejects(
+    () =>
+      restoreSaleDraftState(saved, {
+        initialVehicle: null,
+        initialCustomer: null,
+        resolveEntities: async () => {
+          throw new Error("falha transitória de rede");
+        },
+      }),
+    /falha transitória/,
+  );
+});
+
+test("restoreSaleDraftState volta para etapa 0 se o veículo salvo não estiver mais disponível", async () => {
+  const saved = saleDraftFields({
+    vehicleId: "veh-vendido",
+    customerId: "cust-1",
+    stage: 2,
+    seller: "Carlos",
+  });
+
+  const restored = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "12345" },
+    resolveEntities: async () => ({
+      vehicle: null,
+      customer: null,
+    }),
+  });
+
+  assert.equal(restored.vehicle, null);
+  assert.equal(restored.customer?.id, "cust-1");
+  assert.equal(restored.stage, 0);
+  assert.equal(restored.seller, "Carlos");
 });
