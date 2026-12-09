@@ -58,6 +58,28 @@ export function canPersistSaleDraft(state: {
   return true;
 }
 
+/**
+ * Resolve o status visível do rascunho no próprio render da edição.
+ * Evita exibir "Rascunho guardado" enquanto houver alterações locais ainda não persistidas.
+ */
+export function resolveSaleDraftStatus(state: {
+  ready: boolean;
+  restoreFailed: boolean;
+  closed: boolean;
+  json: string;
+  savedJson: string | null;
+  status: string;
+  saveError: { snapshot: string; message: string } | null;
+}): string {
+  if (!state.ready || state.restoreFailed || state.closed) return state.status;
+  const dirty = state.savedJson !== null && state.json !== state.savedJson;
+  if (!dirty) return state.status;
+  if (state.saveError && state.saveError.snapshot === state.json) {
+    return state.saveError.message;
+  }
+  return "Guardando rascunho…";
+}
+
 export type RestorableSaleVehicle = {
   id: string;
   chassis: string | null;

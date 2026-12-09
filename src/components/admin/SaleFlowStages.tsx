@@ -282,6 +282,7 @@ export function VehicleCustomerStage({
   onCustomerEdit,
   onUseExistingCustomer,
   onIdsChange,
+  onCheckingDuplicateChange,
 }: {
   vehicle: Vehicle | null;
   customer: Customer | null;
@@ -296,10 +297,10 @@ export function VehicleCustomerStage({
   onCustomerEdit: (customer: Customer) => void;
   onUseExistingCustomer: (customer: Customer) => void;
   onIdsChange: (ids: SaleIds) => void;
+  onCheckingDuplicateChange?: (checking: boolean) => void;
 }) {
   const duplicateAlertId = useId();
   const [duplicate, setDuplicate] = useState<Customer | null>(null);
-  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const checkAbort = useRef<AbortController | null>(null);
   const inFlightRef = useRef<{
     key: string;
@@ -321,14 +322,15 @@ export function VehicleCustomerStage({
     inFlightRef.current = null;
     lastResultRef.current = null;
     setDuplicate(null);
-    setCheckingDuplicate(false);
+    onCheckingDuplicateChange?.(false);
   }
 
   useEffect(() => {
     return () => {
       checkAbort.current?.abort();
+      onCheckingDuplicateChange?.(false);
     };
-  }, []);
+  }, [onCheckingDuplicateChange]);
 
   function checkDuplicateCustomer(
     phoneValue: string,
@@ -360,7 +362,7 @@ export function VehicleCustomerStage({
     checkAbort.current?.abort();
     const controller = new AbortController();
     checkAbort.current = controller;
-    setCheckingDuplicate(true);
+    onCheckingDuplicateChange?.(true);
 
     const promise: Promise<DuplicateCheckOutcome> = Promise.all(
       queries.map((query) => searchCustomers(query, controller.signal)),
@@ -390,7 +392,7 @@ export function VehicleCustomerStage({
           inFlightRef.current = null;
         }
         if (!controller.signal.aborted) {
-          setCheckingDuplicate(false);
+          onCheckingDuplicateChange?.(false);
         }
       });
 
@@ -573,11 +575,6 @@ export function VehicleCustomerStage({
             />
           </div>
         )}
-        {newCustomer && checkingDuplicate ? (
-          <p role="status" className="text-xs text-muted">
-            Verificando se já existe cliente com este telefone ou CPF…
-          </p>
-        ) : null}
         {newCustomer && duplicate ? (
           <div
             id={duplicateAlertId}

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   canPersistSaleDraft,
   resolveRestoredSaleStage,
+  resolveSaleDraftStatus,
   restoreSaleDraftState,
   safeAdminDraftPayload,
   saleDraftFields,
@@ -213,5 +214,63 @@ test("canPersistSaleDraft bloqueia gravação quando restore falhou ou rascunho 
       saved: '{"stage":0}',
     }),
     true,
+  );
+});
+
+test("resolveSaleDraftStatus invalida 'Rascunho guardado' no mesmo render de uma nova edição", () => {
+  const saved = '{"stage":2,"seller":""}';
+  const edited = '{"stage":2,"seller":"Lucas Rascunho"}';
+  const savedLabel = "Rascunho guardado por 24 horas, somente para seu usuário.";
+
+  assert.equal(
+    resolveSaleDraftStatus({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      json: saved,
+      savedJson: saved,
+      status: savedLabel,
+      saveError: null,
+    }),
+    savedLabel,
+  );
+
+  assert.equal(
+    resolveSaleDraftStatus({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      json: edited,
+      savedJson: saved,
+      status: savedLabel,
+      saveError: null,
+    }),
+    "Guardando rascunho…",
+  );
+
+  assert.equal(
+    resolveSaleDraftStatus({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      json: edited,
+      savedJson: saved,
+      status: "Não foi possível guardar.",
+      saveError: { snapshot: edited, message: "Não foi possível guardar." },
+    }),
+    "Não foi possível guardar.",
+  );
+
+  assert.equal(
+    resolveSaleDraftStatus({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      json: '{"stage":2,"seller":"Lucas Atualizado"}',
+      savedJson: saved,
+      status: "Não foi possível guardar.",
+      saveError: { snapshot: edited, message: "Não foi possível guardar." },
+    }),
+    "Guardando rascunho…",
   );
 });

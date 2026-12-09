@@ -74,6 +74,7 @@ export function SaleFlow({
   const [busy, setBusy] = useState(false);
   const [issuingNotes, setIssuingNotes] = useState(false);
   const [advancing, setAdvancing] = useState(false);
+  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [ids, setIds] = useState<SaleIds>({
     chassis: initialVehicle?.chassis ?? "",
@@ -192,6 +193,7 @@ export function SaleFlow({
 
   function goTo(next: number) {
     setError("");
+    setCheckingDuplicate(false);
     setStage(next);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
@@ -628,6 +630,7 @@ export function SaleFlow({
               }}
               onUseExistingCustomer={useExistingCustomer}
               onIdsChange={setIds}
+              onCheckingDuplicateChange={setCheckingDuplicate}
             />
           )}
           {stage === SALE_STAGE.payment && (
@@ -696,6 +699,13 @@ export function SaleFlow({
               </button>
             )}
           </div>
+          {stage === SALE_STAGE.vehicleCustomer &&
+          newCustomer &&
+          checkingDuplicate ? (
+            <p role="status" aria-live="polite" className="text-xs text-muted">
+              Verificando se já existe cliente com este telefone ou CPF…
+            </p>
+          ) : null}
         </fieldset>
       </section>
       {stage === SALE_STAGE.review && (
