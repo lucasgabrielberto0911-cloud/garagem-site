@@ -17,6 +17,7 @@ import { completeCustomerFields } from "@/lib/admin-customer-complete";
 import { PROMISSORY_COMPAT_OMIT } from "@/lib/promissory-notes";
 import { expireReservations } from "@/lib/reservations";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
+import { normalizePromissoryNoteIds } from "@/lib/sold-vehicle-view";
 
 class CommercialError extends Error {}
 
@@ -143,11 +144,16 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
           if (kind !== "contrato" || !vehicle.sale) {
             throw new CommercialError("Para usar promissórias, registre a venda pelo assistente em Vendas > Iniciar venda.");
           }
-          const linkedNotes = await tx.promissoryNote.findMany({
-            where: { id: { in: promissoryItem.noteIds } },
-            omit: PROMISSORY_COMPAT_OMIT,
-          });
           try {
+            const noteIds = normalizePromissoryNoteIds(promissoryItem.noteIds);
+            if (!noteIds.length) {
+              throw new Error("PROMISSORY_EMPTY");
+            }
+            const linkedNotes = await tx.promissoryNote.findMany({
+              where: { id: { in: noteIds } },
+              omit: PROMISSORY_COMPAT_OMIT,
+            });
+            promissoryItem.noteIds = noteIds;
             promissoryItem.notes = salePromissorySnapshots(
               promissoryItem,
               linkedNotes.map((note) => ({

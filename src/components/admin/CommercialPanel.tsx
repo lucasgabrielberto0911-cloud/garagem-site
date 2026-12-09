@@ -85,46 +85,7 @@ export function CommercialPanel({ vehicle, reservation, assessment, simulations,
         <div className="mt-4 space-y-3">{simulations.map((s) => <form key={s.id} action={submit} className="space-y-2 border-t border-white/20 pt-3"><input type="hidden" name="operation" value="finance-status" /><input type="hidden" name="simulationId" value={s.id} /><p className="text-sm">{s.customerName} · {s.bank} · {s.months} × {brl(s.installment)} · {s.rate}% a.m.</p><label className="block text-sm">Situação<select name="status" className={inputClass} defaultValue={s.status}>{FINANCE_STATUSES.map((value, index) => <option key={value} value={value}>{["Simulação", "Enviada ao banco", "Aprovada", "Recusada"][index]}</option>)}</select></label><button className={btn.outline}>Atualizar acompanhamento</button></form>)}</div>
       </Card>
       <Card title="Contratos e recibos gerados" collapsed>
-        {documents.length === 0 ? (
-          <p className="text-sm text-cream/80">
-            Nenhum contrato, recibo ou proposta emitido para este veículo.
-          </p>
-        ) : (
-          <ul className="divide-y divide-white/15">
-            {documents.map((d) => (
-              <li
-                key={d.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
-              >
-                <span className="text-sm text-cream">
-                  {d.kind === "recibo"
-                    ? "Recibo"
-                    : d.kind === "contrato"
-                      ? "Contrato"
-                      : "Proposta"}
-                  {d.number ? ` nº ${d.number}` : ""} · {d.date}
-                </span>
-                <span className="flex flex-wrap gap-2">
-                  <a
-                    className={btn.outline}
-                    href={`/api/admin/documentos/${d.id}?inline`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                  >
-                    Abrir/Imprimir
-                  </a>
-                  <a
-                    className={btn.ghost}
-                    href={`/api/admin/documentos/${d.id}`}
-                    download
-                  >
-                    Baixar
-                  </a>
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="mt-3 space-y-2">{documents.map((d) => <li key={d.id}><a className={btn.outline} href={`/api/admin/documentos/${d.id}?inline`} target="_blank" rel="noopener noreferrer">{d.kind === "recibo" ? "Recibo" : d.kind === "contrato" ? "Contrato" : "Proposta"}{d.number ? ` nº ${d.number}` : ""} · {d.date} · Abrir PDF</a></li>)}</ul>
       </Card>
     </fieldset>
   </div>;
@@ -134,17 +95,19 @@ export function CustomerSelect({
   value,
   selectedLabel,
   onChange,
+  ariaLabel,
 }: {
   value?: string;
   selectedLabel?: string;
   onChange?: (id: string, item?: { id: string; label: string }) => void;
+  ariaLabel?: string;
 } = {}) {
   const id = useId();
   const [internal, setInternal] = useState({ id: "", label: "" });
   const currentId = value !== undefined ? value : internal.id;
   const currentLabel = selectedLabel !== undefined ? selectedLabel : internal.label;
   return <div className="space-y-1 text-sm"><label htmlFor={id}>Cliente cadastrado</label><SearchSelect id={id}
-    name="customerId" value={currentId} selectedLabel={currentLabel} placeholder="Busque nome, telefone ou CPF"
+    name="customerId" aria-label={ariaLabel} value={currentId} selectedLabel={currentLabel} placeholder="Busque nome, telefone ou CPF"
     onChange={(id, item) => {
       setInternal({ id, label: item?.label ?? "" });
       onChange?.(id, item ? { id: item.id, label: item.label } : undefined);

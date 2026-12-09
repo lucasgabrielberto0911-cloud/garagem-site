@@ -20,6 +20,7 @@ import {
 } from "@/components/admin/SaleFlowStages";
 import type {
   Customer,
+  DuplicateCheckOutcome,
   SaleIds,
   SaleResultData,
   Vehicle,
@@ -30,6 +31,7 @@ import { moneyInput, parseMoneyBR } from "@/lib/admin-money";
 import {
   applyMoneyDraftsToPayments,
   firstSaleProblem,
+  hasReservationCustomerMismatch,
   parseMoneyDraftBR,
   resolveHeldDeposit,
   SALE_STAGE,
@@ -71,7 +73,7 @@ export function SaleFlow({
   const [includeProposal, setIncludeProposal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issuingNotes, setIssuingNotes] = useState(false);
-  const [checkingDuplicate, setCheckingDuplicate] = useState(false);
+  const [advancing, setAdvancing] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [ids, setIds] = useState<SaleIds>({
     chassis: initialVehicle?.chassis ?? "",
@@ -79,7 +81,10 @@ export function SaleFlow({
     rg: initialCustomer?.rg ?? "",
   });
   const section = useRef<HTMLElement>(null);
-  const duplicateCheckRef = useRef<(() => Promise<Customer | null>) | null>(null);
+  const advancingRef = useRef(false);
+  const duplicateCheckRef = useRef<
+    (() => Promise<DuplicateCheckOutcome>) | null
+  >(null);
   const pendingFocus = useRef<{
     section?: "vehicle" | "customer" | "payment";
     fieldKey?: MissingContractField["key"];
@@ -182,6 +187,7 @@ export function SaleFlow({
     total: totalNumber,
     payments: selectedPayments,
     commission,
+    hasReservationMismatch: hasReservationCustomerMismatch(vehicle, customer),
   };
 
   function goTo(next: number) {
@@ -219,12 +225,18 @@ export function SaleFlow({
           ?.focus();
         return;
       }
-      if (message.startsWith("Busque um cliente")) {
-        section.current
-          ?.querySelector<HTMLElement>(
+      if (
+        message.startsWith("Busque um cliente") ||
+        message.startsWith("A reserva ativa")
+      ) {
+        const customerTarget =
+          section.current?.querySelector<HTMLElement>(
             '[data-sale-section="customer"] [role="combobox"]',
-          )
-          ?.focus();
+          ) ??
+          section.current?.querySelector<HTMLElement>(
+            '[data-sale-section="customer"] input:not([type=hidden])',
+          );
+        customerTarget?.focus();
         return;
       }
       if (/comissão/i.test(message)) {
@@ -272,13 +284,21 @@ export function SaleFlow({
   }
 
   async function advance() {
+    if (advancingRef.current) return;
     if (stage === SALE_STAGE.vehicleCustomer && newCustomer) {
-      const duplicateFound = await duplicateCheckRef.current?.();
-      if (duplicateFound) {
-        setError(
-          "Já existe cliente cadastrado com este telefone ou CPF. Clique em “Usar este cadastro” ou corrija os dados.",
-        );
-        return;
+      advancingRef.current = true;
+      setAdvancing(true);
+      try {
+        const outcome = await duplicateCheckRef.current?.();
+        if (outcome?.aborted) return;
+        if (outcome?.duplicate) {
+          // O banner role="alert" em VehicleCustomerStage já anuncia a duplicidade e foca "Usar este cadastro".
+          setError("");
+          return;
+        }
+      } finally {
+        advancingRef.current = false;
+        setAdvancing(false);
       }
     }
     const message = validateSaleStage(stage, draft) ?? notesProblem(stage);
@@ -545,7 +565,12 @@ export function SaleFlow({
         rascunho.
       </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className={btn.outline} onClick={recovery.retry}>
+        <button
+          type="button"
+          className={btn.outline}
+          disabled={!recovery.ready || recovery.restoreFailed || busy || issuingNotes}
+          onClick={recovery.retry}
+        >
           Guardar rascunho agora
         </button>
         <button
@@ -590,7 +615,6 @@ export function SaleFlow({
               newCustomer={newCustomer}
               ids={ids}
               duplicateCheckRef={duplicateCheckRef}
-              onCheckingDuplicateChange={setCheckingDuplicate}
               onVehicleChange={(item) => void changeVehicle(item)}
               onNewCustomerToggle={toggleNewCustomer}
               onCustomerPick={pickCustomer}
@@ -665,10 +689,10 @@ export function SaleFlow({
               <button
                 type="button"
                 className={`${btn.primary} w-full sm:w-auto`}
-                disabled={issuingNotes || checkingDuplicate}
+                disabled={issuingNotes || advancing}
                 onClick={() => void advance()}
               >
-                {checkingDuplicate ? "Verificando cadastro…" : "Continuar"}
+                {advancing ? "Verificando cadastro…" : "Continuar"}
               </button>
             )}
           </div>

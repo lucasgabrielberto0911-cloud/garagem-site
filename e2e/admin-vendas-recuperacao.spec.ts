@@ -233,3 +233,91 @@ test("fluxo completo valida cada etapa, preserva campos ao voltar, sem abrir ven
   await page.getByRole("link", { name: "Editar venda", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/vendas\\?venda=${sale.id}`));
 });
+
+test("vendido abre pela listagem de Vendas, exibe lucro, omite barra Reservar no mobile e bloqueia contrato com venda suja", async ({ page, vehicle }) => {
+  test.setTimeout(90_000);
+  const customer = await db.customer.create({
+    data: { name: "Cliente Listagem Vendas", phone: `279${randomInt(10_000_000, 99_999_999)}` },
+  });
+  await db.vehicle.update({
+    where: { id: vehicle.id },
+    data: { status: "vendido", purchasePrice: 60000 },
+  });
+  const sale = await db.sale.create({
+    data: {
+      vehicleId: vehicle.id,
+      customerId: customer.id,
+      salePrice: 78000,
+      paymentMethod: "À vista (Pix/dinheiro)",
+      saleDate: new Date("2024-05-10T12:00:00Z"),
+    },
+  });
+
+  await page.goto(`/admin/vendas?q=${encodeURIComponent(vehicle.model)}`);
+  await page.getByRole("link", { name: new RegExp(`Volkswagen ${vehicle.model}`) }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/veiculos/${vehicle.id}\\?view=operacao`));
+  await expect(page.getByTestId("sold-vehicle-view")).toBeVisible();
+  await expect(page.getByText("VENDIDO", { exact: true })).toBeVisible();
+  await expect(page.getByText("Lucro", { exact: true })).toBeVisible();
+  await expect(page.getByText(/17\.750,00/)).toBeVisible();
+  await expect(page.getByText("Mecânica / revisão · Revisão de teste", { exact: true })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Reservar", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Ações rápidas" })).toHaveCount(0);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(`/admin/vendas?period=30&q=termo-sem-correspondencia-xyz&venda=${sale.id}#contrato`);
+  const contractDetails = page.locator("details#contrato");
+  await expect(contractDetails).toHaveAttribute("open", "");
+  const issueBtn = contractDetails.getByRole("button", { name: "Emitir contrato desta venda", exact: true });
+  await expect(issueBtn).toBeEnabled();
+
+  await page.locator('textarea[name="notes"]').fill("Alteração pendente antes de emitir");
+  await expect(contractDetails.getByText(/Há alterações não salvas na venda acima/)).toBeVisible();
+  await expect(issueBtn).toBeDisabled();
+});
+
+test("vendido sem Sale mostra aviso e atalho Abrir assistente de venda funciona no diálogo", async ({ page, vehicle }) => {
+  const dialog = await openSimpleSale(page, vehicle);
+  await dialog.getByRole("button", { name: "Abrir assistente de venda", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/admin/vendas/nova\\?veiculo=${vehicle.id}`));
+
+  await db.vehicle.update({ where: { id: vehicle.id }, data: { status: "vendido" } });
+  await page.goto(`/admin/veiculos/${vehicle.id}?view=operacao`);
+  await expect(page.getByTestId("sold-vehicle-view")).toBeVisible();
+  await expect(page.getByText("Venda não registrada", { exact: true })).toBeVisible();
+  await expect(
+    page.locator(`a[href="/admin/vendas/nova?veiculo=${vehicle.id}"]`, { hasText: "Registrar dados da venda" }),
+  ).toBeVisible();
+});
+
+test("rascunho do assistente restaura veículo, cliente e vendedor após recarregar a página", async ({ page, vehicle }) => {
+  test.setTimeout(90_000);
+  const customer = await db.customer.create({
+    data: { name: `Cliente Rascunho ${randomUUID().slice(0, 8)}`, phone: `279${randomInt(10_000_000, 99_999_999)}` },
+  });
+  try {
+    await page.goto("/admin/vendas/nova");
+    await page.getByLabel("Buscar veículo").fill(vehicle.model);
+    await page.getByRole("option", { name: new RegExp(vehicle.model) }).click();
+    await page.getByLabel("Buscar cliente").fill(customer.name);
+    await page.getByRole("option", { name: new RegExp(customer.name) }).click();
+    await advanceSale(page, "Pagamento");
+    await page.getByRole("button", { name: /À vista\/PIX/ }).click();
+    await page.getByRole("button", { name: /Usar o restante/ }).click();
+    await advanceSale(page, "Revisar e gerar contrato");
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
+    await page.getByLabel("Responsável comercial").fill("Lucas Rascunho");
+    await expect(page.getByRole("status").filter({ hasText: "Rascunho guardado" })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByRole("status").filter({ hasText: "Rascunho recuperado" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Revisar e gerar contrato", exact: true })).toBeVisible();
+    await expect(page.getByText(new RegExp(`Volkswagen ${vehicle.model}`))).toBeVisible();
+    await expect(page.getByText(new RegExp(customer.name))).toBeVisible();
+    await expect(page.getByLabel("Responsável comercial")).toHaveValue("Lucas Rascunho");
+  } finally {
+    await db.customer.deleteMany({ where: { id: customer.id } });
+  }
+});

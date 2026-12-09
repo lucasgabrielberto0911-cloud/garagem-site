@@ -45,6 +45,19 @@ export function resolveRestoredSaleStage(
   return Number.isInteger(savedStage) ? Math.min(2, Math.max(0, savedStage)) : 0;
 }
 
+/** Bloqueia qualquer gravação enquanto o rascunho não foi restaurado com segurança ou após falha de restore. */
+export function canPersistSaleDraft(state: {
+  ready: boolean;
+  restoreFailed: boolean;
+  closed: boolean;
+  snapshot: string;
+  saved: string;
+}): boolean {
+  if (!state.ready || state.restoreFailed || state.closed) return false;
+  if (!state.snapshot || state.snapshot === state.saved) return false;
+  return true;
+}
+
 export type RestorableSaleVehicle = {
   id: string;
   chassis: string | null;

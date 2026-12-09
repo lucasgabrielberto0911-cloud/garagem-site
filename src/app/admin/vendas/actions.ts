@@ -25,6 +25,8 @@ import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSignal } from "@/lib/sale-flow";
 import {
   findContractForSale,
+  findPreviousContractForReissue,
+  mergeCommercialDocumentsWithSaleContract,
   type ReissuePreservedPromissory,
   type SoldCommercialDoc,
 } from "@/lib/sold-vehicle-view";
@@ -60,6 +62,7 @@ export type SaleContractContext = {
   preservedPromissory: ReissuePreservedPromissory | null;
   documents: SaleContractDocMeta[];
   documentsTotal: number;
+  pinnedOlderContract: boolean;
 };
 
 /** Busca uma venda específica por ID (usado quando o deep-link aponta para uma venda fora da lista carregada). */
@@ -105,7 +108,7 @@ export async function getSaleContractContext(
       }),
       prisma.commercialDocument.findMany({
         where: { vehicleId: sale.vehicleId },
-        orderBy: { createdAt: "desc" },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: 50,
         select: {
           id: true,
@@ -133,10 +136,8 @@ export async function getSaleContractContext(
       }),
     ]);
 
-  const rawDocs =
-    saleLatestContract && !docs.some((doc) => doc.id === saleLatestContract.id)
-      ? [...docs, saleLatestContract]
-      : docs;
+  const { documents: rawDocs, pinnedOlderContract } =
+    mergeCommercialDocumentsWithSaleContract(docs, saleLatestContract);
 
   const mappedDocs: SoldCommercialDoc[] = rawDocs.map((d) => {
     const snapshot = d.snapshot as {
@@ -163,9 +164,11 @@ export async function getSaleContractContext(
     };
   });
 
-  const previous = findContractForSale(sale, mappedDocs);
+  const saleContract = findContractForSale(sale, mappedDocs);
+  const previous = findPreviousContractForReissue(sale, mappedDocs);
   const previousPayments = previous?.payments ?? [];
-  const previousPromissory = previousPayments.find(
+  const saleContractPayments = saleContract?.payments ?? [];
+  const previousPromissory = saleContractPayments.find(
     (payment) => payment.method === "promissoria",
   );
 
@@ -236,7 +239,7 @@ export async function getSaleContractContext(
           status: reservation.status,
         }
       : null,
-    hasSaleContract: Boolean(previous),
+    hasSaleContract: Boolean(saleContract),
     previousContract: previous
       ? {
           conditions: previous.conditions ?? "",
@@ -245,13 +248,14 @@ export async function getSaleContractContext(
         }
       : null,
     preservedPromissory,
-    documents: docs.map((d) => ({
+    documents: rawDocs.map((d) => ({
       id: d.id,
       kind: d.kind,
       number: d.number,
       date: adminDate(d.createdAt),
     })),
     documentsTotal,
+    pinnedOlderContract,
   };
 }
 

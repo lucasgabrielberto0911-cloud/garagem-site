@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { saleDraftFields } from "@/lib/sale-draft";
+import { canPersistSaleDraft, saleDraftFields } from "@/lib/sale-draft";
 import { useUnsavedChangesWarning } from "./useUnsavedChangesWarning";
 
 /** Reaproveita rascunhos privados do admin: sessão autenticada, versão e retenção de 24h. */
@@ -14,6 +14,8 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
   const version = useRef<string | null>(null);
   const saved = useRef("");
   const closed = useRef(false);
+  const readyRef = useRef(false);
+  const restoreFailedRef = useRef(false);
   const chain = useRef(Promise.resolve());
   const latest = useRef("");
   const json = JSON.stringify(saleDraftFields(value));
@@ -21,6 +23,8 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
 
   useEffect(() => {
     let active = true;
+    readyRef.current = false;
+    restoreFailedRef.current = false;
     setRestoreFailed(false);
     setReady(false);
     setStatus("Carregando rascunho…");
@@ -36,9 +40,12 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
         saved.current = JSON.stringify(fields);
         setStatus("Rascunho recuperado. Confira os dados antes de concluir.");
       } else setStatus("O preenchimento será guardado por 24 horas, somente para seu usuário.");
+      readyRef.current = true;
       setReady(true);
     }).catch(() => {
       if (!active) return;
+      readyRef.current = false;
+      restoreFailedRef.current = true;
       setRestoreFailed(true);
       setStatus("Não foi possível recuperar o rascunho salvo. Tente novamente para preservar veículo e cliente selecionados.");
     });
@@ -46,11 +53,31 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
   }, [key, loadAttempt]);
 
   const persist = useCallback((snapshot: string) => {
-    if (closed.current || !snapshot || snapshot === saved.current) return;
+    if (
+      !canPersistSaleDraft({
+        ready: readyRef.current,
+        restoreFailed: restoreFailedRef.current,
+        closed: closed.current,
+        snapshot,
+        saved: saved.current,
+      })
+    ) {
+      return;
+    }
     setPending(true);
     setStatus("Guardando rascunho…");
     chain.current = chain.current.catch(() => {}).then(async () => {
-      if (closed.current || snapshot === saved.current) return;
+      if (
+        !canPersistSaleDraft({
+          ready: readyRef.current,
+          restoreFailed: restoreFailedRef.current,
+          closed: closed.current,
+          snapshot,
+          saved: saved.current,
+        })
+      ) {
+        return;
+      }
       const response = await fetch("/api/admin/drafts", { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ key, payload: { fields: JSON.parse(snapshot) }, photoUrls: [], expectedUpdatedAt: version.current }) });
       if (!response.ok) throw new Error(response.status === 409 ? "O rascunho mudou em outra aba. Seu preenchimento continua nesta tela; confira a outra aba antes de sair." : "Não foi possível guardar. Seus dados continuam nesta tela; tente novamente antes de sair.");
       version.current = (await response.json()).updatedAt;

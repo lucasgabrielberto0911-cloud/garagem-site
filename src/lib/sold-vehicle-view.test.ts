@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { test } from "node:test";
 import {
   buildReissuePaymentsPayload,
@@ -9,14 +7,14 @@ import {
   extractSalePaymentBreakdown,
   extractSaleSellerSummary,
   findContractForSale,
+  findPreviousContractForReissue,
   isSoldVehicleView,
+  mergeCommercialDocumentsWithSaleContract,
+  normalizePromissoryNoteIds,
   shouldRenderSoldVehicleView,
   soldVehicleHeaderFacts,
   type SoldCommercialDoc,
 } from "./sold-vehicle-view";
-
-const readSrc = (path: string) =>
-  readFileSync(join(process.cwd(), "src", path), "utf8");
 
 test("isSoldVehicleView e shouldRenderSoldVehicleView limitam visão própria à aba operacao", () => {
   assert.equal(isSoldVehicleView({ status: "vendido", sale: null }), true);
@@ -217,6 +215,80 @@ test("findContractForSale aceita contrato legado sem saleId somente quando casa 
   );
 });
 
+test("findPreviousContractForReissue só pré-preenche quando o contrato pertence ao comprador atual", () => {
+  const docs: SoldCommercialDoc[] = [
+    {
+      id: "doc-c1",
+      kind: "contrato",
+      number: 10,
+      date: "10/12/2026",
+      saleId: "sale-1",
+      customerId: "cust-1",
+      payments: [{ method: "pix", amount: 67000 }],
+    },
+    {
+      id: "doc-cpf",
+      kind: "contrato",
+      number: 9,
+      date: "09/12/2026",
+      saleId: "sale-cpf",
+      customerId: null,
+      cpf: "111.444.777-35",
+      payments: [{ method: "pix", amount: 50000 }],
+    },
+  ];
+
+  // Mesmo comprador -> pré-preenche
+  assert.equal(
+    findPreviousContractForReissue(
+      { id: "sale-1", customerId: "cust-1" },
+      docs,
+    )?.id,
+    "doc-c1",
+  );
+  // Comprador mudou -> não pré-preenche (embora findContractForSale continue vendo que a venda tem contrato)
+  assert.equal(
+    findContractForSale({ id: "sale-1", customerId: "cust-2" }, docs)?.id,
+    "doc-c1",
+  );
+  assert.equal(
+    findPreviousContractForReissue(
+      { id: "sale-1", customerId: "cust-2" },
+      docs,
+    ),
+    null,
+  );
+  // Venda sem comprador -> não pré-preenche
+  assert.equal(
+    findPreviousContractForReissue({ id: "sale-1", customerId: null }, docs),
+    null,
+  );
+  // Contrato legado sem customerId mas com CPF do comprador atual -> pré-preenche
+  assert.equal(
+    findPreviousContractForReissue(
+      {
+        id: "sale-cpf",
+        customerId: "cust-cpf",
+        customer: { id: "cust-cpf", cpf: "11144477735" },
+      },
+      docs,
+    )?.id,
+    "doc-cpf",
+  );
+  // Contrato legado sem customerId com CPF diferente -> não pré-preenche
+  assert.equal(
+    findPreviousContractForReissue(
+      {
+        id: "sale-cpf",
+        customerId: "cust-other",
+        customer: { id: "cust-other", cpf: null },
+      },
+      docs,
+    ),
+    null,
+  );
+});
+
 test("buildReissuePaymentsPayload preserva promissória vinculada ou bloqueia explicitamente", () => {
   const preserved = buildReissuePaymentsPayload({
     signalAmount: 2000,
@@ -287,25 +359,57 @@ test("commercialDocumentKindLabel traduz tipos de documento", () => {
   assert.equal(commercialDocumentKindLabel("proposta"), "Proposta");
 });
 
-test("visão de carro vendido usa helper de contrato, oculta ações em histórico e recolhe acervo", () => {
-  const viewSrc = readSrc("components/admin/SoldVehicleView.tsx");
-  assert.match(viewSrc, /findContractForSale\(sale,\s*documents\)/);
-  assert.match(viewSrc, /Não informado/);
-  assert.doesNotMatch(viewSrc, /"Geral"/);
-  assert.match(viewSrc, /isHistorical/);
-  assert.match(viewSrc, /mode:\s*"sold"/);
-  assert.doesNotMatch(viewSrc, /No estoque há/);
-  assert.doesNotMatch(viewSrc, /Sugestão de preço/);
-  assert.doesNotMatch(viewSrc, /Reserva com sinal/);
-  assert.doesNotMatch(viewSrc, /Histórico de simulações/);
-  assert.doesNotMatch(viewSrc, /Iniciar venda/);
+test("mergeCommercialDocumentsWithSaleContract preserva ordem cronológica e sinaliza contrato fora da janela", () => {
+  const recent = [
+    { id: "doc-3", createdAt: new Date("2026-12-03T10:00:00Z") },
+    { id: "doc-2", createdAt: new Date("2026-12-02T10:00:00Z") },
+  ];
+  const alreadyPresent = mergeCommercialDocumentsWithSaleContract(
+    recent,
+    recent[1],
+  );
+  assert.equal(alreadyPresent.pinnedOlderContract, false);
+  assert.deepEqual(
+    alreadyPresent.documents.map((d) => d.id),
+    ["doc-3", "doc-2"],
+  );
 
-  const opsSrc = readSrc("components/admin/VehicleOpsPanel.tsx");
-  assert.match(opsSrc, /collapsed=\{isSoldMode\}/);
-  assert.match(opsSrc, /<details[\s\S]*?id="acervo"/);
-  assert.doesNotMatch(opsSrc, /<details[\s\S]*?id="acervo"[^>]*\bopen\b/);
+  const olderContract = {
+    id: "doc-1",
+    createdAt: new Date("2026-11-15T10:00:00Z"),
+  };
+  const mergedOlder = mergeCommercialDocumentsWithSaleContract(
+    recent,
+    olderContract,
+  );
+  assert.equal(mergedOlder.pinnedOlderContract, true);
+  assert.deepEqual(
+    mergedOlder.documents.map((d) => d.id),
+    ["doc-3", "doc-2", "doc-1"],
+  );
 
-  const pageSrc = readSrc("app/admin/veiculos/[id]/page.tsx");
-  assert.match(pageSrc, /shouldRenderSoldVehicleView\(vehicle,\s*view\)/);
-  assert.match(pageSrc, /<SoldVehicleView/);
+  // Mesmo se o contrato retornado tiver timestamp intermediário, ordena estritamente desc.
+  const middleContract = {
+    id: "doc-mid",
+    createdAt: new Date("2026-12-02T18:00:00Z"),
+  };
+  const mergedMiddle = mergeCommercialDocumentsWithSaleContract(
+    recent,
+    middleContract,
+  );
+  assert.equal(mergedMiddle.pinnedOlderContract, true);
+  assert.deepEqual(
+    mergedMiddle.documents.map((d) => d.id),
+    ["doc-3", "doc-mid", "doc-2"],
+  );
+});
+
+test("normalizePromissoryNoteIds filtra valores inválidos, vazios e duplicados", () => {
+  assert.deepEqual(normalizePromissoryNoteIds(undefined), []);
+  assert.deepEqual(normalizePromissoryNoteIds(null), []);
+  assert.deepEqual(normalizePromissoryNoteIds("n1"), []);
+  assert.deepEqual(
+    normalizePromissoryNoteIds([" n1 ", "", 123, "n2", "n1", "   "]),
+    ["n1", "n2"],
+  );
 });

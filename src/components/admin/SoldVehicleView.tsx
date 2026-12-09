@@ -59,6 +59,7 @@ export type SoldVehicleViewProps = {
   } | null;
   documents: SoldCommercialDoc[];
   documentsTotal?: number;
+  pinnedOlderContract?: boolean;
   costs: VehicleCost[];
   vehicleDocuments: VehicleDocument[];
   photos: ArchivePhotoItem[];
@@ -69,6 +70,7 @@ export function SoldVehicleView({
   sale,
   documents,
   documentsTotal,
+  pinnedOlderContract = false,
   costs,
   vehicleDocuments,
   photos,
@@ -281,8 +283,9 @@ export function SoldVehicleView({
       >
         {hasMoreDocs ? (
           <p className="mb-3 text-xs text-cream/80">
-            Exibindo os {documents.length} documentos mais recentes de{" "}
-            {totalDocs}.
+            {pinnedOlderContract
+              ? `Exibindo os ${documents.length - 1} documentos mais recentes e o último contrato desta venda (${documents.length} de ${totalDocs}).`
+              : `Exibindo os ${documents.length} documentos mais recentes de ${totalDocs}.`}
           </p>
         ) : null}
         {documents.length === 0 ? (

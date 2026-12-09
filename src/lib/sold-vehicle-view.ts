@@ -39,6 +39,46 @@ export type ReissuePreservedPromissory =
   | { status: "preserved"; payment: ContractPaymentItem }
   | { status: "blocked"; reason: string; amount: number };
 
+/**
+ * Mescla a lista recente de documentos comerciais com o último contrato da venda,
+ * mantendo ordem cronológica decrescente (`createdAt` desc, `id` desc) e sinalizando
+ * quando o contrato da venda precisou ser incluído fora da janela recente.
+ */
+export function mergeCommercialDocumentsWithSaleContract<
+  T extends { id: string; createdAt: Date },
+>(
+  recentDocs: T[],
+  saleLatestContract: T | null,
+): { documents: T[]; pinnedOlderContract: boolean } {
+  if (
+    !saleLatestContract ||
+    recentDocs.some((doc) => doc.id === saleLatestContract.id)
+  ) {
+    return { documents: recentDocs, pinnedOlderContract: false };
+  }
+  const documents = [...recentDocs, saleLatestContract].sort((a, b) => {
+    const timeDiff = b.createdAt.getTime() - a.createdAt.getTime();
+    if (timeDiff !== 0) return timeDiff;
+    return b.id.localeCompare(a.id);
+  });
+  return { documents, pinnedOlderContract: true };
+}
+
+/** Normaliza IDs de notas promissórias vindos do cliente antes de consultar o banco. */
+export function normalizePromissoryNoteIds(noteIds: unknown): string[] {
+  if (!Array.isArray(noteIds)) return [];
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+  for (const item of noteIds) {
+    if (typeof item !== "string") continue;
+    const trimmed = item.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    normalized.push(trimmed);
+  }
+  return normalized;
+}
+
 /** Ativa a visão própria "Carro vendido" quando o status é vendido ou já existe venda vinculada. */
 export function isSoldVehicleView(vehicle: {
   status: string;
@@ -175,6 +215,30 @@ export function findContractForSale(
       return false;
     }) ?? null
   );
+}
+
+/**
+ * Contrato anterior elegível para pré-preencher o formulário de reemissão:
+ * só reaproveita pagamentos/sinal/condições se a venda tiver comprador atual
+ * e o contrato mais recente da venda pertencer ao mesmo comprador (por customerId ou CPF).
+ * Se o comprador da venda mudou ou foi removido, retorna null para não vazar dados do comprador anterior.
+ */
+export function findPreviousContractForReissue(
+  sale: SaleContractMatchInput,
+  documents: SoldCommercialDoc[],
+): SoldCommercialDoc | null {
+  const saleCustomerId = sale.customerId ?? sale.customer?.id ?? null;
+  if (!saleCustomerId) return null;
+  const contract = findContractForSale(sale, documents);
+  if (!contract) return null;
+  if (contract.customerId) {
+    return contract.customerId === saleCustomerId ? contract : null;
+  }
+  const saleCpf = digitsOnly(sale.customer?.cpf);
+  if (saleCpf.length === 11 && digitsOnly(contract.cpf) === saleCpf) {
+    return contract;
+  }
+  return null;
 }
 
 /** Monta os pagamentos para reemissão preservando promissória vinculada ou bloqueando explicitamente. */

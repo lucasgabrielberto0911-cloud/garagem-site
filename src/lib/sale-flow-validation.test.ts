@@ -280,4 +280,19 @@ test("resolveHeldDeposit e hasReservationCustomerMismatch só aplicam sinal ao t
     hasReservationCustomerMismatch(vehicle, { id: "", name: "Manual", phone: "27999990003" }),
     true,
   );
+
+  // Validação de etapa e submit bloqueiam explicitamente quando há divergência de titular da reserva.
+  const mismatchDraft = {
+    vehicleId: "v1",
+    customer: { name: "João", phone: "(27) 99999-0002", cpf: "" },
+    total: 50000,
+    payments: [{ method: "pix" as const, amount: 50000 }],
+    commission: "",
+    hasReservationMismatch: true,
+  };
+  assert.match(
+    validateSaleStage(SALE_STAGE.vehicleCustomer, mismatchDraft) ?? "",
+    /reserva ativa pertence a outro comprador/i,
+  );
+  assert.equal(firstSaleProblem(mismatchDraft)?.stage, SALE_STAGE.vehicleCustomer);
 });

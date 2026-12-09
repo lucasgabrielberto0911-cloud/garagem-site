@@ -58,56 +58,85 @@ function Field({
 
 export function SaleContractReissue({
   saleId,
+  saleUpdatedAt,
   defaultOpen = false,
   autoFocusSummary = false,
   hasUnsavedSaleChanges = false,
+  onConsumeAutoOpen,
+  onOpenChange,
 }: {
   saleId: string;
+  saleUpdatedAt?: string;
   defaultOpen?: boolean;
   autoFocusSummary?: boolean;
   hasUnsavedSaleChanges?: boolean;
+  onConsumeAutoOpen?: () => void;
+  onOpenChange?: (open: boolean) => void;
 }) {
   const router = useRouter();
   const unsavedNoteId = useId();
   const promissoryBlockId = useId();
   const summaryRef = useRef<HTMLElement | null>(null);
-  const loadedSaleIdRef = useRef<string | null>(null);
+  const loadedVersionRef = useRef<string | null>(null);
   const autoFocusedRef = useRef(false);
+  const dirtyFieldsRef = useRef<Set<string>>(new Set());
+  const onConsumeAutoOpenRef = useRef(onConsumeAutoOpen);
+  onConsumeAutoOpenRef.current = onConsumeAutoOpen;
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
   const [open, setOpen] = useState(defaultOpen);
   const [ctx, setCtx] = useState<SaleContractContext | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
+  const [signalResetKey, setSignalResetKey] = useState(0);
+  const [pixResetKey, setPixResetKey] = useState(0);
   const [pending, start] = useTransition();
   const [message, setMessage] = useState("");
 
   useEffect(() => {
     if (defaultOpen) {
       setOpen(true);
+      onOpenChangeRef.current?.(true);
     }
   }, [defaultOpen]);
 
   useEffect(() => {
-    if (!autoFocusSummary || autoFocusedRef.current) return;
+    if (!autoFocusSummary || !open || autoFocusedRef.current) return;
     const target = summaryRef.current;
     if (!target) return;
     autoFocusedRef.current = true;
     target.scrollIntoView({ behavior: "smooth", block: "start" });
     target.focus();
+    onConsumeAutoOpenRef.current?.();
   }, [autoFocusSummary, open]);
 
   useEffect(() => {
-    if (!open || loadedSaleIdRef.current === saleId) return;
+    const versionKey = `${saleId}:${saleUpdatedAt ?? ""}`;
+    if (!open || loadedVersionRef.current === versionKey) return;
     let active = true;
     setLoading(true);
     setLoadError("");
     getSaleContractContext(saleId)
       .then((data) => {
         if (!active) return;
-        loadedSaleIdRef.current = saleId;
+        loadedVersionRef.current = versionKey;
         setCtx(data);
-        setSelectedCustomerId(data?.sale.customerId ?? "");
+        const nextCustomerId = data?.sale.customerId ?? "";
+        if (nextCustomerId || !dirtyFieldsRef.current.has("customerId")) {
+          setSelectedCustomerId(nextCustomerId);
+        }
+        if (!dirtyFieldsRef.current.has("legacySignalAmount")) {
+          setSignalResetKey((n) => n + 1);
+        }
+        if (
+          !data?.previousContract &&
+          !data?.hasSaleContract &&
+          !dirtyFieldsRef.current.has("legacyPaymentAmount_pix")
+        ) {
+          setPixResetKey((n) => n + 1);
+        }
       })
       .catch(() => {
         if (active) {
@@ -120,12 +149,13 @@ export function SaleContractReissue({
     return () => {
       active = false;
     };
-  }, [open, saleId]);
+  }, [open, saleId, saleUpdatedAt]);
 
   const sale = ctx?.sale;
   const reservation = ctx?.reservation ?? null;
   const documents = ctx?.documents ?? [];
   const documentsTotal = ctx?.documentsTotal ?? documents.length;
+  const pinnedOlderContract = Boolean(ctx?.pinnedOlderContract);
   const selectedReservation =
     reservation?.customerId === selectedCustomerId ? reservation : null;
   const previousContract = ctx?.previousContract ?? null;
@@ -201,8 +231,12 @@ export function SaleContractReissue({
         const result = await saveCommercial(ctx.vehicle.id, form);
         setMessage(result.message);
         if (result.ok) {
+          dirtyFieldsRef.current.clear();
           const refreshed = await getSaleContractContext(saleId);
           setCtx(refreshed);
+          setSignalResetKey((n) => n + 1);
+          setPixResetKey((n) => n + 1);
+          onConsumeAutoOpenRef.current?.();
           router.refresh();
         }
       } catch {
@@ -217,7 +251,11 @@ export function SaleContractReissue({
     <details
       id="contrato"
       open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      onToggle={(event) => {
+        const nextOpen = event.currentTarget.open;
+        setOpen(nextOpen);
+        onOpenChangeRef.current?.(nextOpen);
+      }}
       className="mt-5 border border-white/15 bg-asphalt/40"
     >
       <summary
@@ -258,12 +296,12 @@ export function SaleContractReissue({
               type="button"
               className={btn.outline}
               onClick={() => {
-                loadedSaleIdRef.current = null;
+                loadedVersionRef.current = null;
                 setLoadError("");
                 setLoading(true);
                 getSaleContractContext(saleId)
                   .then((data) => {
-                    loadedSaleIdRef.current = saleId;
+                    loadedVersionRef.current = `${saleId}:${saleUpdatedAt ?? ""}`;
                     setCtx(data);
                     setSelectedCustomerId(data?.sale.customerId ?? "");
                   })
@@ -290,7 +328,21 @@ export function SaleContractReissue({
               </p>
             ) : null}
 
-            <form onSubmit={handleSubmit} className="space-y-3">
+            <form
+              onSubmit={handleSubmit}
+              onChange={(event) => {
+                const target = event.target as EventTarget | null;
+                if (
+                  target &&
+                  "name" in target &&
+                  typeof target.name === "string" &&
+                  target.name
+                ) {
+                  dirtyFieldsRef.current.add(target.name);
+                }
+              }}
+              className="space-y-3"
+            >
               <fieldset disabled={pending} className="min-w-0 space-y-3">
                 <input type="hidden" name="operation" value="document" />
                 <input type="hidden" name="kind" value="contrato" />
@@ -300,7 +352,7 @@ export function SaleContractReissue({
                   value={moneyInput(sale.salePrice)}
                 />
                 <Field
-                  key={`signal-${selectedCustomerId}`}
+                  key={`signal-${signalResetKey}`}
                   label="Sinal já recebido (R$)"
                   name="legacySignalAmount"
                   value={moneyInput(
@@ -330,7 +382,21 @@ export function SaleContractReissue({
                   </>
                 ) : (
                   <CustomerSelect
-                    onChange={(id) => setSelectedCustomerId(id)}
+                    ariaLabel="Buscar cliente do contrato"
+                    onChange={(id) => {
+                      dirtyFieldsRef.current.add("customerId");
+                      setSelectedCustomerId(id);
+                      if (!dirtyFieldsRef.current.has("legacySignalAmount")) {
+                        setSignalResetKey((n) => n + 1);
+                      }
+                      if (
+                        !previousContract &&
+                        !hasSaleContract &&
+                        !dirtyFieldsRef.current.has("legacyPaymentAmount_pix")
+                      ) {
+                        setPixResetKey((n) => n + 1);
+                      }
+                    }}
                   />
                 )}
                 <fieldset className="space-y-2">
@@ -379,7 +445,7 @@ export function SaleContractReissue({
                           {label}
                         </label>
                         <Field
-                          key={`${id}-${selectedCustomerId}-${sale.salePrice}`}
+                          key={id === "pix" ? `pix-${pixResetKey}` : id}
                           label={`Valor · ${label}`}
                           name={`legacyPaymentAmount_${id}`}
                           value={
@@ -506,8 +572,9 @@ export function SaleContractReissue({
                 </p>
                 {documentsTotal > documents.length ? (
                   <p className="mb-2 text-xs text-cream/80">
-                    Exibindo os {documents.length} documentos mais recentes de{" "}
-                    {documentsTotal}.
+                    {pinnedOlderContract
+                      ? `Exibindo os ${documents.length - 1} documentos mais recentes e o último contrato desta venda (${documents.length} de ${documentsTotal}).`
+                      : `Exibindo os ${documents.length} documentos mais recentes de ${documentsTotal}.`}
                   </p>
                 ) : null}
                 <ul className="divide-y divide-white/10">

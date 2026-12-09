@@ -71,18 +71,19 @@ test("consulta clientes e reimprime notas antes da migration do admin", async ({
 test("venda recupera rascunho privado, etapa e foco após recarregar", async ({ page, audit }) => {
   await page.goto(`/admin/vendas/nova?veiculo=${audit.vehicleId}&cliente=${audit.customerId}`);
   await expect(page.getByRole("button", { name: "Continuar", exact: true })).toBeEnabled();
-  await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Cliente", exact: true })).toBeFocused();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Cliente");
   await page.getByLabel("Endereço", { exact: false }).fill("Rua Fictícia Não Persistida, 123");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Pagamento", exact: true })).toBeFocused();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Pagamento");
   await expect(page.getByRole("status").filter({ hasText: "Rascunho guardado" })).toBeVisible();
   const draft = await db.adminDraft.findFirstOrThrow({ where: { adminId: audit.adminId, key: { startsWith: "sale:" } } });
   expect(draft.photoUrls).toEqual([]);
   expect(JSON.stringify(draft.payload)).not.toMatch(/Rua Fictícia Não Persistida|27999990000|11144477735|"rg"|"customer"/);
   expect(draft.expiresAt.getTime() - draft.updatedAt.getTime()).toBeLessThanOrEqual(86400000);
   await page.reload();
+  await expect(page.getByRole("heading", { name: "Pagamento", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Voltar", exact: true }).click();
   await expect(page.getByLabel("Endereço", { exact: false })).toHaveValue("Rua Fictícia, 1");
-  await expect(page.getByRole("heading", { name: "Cliente", exact: true })).toBeFocused();
   const serialized = await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }));
   expect(serialized).not.toContain("Rua Fictícia Não Persistida");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
@@ -137,7 +138,7 @@ test("resposta perdida da emissão não duplica o lote; baixa pode ser retificad
 test("busca do assistente distingue sessão expirada de lista vazia", async ({ page, audit }) => {
   await page.route("**/api/admin/vendas/veiculos?**", route => route.fulfill({ status: 401, contentType: "application/json", body: "{}" }));
   await page.goto(`/admin/vendas/nova?cliente=${audit.customerId}`);
-  await page.getByRole("combobox").click();
+  await page.getByPlaceholder("Buscar veículo").click();
   await expect(page.getByRole("alert").filter({ hasText: "Sessão expirada" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Tentar novamente" })).toBeVisible();
 });

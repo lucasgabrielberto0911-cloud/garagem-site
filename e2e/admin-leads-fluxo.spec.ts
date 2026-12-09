@@ -343,20 +343,19 @@ test("veículo: cadastrar, editar, marcar vendido e manter ficha sem preço", as
   // A venda abre por navegação do App Router; o estado global de rede não indica prontidão da tela.
   await expect(page.getByPlaceholder("Buscar veículo", { exact: true }))
     .toHaveValue(`${vehicle.brand} ${vehicle.model} ${vehicle.yearModel}`);
-  await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(page.getByRole("heading", { name: "Cliente", exact: true })).toBeVisible();
-  await page.getByRole("combobox").click();
+  await page.getByPlaceholder("Buscar cliente", { exact: true }).click();
   await page.getByRole("option", { name: new RegExp(conta.prefixo) }).click();
   await page.getByRole("button", { name: "Continuar" }).click();
+  await expect(page.getByRole("heading", { name: "Pagamento", exact: true })).toBeVisible();
   await page.getByRole("button", { name: /À vista\/PIX/ }).click();
   await page.getByLabel("Valor total negociado").fill("85.900,00");
   await page.getByLabel("Valor", { exact: true }).fill("85.900,00");
   await page.getByLabel("Valor", { exact: true }).blur();
   await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(page.getByRole("heading", { name: "Vendedor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Revisar e gerar contrato", exact: true })).toBeVisible();
+  await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
   await page.getByLabel("Responsável comercial").fill(conta.prefixo);
   await page.getByLabel("Comissão (R$)").fill("0");
-  await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
   await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
   expect((await prisma.sale.findUniqueOrThrow({ where: { vehicleId: vehicle.id } })).customerId).toBe(customer.id);

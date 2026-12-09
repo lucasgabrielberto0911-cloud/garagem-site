@@ -17,6 +17,7 @@ export type SaleDraft = {
   total: number;
   payments: ContractPaymentItem[];
   commission: string;
+  hasReservationMismatch?: boolean;
 };
 
 export type StageProblem = { stage: number; message: string };
@@ -38,6 +39,9 @@ export function validateSaleStage(stage: number, draft: SaleDraft): string | nul
     if (!normalizeAdminPhone(draft.customer.phone)) return "Informe o telefone do comprador com DDD (10 ou 11 dígitos).";
     const cpf = digits(draft.customer.cpf);
     if (cpf && !isValidCpf(cpf)) return "CPF inválido. Confira os 11 dígitos ou deixe em branco.";
+    if (draft.hasReservationMismatch) {
+      return "A reserva ativa pertence a outro comprador. Cancele a reserva ou selecione o titular antes de continuar.";
+    }
     return null;
   }
   if (stage === SALE_STAGE.payment) return paymentProblem(draft.total, draft.payments);

@@ -47,6 +47,10 @@ export type SaleResultData = {
   receiptId?: string;
   proposalId?: string;
 };
+export type DuplicateCheckOutcome = {
+  duplicate: Customer | null;
+  aborted: boolean;
+};
 type MoneyField = {
   value: string;
   onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
@@ -272,7 +276,6 @@ export function VehicleCustomerStage({
   newCustomer,
   ids,
   duplicateCheckRef,
-  onCheckingDuplicateChange,
   onVehicleChange,
   onNewCustomerToggle,
   onCustomerPick,
@@ -284,8 +287,9 @@ export function VehicleCustomerStage({
   customer: Customer | null;
   newCustomer: boolean;
   ids: SaleIds;
-  duplicateCheckRef: React.MutableRefObject<(() => Promise<Customer | null>) | null>;
-  onCheckingDuplicateChange: (checking: boolean) => void;
+  duplicateCheckRef: React.MutableRefObject<
+    (() => Promise<DuplicateCheckOutcome>) | null
+  >;
   onVehicleChange: (item: VehicleOption | null) => void;
   onNewCustomerToggle: (checked: boolean) => void;
   onCustomerPick: (customer: Customer | null) => void;
@@ -297,57 +301,74 @@ export function VehicleCustomerStage({
   const [duplicate, setDuplicate] = useState<Customer | null>(null);
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const checkAbort = useRef<AbortController | null>(null);
-  const inFlightRef = useRef<{ key: string; promise: Promise<Customer | null> } | null>(
+  const inFlightRef = useRef<{
+    key: string;
+    promise: Promise<DuplicateCheckOutcome>;
+  } | null>(null);
+  const lastResultRef = useRef<{ key: string; found: Customer | null } | null>(
     null,
   );
-  const lastResultRef = useRef<{ key: string; found: Customer | null } | null>(null);
   const useExistingBtnRef = useRef<HTMLButtonElement | null>(null);
+  const customerRef = useRef(customer);
+  customerRef.current = customer;
+  const newCustomerRef = useRef(newCustomer);
+  newCustomerRef.current = newCustomer;
   const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
+
+  function cancelDuplicateCheck() {
+    checkAbort.current?.abort();
+    checkAbort.current = null;
+    inFlightRef.current = null;
+    lastResultRef.current = null;
+    setDuplicate(null);
+    setCheckingDuplicate(false);
+  }
 
   useEffect(() => {
     return () => {
       checkAbort.current?.abort();
-      onCheckingDuplicateChange(false);
     };
-  }, [onCheckingDuplicateChange]);
+  }, []);
 
   function checkDuplicateCustomer(
     phoneValue: string,
     cpfValue: string,
-  ): Promise<Customer | null> {
-    if (!newCustomer) return Promise.resolve(null);
+  ): Promise<DuplicateCheckOutcome> {
+    if (!newCustomerRef.current) {
+      return Promise.resolve({ duplicate: null, aborted: false });
+    }
     const queries = duplicateCustomerQueries({
       phone: phoneValue,
       cpf: cpfValue,
     });
     const key = queries.join("|");
     if (!key) {
-      checkAbort.current?.abort();
-      inFlightRef.current = null;
+      cancelDuplicateCheck();
       lastResultRef.current = { key: "", found: null };
-      setDuplicate(null);
-      setCheckingDuplicate(false);
-      onCheckingDuplicateChange(false);
-      return Promise.resolve(null);
+      return Promise.resolve({ duplicate: null, aborted: false });
     }
     if (inFlightRef.current?.key === key) {
       return inFlightRef.current.promise;
     }
     if (lastResultRef.current?.key === key) {
-      return Promise.resolve(lastResultRef.current.found);
+      return Promise.resolve({
+        duplicate: lastResultRef.current.found,
+        aborted: false,
+      });
     }
 
     checkAbort.current?.abort();
     const controller = new AbortController();
     checkAbort.current = controller;
     setCheckingDuplicate(true);
-    onCheckingDuplicateChange(true);
 
-    const promise = Promise.all(
+    const promise: Promise<DuplicateCheckOutcome> = Promise.all(
       queries.map((query) => searchCustomers(query, controller.signal)),
     )
       .then((lists) => {
-        if (controller.signal.aborted) return null;
+        if (controller.signal.aborted) {
+          return { duplicate: null, aborted: true };
+        }
         const candidates = mergeCustomerCandidates(lists);
         const found = findDuplicateCustomer(candidates, {
           phone: phoneValue,
@@ -355,11 +376,14 @@ export function VehicleCustomerStage({
         });
         lastResultRef.current = { key, found };
         setDuplicate(found);
-        return found;
+        return { duplicate: found, aborted: false };
       })
       .catch(() => {
+        if (controller.signal.aborted) {
+          return { duplicate: null, aborted: true };
+        }
         // Erro transitório na busca de duplicidade não bloqueia o preenchimento.
-        return null;
+        return { duplicate: null, aborted: false };
       })
       .finally(() => {
         if (inFlightRef.current?.key === key) {
@@ -367,7 +391,6 @@ export function VehicleCustomerStage({
         }
         if (!controller.signal.aborted) {
           setCheckingDuplicate(false);
-          onCheckingDuplicateChange(false);
         }
       });
 
@@ -375,19 +398,30 @@ export function VehicleCustomerStage({
     return promise;
   }
 
+  const runDuplicateCheckRef = useRef<() => Promise<DuplicateCheckOutcome>>(
+    async () => ({ duplicate: null, aborted: false }),
+  );
+  runDuplicateCheckRef.current = async () => {
+    const currentCustomer = customerRef.current;
+    if (!newCustomerRef.current || !currentCustomer) {
+      return { duplicate: null, aborted: false };
+    }
+    const outcome = await checkDuplicateCustomer(
+      currentCustomer.phone,
+      currentCustomer.cpf,
+    );
+    if (!outcome.aborted && outcome.duplicate) {
+      requestAnimationFrame(() => useExistingBtnRef.current?.focus());
+    }
+    return outcome;
+  };
+
   useEffect(() => {
-    duplicateCheckRef.current = async () => {
-      if (!newCustomer || !customer) return null;
-      const found = await checkDuplicateCustomer(customer.phone, customer.cpf);
-      if (found) {
-        requestAnimationFrame(() => useExistingBtnRef.current?.focus());
-      }
-      return found;
-    };
+    duplicateCheckRef.current = () => runDuplicateCheckRef.current();
     return () => {
       duplicateCheckRef.current = null;
     };
-  });
+  }, [duplicateCheckRef]);
 
   return (
     <>
@@ -405,8 +439,7 @@ export function VehicleCustomerStage({
           value={vehicle?.id ?? ""}
           selectedLabel={vehicle?.label ?? ""}
           onChange={(_, item) => {
-            setDuplicate(null);
-            lastResultRef.current = null;
+            cancelDuplicateCheck();
             onVehicleChange(item);
           }}
           loadOptions={searchVehicles}
@@ -428,9 +461,8 @@ export function VehicleCustomerStage({
             className="border border-brand/50 bg-brand/10 p-3 text-sm text-cream"
           >
             A reserva ativa pertence a{" "}
-            <strong>{vehicle.reservation.customerName}</strong>. O sinal da
-            reserva não será creditado a outro comprador; cancele a reserva ou
-            selecione o titular antes de concluir.
+            <strong>{vehicle.reservation.customerName}</strong>. Cancele a
+            reserva ou selecione o titular antes de continuar.
           </p>
         ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
@@ -461,8 +493,7 @@ export function VehicleCustomerStage({
             type="checkbox"
             checked={newCustomer}
             onChange={(e) => {
-              setDuplicate(null);
-              lastResultRef.current = null;
+              cancelDuplicateCheck();
               onNewCustomerToggle(e.target.checked);
             }}
           />
@@ -475,8 +506,7 @@ export function VehicleCustomerStage({
             value={customer?.id ?? ""}
             selectedLabel={customer?.label ?? ""}
             onChange={(_, item) => {
-              setDuplicate(null);
-              lastResultRef.current = null;
+              cancelDuplicateCheck();
               onCustomerPick(item);
             }}
             loadOptions={searchCustomers}
@@ -503,8 +533,7 @@ export function VehicleCustomerStage({
               value={formatPhoneBR(customer.phone)}
               onChange={(e) => {
                 const nextPhone = formatPhoneBR(e.target.value);
-                setDuplicate(null);
-                lastResultRef.current = null;
+                cancelDuplicateCheck();
                 onCustomerEdit({ ...customer, phone: nextPhone });
               }}
               onBlur={(e) =>
@@ -520,8 +549,7 @@ export function VehicleCustomerStage({
               value={formatCpfBR(customer.cpf)}
               onChange={(e) => {
                 const nextCpf = formatCpfBR(e.target.value);
-                setDuplicate(null);
-                lastResultRef.current = null;
+                cancelDuplicateCheck();
                 onCustomerEdit({ ...customer, cpf: nextCpf });
               }}
               onBlur={(e) =>
@@ -569,8 +597,7 @@ export function VehicleCustomerStage({
               className={`${btn.outline} shrink-0`}
               onClick={() => {
                 const match = duplicate;
-                setDuplicate(null);
-                lastResultRef.current = null;
+                cancelDuplicateCheck();
                 onUseExistingCustomer(match);
               }}
             >
@@ -736,9 +763,8 @@ export function PaymentStage({
           className="border border-brand/50 bg-brand/10 p-3 text-sm text-cream"
         >
           A reserva ativa pertence a{" "}
-          <strong>{vehicle.reservation.customerName}</strong>. O sinal da
-          reserva não é aplicado automaticamente a outro comprador; se houver
-          sinal deste cliente, informe o valor manualmente.
+          <strong>{vehicle.reservation.customerName}</strong>. Volte à etapa 1
+          para selecionar o titular ou cancele a reserva antes de concluir.
         </p>
       ) : null}
       <Control
@@ -1066,22 +1092,9 @@ export function ReviewStage({
 export function SaleResult({ result }: { result: SaleResultData }) {
   const [canShareFile, setCanShareFile] = useState(false);
   const [sharing, setSharing] = useState(false);
-  const [shareNote, setShareNote] = useState("");
-  const printFrameRef = useRef<HTMLIFrameElement | null>(null);
-  const printTimerRef = useRef<number | null>(null);
+  const [actionNote, setActionNote] = useState("");
   const pdfInline = (id: string) => `/api/admin/documentos/${id}?inline`;
   const pdfDownload = (id: string) => `/api/admin/documentos/${id}`;
-
-  function cleanupPrintFrame() {
-    if (printTimerRef.current !== null) {
-      window.clearTimeout(printTimerRef.current);
-      printTimerRef.current = null;
-    }
-    if (printFrameRef.current) {
-      printFrameRef.current.remove();
-      printFrameRef.current = null;
-    }
-  }
 
   useEffect(() => {
     try {
@@ -1098,50 +1111,26 @@ export function SaleResult({ result }: { result: SaleResultData }) {
     } catch {
       setCanShareFile(false);
     }
-    return () => {
-      cleanupPrintFrame();
-    };
   }, []);
 
   function handlePrint() {
-    cleanupPrintFrame();
     const url = pdfInline(result.contractId);
-    const frame = document.createElement("iframe");
-    frame.title = "Impressão do contrato";
-    frame.setAttribute("aria-hidden", "true");
-    frame.tabIndex = -1;
-    frame.style.position = "fixed";
-    frame.style.width = "0";
-    frame.style.height = "0";
-    frame.style.border = "0";
-    frame.src = url;
-    frame.onerror = () => {
-      cleanupPrintFrame();
-      window.open(url, "_blank", "noopener,noreferrer");
-    };
-    frame.onload = () => {
-      try {
-        const win = frame.contentWindow;
-        if (!win) throw new Error("no-window");
-        win.addEventListener("afterprint", () => cleanupPrintFrame(), {
-          once: true,
-        });
-        win.focus();
-        win.print();
-        printTimerRef.current = window.setTimeout(cleanupPrintFrame, 15_000);
-      } catch {
-        cleanupPrintFrame();
-        window.open(url, "_blank", "noopener,noreferrer");
-      }
-    };
-    printFrameRef.current = frame;
-    document.body.appendChild(frame);
+    const opened = window.open(url, "_blank", "noopener,noreferrer");
+    if (opened) {
+      setActionNote(
+        "Contrato aberto em nova aba. Use Ctrl+P ou o botão Imprimir do leitor de PDF.",
+      );
+    } else {
+      setActionNote(
+        "O navegador bloqueou a nova aba. Clique em “Abrir contrato (PDF)” e use o botão Imprimir do leitor.",
+      );
+    }
   }
 
-  async function handleShareWhatsApp() {
+  async function handleSharePdf() {
     if (!canShareFile || sharing) return;
     setSharing(true);
-    setShareNote("");
+    setActionNote("");
     try {
       const response = await fetch(pdfDownload(result.contractId));
       if (!response.ok) throw new Error("Não foi possível baixar o contrato.");
@@ -1155,7 +1144,7 @@ export function SaleResult({ result }: { result: SaleResultData }) {
       });
     } catch (error) {
       if (error instanceof Error && error.name !== "AbortError") {
-        setShareNote("Não foi possível compartilhar o arquivo neste navegador.");
+        setActionNote("Não foi possível compartilhar o arquivo neste navegador.");
       }
     } finally {
       setSharing(false);
@@ -1186,10 +1175,10 @@ export function SaleResult({ result }: { result: SaleResultData }) {
             type="button"
             className={btn.outline}
             disabled={sharing}
-            title="Abre o menu de compartilhamento do aparelho para escolher o destinatário"
-            onClick={() => void handleShareWhatsApp()}
+            title="Abre o menu de compartilhamento do aparelho para escolher o aplicativo ou destinatário"
+            onClick={() => void handleSharePdf()}
           >
-            {sharing ? "Preparando PDF…" : "Compartilhar PDF (WhatsApp)"}
+            {sharing ? "Preparando PDF…" : "Compartilhar PDF"}
           </button>
         ) : null}
         {result.receiptId && (
@@ -1222,9 +1211,9 @@ export function SaleResult({ result }: { result: SaleResultData }) {
           Ver venda
         </a>
       </div>
-      {shareNote ? (
-        <p role="status" className="text-sm text-muted">
-          {shareNote}
+      {actionNote ? (
+        <p role="status" aria-live="polite" className="text-sm text-muted">
+          {actionNote}
         </p>
       ) : null}
     </div>

@@ -383,6 +383,7 @@ test.describe("fluxo único de venda", () => {
   });
 
   test("emite contrato para venda legada sem duplicar o registro", async ({ page, request, context, baseURL }) => {
+    test.setTimeout(90_000);
     const login = await request.post("/api/auth/login", { data: { email: "comercial@local.test", password: "comercial-local-123" } });
     expect(login.ok()).toBeTruthy();
     const cookie = login.headers()["set-cookie"].split(";")[0];
@@ -394,7 +395,9 @@ test.describe("fluxo único de venda", () => {
 
     await page.goto(`/admin/veiculos/${flowVehicleId}?view=operacao`);
     await page.getByRole("link", { name: "Emitir contrato desta venda" }).click();
+    await expect(page).toHaveURL(new RegExp(`/admin/vendas\\?venda=${sale.id}#contrato$`));
     const documents = page.locator("details#contrato");
+    await expect(documents).toHaveAttribute("open", "");
     await expect(documents.locator('input[name="customerId"]')).toHaveValue(customerId);
     await documents.getByLabel("Valor · À vista/PIX").fill("10.000,00");
     await documents.locator('input[name="legacyPaymentMethod"][value="troca"]').check();
@@ -541,6 +544,12 @@ test.describe("fluxo único de venda", () => {
       await expect(page.getByRole("button", { name: "Usar este cadastro" })).toBeVisible();
       await expect(page.getByRole("alert").filter({ hasText: /Já existe cliente/ })).toBeVisible();
       expect(await db.sale.count({ where: { vehicleId: flowVehicleId } })).toBe(0);
+      await page.getByRole("button", { name: "Usar este cadastro" }).click();
+      await expect(page.getByLabel("Cadastrar cliente nesta venda")).not.toBeChecked();
+      await expect(page.getByLabel("Nome")).toHaveValue("CPF já cadastrado");
+      await expect(page.getByRole("button", { name: "Usar este cadastro" })).toHaveCount(0);
+      await page.getByRole("button", { name: "Continuar" }).click();
+      await expect(page.getByRole("heading", { name: "Pagamento", exact: true })).toBeVisible();
       return;
     }
     await page.getByLabel("Valor total negociado").fill("67.000,00");

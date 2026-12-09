@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  canPersistSaleDraft,
   resolveRestoredSaleStage,
   restoreSaleDraftState,
   safeAdminDraftPayload,
@@ -150,4 +151,67 @@ test("restoreSaleDraftState volta para etapa 0 se o veículo salvo não estiver 
   assert.equal(restored.customer?.id, "cust-1");
   assert.equal(restored.stage, 0);
   assert.equal(restored.seller, "Carlos");
+});
+
+test("canPersistSaleDraft bloqueia gravação quando restore falhou ou rascunho não está pronto", () => {
+  assert.equal(
+    canPersistSaleDraft({
+      ready: false,
+      restoreFailed: true,
+      closed: false,
+      snapshot: '{"stage":0}',
+      saved: "",
+    }),
+    false,
+  );
+  assert.equal(
+    canPersistSaleDraft({
+      ready: true,
+      restoreFailed: true,
+      closed: false,
+      snapshot: '{"stage":0}',
+      saved: "",
+    }),
+    false,
+  );
+  assert.equal(
+    canPersistSaleDraft({
+      ready: false,
+      restoreFailed: false,
+      closed: false,
+      snapshot: '{"stage":0}',
+      saved: "",
+    }),
+    false,
+  );
+  assert.equal(
+    canPersistSaleDraft({
+      ready: true,
+      restoreFailed: false,
+      closed: true,
+      snapshot: '{"stage":1}',
+      saved: '{"stage":0}',
+    }),
+    false,
+  );
+  assert.equal(
+    canPersistSaleDraft({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      snapshot: '{"stage":0}',
+      saved: '{"stage":0}',
+    }),
+    false,
+  );
+  assert.equal(
+    canPersistSaleDraft({
+      ready: true,
+      restoreFailed: false,
+      closed: false,
+      snapshot: '{"stage":1}',
+      saved: '{"stage":0}',
+    }),
+    true,
+  );
 });

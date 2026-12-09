@@ -13,7 +13,10 @@ import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { editListingGapLine } from "@/lib/stock-quality";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { shouldRenderSoldVehicleView } from "@/lib/sold-vehicle-view";
+import {
+  mergeCommercialDocumentsWithSaleContract,
+  shouldRenderSoldVehicleView,
+} from "@/lib/sold-vehicle-view";
 import { vehicleCategoryLabel } from "@/lib/vehicle-accessories";
 import { vehicleLocationLabel } from "@/lib/vehicle-location";
 import { CONSIGNED_LABEL } from "@/lib/vehicle-ops";
@@ -154,11 +157,11 @@ export default async function EditVehiclePage({
           : Promise.resolve(null),
       ]);
 
-    const mergedRawDocs =
-      saleLatestContract &&
-      !soldCommercialDocs.some((doc) => doc.id === saleLatestContract.id)
-        ? [...soldCommercialDocs, saleLatestContract]
-        : soldCommercialDocs;
+    const { documents: mergedRawDocs, pinnedOlderContract } =
+      mergeCommercialDocumentsWithSaleContract(
+        soldCommercialDocs,
+        saleLatestContract,
+      );
 
     const commercialDocs = mergedRawDocs.map((d) => {
       const snapshot = d.snapshot as {
@@ -212,6 +215,7 @@ export default async function EditVehiclePage({
         sale={vehicle.sale}
         documents={commercialDocs}
         documentsTotal={soldCommercialTotal}
+        pinnedOlderContract={pinnedOlderContract}
         costs={costs}
         vehicleDocuments={documents}
         photos={vehicle.photos.map(({ id, url, thumbnailUrl }) => ({

@@ -241,8 +241,11 @@ export function SalesManager({
   const [contractAutoOpenSaleId, setContractAutoOpenSaleId] = useState<
     string | null
   >(null);
+  const [contractPanelOpen, setContractPanelOpen] = useState(false);
   const [deepLinkNotice, setDeepLinkNotice] = useState("");
   const autoOpenedSaleRef = useRef<string | null>(null);
+  const editingIdRef = useRef<string | null>(null);
+  editingIdRef.current = editingId;
 
   const isEditing = editingId !== null;
   const isHistorical = source === "historica";
@@ -303,7 +306,18 @@ export function SalesManager({
   }
 
   useEffect(() => {
-    setRows(sales.map(hydrateSale));
+    const incoming = sales.map(hydrateSale);
+    setRows((current) => {
+      const currentEditingId = editingIdRef.current;
+      if (
+        currentEditingId &&
+        !incoming.some((item) => item.id === currentEditingId)
+      ) {
+        const preserved = current.find((item) => item.id === currentEditingId);
+        if (preserved) return [preserved, ...incoming];
+      }
+      return incoming;
+    });
     setTotal(salesTotal);
     setPage(1);
   }, [sales, salesTotal]);
@@ -398,6 +412,7 @@ export function SalesManager({
   function resetForm() {
     setEditingId(null);
     setContractAutoOpenSaleId(null);
+    setContractPanelOpen(false);
     setSource("estoque");
     setVehicleId("");
     setPickedVehicle(null);
@@ -435,6 +450,7 @@ export function SalesManager({
     setDirty(false);
     setOpen(true);
     setEditingId(sale.id);
+    setContractPanelOpen(Boolean(options?.preserveContractAutoOpen));
     if (!options?.preserveContractAutoOpen) {
       setContractAutoOpenSaleId(null);
     }
@@ -536,10 +552,29 @@ export function SalesManager({
       if (result.ok) {
         toast.success(result.message);
         setDirty(false);
-        form.reset();
-        resetForm();
-        setOpen(false);
-        router.refresh();
+        if (isEditing && editingId && contractPanelOpen) {
+          try {
+            const refreshed = await getAdminSaleById(editingId);
+            if (refreshed) {
+              const hydrated = hydrateSale(refreshed);
+              setRows((current) =>
+                current.some((item) => item.id === hydrated.id)
+                  ? current.map((item) =>
+                      item.id === hydrated.id ? hydrated : item,
+                    )
+                  : [hydrated, ...current],
+              );
+            }
+          } catch {
+            // Mantém o card aberto; router.refresh() abaixo sincroniza a lista.
+          }
+          router.refresh();
+        } else {
+          form.reset();
+          resetForm();
+          setOpen(false);
+          router.refresh();
+        }
       } else {
         toast.error(result.message);
       }
@@ -915,11 +950,14 @@ export function SalesManager({
           </form>
           {isEditing && !isHistorical && editingSale ? (
             <SaleContractReissue
-              key={`${editingSale.id}:${editingSale.updatedAt.toString()}`}
+              key={editingSale.id}
               saleId={editingSale.id}
+              saleUpdatedAt={new Date(editingSale.updatedAt).toISOString()}
               defaultOpen={contractAutoOpenSaleId === editingSale.id}
               autoFocusSummary={contractAutoOpenSaleId === editingSale.id}
               hasUnsavedSaleChanges={dirty}
+              onConsumeAutoOpen={() => setContractAutoOpenSaleId(null)}
+              onOpenChange={setContractPanelOpen}
             />
           ) : null}
         </Card>
