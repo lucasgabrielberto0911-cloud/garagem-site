@@ -3,6 +3,7 @@
 import { ActionSheetButton, ActionSheetLink } from "@/components/admin/ActionSheet";
 import { IconCash, IconCheck, IconClipboard, IconCopy, IconExternal, IconPencil, IconStar, IconTrash } from "@/components/admin/icons";
 import { ADMIN_CARD_OVERFLOW_ACTIONS, adminCardOverflowStatuses, adminCardShowsSoldAction, type AdminCardOverflowAction } from "@/lib/admin-list";
+import { SIMPLE_SOLD_LABEL } from "@/lib/admin-quick-price";
 import { MAX_FEATURED_PINS, canEnableFeatured } from "@/lib/featured";
 import { vehiclePath } from "@/lib/vehicle-slug";
 import type { VehicleRow } from "@/components/admin/VehiclesTable";
@@ -84,15 +85,15 @@ export function SheetActions({
         <>
           <ActionSheetButton
             icon={<IconCheck className="h-4 w-4" />}
-            label="Marcar como vendido"
-            hint="Sem comprador, preço ou registro de faturamento"
+            label={SIMPLE_SOLD_LABEL}
+            hint="Não gera contrato, comprador nem faturamento"
             disabled={busy}
             onClick={run(onMarkSoldSimple)}
           />
           <ActionSheetButton
             icon={<IconCash className="h-4 w-4" />}
             label="Registrar venda completa"
-            hint="Abre o formulário atual de venda"
+            hint="Abre o assistente de venda com contrato"
             disabled={busy}
             onClick={run(onMarkSold)}
           />

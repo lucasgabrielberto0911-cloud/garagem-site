@@ -71,16 +71,15 @@ test("reserva, avaliação e fluxo único geram venda, contrato e recibo", async
 
   await page.goto(`/admin/vendas/nova?veiculo=${vehicleId}`);
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "Continuar" }).click();
-  await expect(page.getByRole("combobox")).toHaveValue("Cliente Comercial E2E · 27999990000");
+  await expect(page.getByPlaceholder("Buscar cliente")).toHaveValue("Cliente Comercial E2E · 27999990000");
   await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByLabel("Valor total negociado").fill("55.100,00");
   await page.getByRole("button", { name: /À vista\/PIX/ }).click();
   await page.getByLabel("Valor", { exact: true }).fill("54.100,00");
   await page.getByRole("button", { name: "Continuar" }).click();
+  await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
   await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
   await page.getByLabel("Comissão (R$)").fill("0");
-  await page.getByRole("button", { name: "Continuar" }).click();
   await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
   await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
   const sale = await db.sale.findUniqueOrThrow({ where: { vehicleId } });
@@ -148,16 +147,15 @@ test.describe("fluxo único de venda", () => {
     await page.goto(`/admin/vendas/nova?veiculo=${flowVehicleId}`);
     await page.waitForLoadState("networkidle");
     await page.getByRole("button", { name: "Continuar" }).click();
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByLabel("Valor total negociado").fill("60.000,00");
     await page.getByRole("button", { name: "Houve sinal" }).click();
     await page.getByLabel("Valor do sinal").fill("5.000,00");
     await page.getByRole("button", { name: /À vista\/PIX/ }).click();
     await page.getByLabel("Valor", { exact: true }).fill("55.000,00");
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
     await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
     await page.getByLabel("Comissão (R$)").fill("0");
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
     await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
     const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
@@ -197,8 +195,8 @@ test.describe("fluxo único de venda", () => {
     await db.vehicle.update({ where: { id: flowVehicleId }, data: { status: "vendido" } });
 
     await page.goto(`/admin/veiculos/${flowVehicleId}?view=operacao`);
-    const documents = page.locator("details").filter({ has: page.locator("summary", { hasText: "Contratos e recibos gerados" }) });
-    await documents.locator("summary").click();
+    await page.getByRole("link", { name: "Emitir contrato desta venda" }).click();
+    const documents = page.locator("details#contrato");
     await expect(documents.locator('input[name="customerId"]')).toHaveValue(customerId);
     await documents.locator('input[name="legacyPaymentMethod"][value="pix"]').uncheck();
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
@@ -218,8 +216,8 @@ test.describe("fluxo único de venda", () => {
     await db.vehicle.update({ where: { id: flowVehicleId }, data: { status: "vendido" } });
 
     await page.goto(`/admin/veiculos/${flowVehicleId}?view=operacao`);
-    const documents = page.locator("details").filter({ has: page.locator("summary", { hasText: "Contratos e recibos gerados" }) });
-    await documents.locator("summary").click();
+    await page.getByRole("link", { name: "Emitir contrato desta venda" }).click();
+    const documents = page.locator("details#contrato");
     await documents.locator('input[name="legacySignalAmount"]').fill("5.000,00");
     await documents.locator('input[name="legacyPaymentAmount_pix"]').fill("55.000,00");
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
@@ -242,14 +240,13 @@ test.describe("fluxo único de venda", () => {
 
     await page.goto(`/admin/vendas/nova?veiculo=${flowVehicleId}`);
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: "Continuar" }).click();
-    await expect(page.getByRole("combobox")).toHaveValue("Cliente corrigido E2E · 27988887777");
+    await expect(page.getByPlaceholder("Buscar cliente")).toHaveValue("Cliente corrigido E2E · 27988887777");
     await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.getByText("Soma informada: R$ 60.000,00 · Total: R$ 60.000,00")).toBeVisible();
     await page.getByRole("button", { name: "Continuar" }).click();
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
     await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
     await page.getByLabel("Comissão (R$)").fill("0");
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
     await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
     expect((await db.sale.findUniqueOrThrow({ where: { vehicleId: flowVehicleId } })).salePrice).toBe(60000);
@@ -268,8 +265,8 @@ test.describe("fluxo único de venda", () => {
     await db.sale.update({ where: { id: sale.id }, data: { salePrice: 55000 } });
 
     await page.goto(`/admin/veiculos/${flowVehicleId}?view=operacao`);
-    const documents = page.locator("details").filter({ has: page.locator("summary", { hasText: "Contratos e recibos gerados" }) });
-    await documents.locator("summary").click();
+    await page.getByRole("link", { name: "Gerar nova versão do contrato" }).click();
+    const documents = page.locator("details#contrato");
     await expect(documents.getByRole("button", { name: "Emitir nova versão do contrato" })).toBeVisible();
     await documents.getByLabel("Valor · À vista/PIX").fill("55.000,00");
     await documents.getByRole("button", { name: "Emitir nova versão do contrato" }).click();
@@ -289,8 +286,7 @@ test.describe("fluxo único de venda", () => {
     await page.locator(`a[href="/admin/vendas/nova?veiculo=${flowVehicleId}"]`).click();
     await expect(page).toHaveURL(new RegExp(`/admin/vendas/nova\\?veiculo=${flowVehicleId}`));
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: "Continuar" }).click();
-    const customerSearch = page.getByRole("combobox");
+    const customerSearch = page.getByPlaceholder("Buscar cliente");
     await customerSearch.click();
     await page.getByRole("option", { name: /Cliente Comercial E2E/ }).click();
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -300,10 +296,9 @@ test.describe("fluxo único de venda", () => {
     await page.getByLabel("Valor", { exact: true }).fill("67.000,00");
     await page.getByLabel("Valor", { exact: true }).blur();
     await page.getByRole("button", { name: "Continuar" }).click();
-    await expect(page.getByRole("heading", { name: "Vendedor" })).toBeVisible();
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
     await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
     await page.getByLabel("Comissão (R$)").fill("0");
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
     await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
     const sale = await db.sale.findUniqueOrThrow({ where: { vehicleId: flowVehicleId } });
@@ -327,8 +322,7 @@ test.describe("fluxo único de venda", () => {
       await context.addCookies([{ name: "session", value: cookie.slice("session=".length), url: baseURL!, httpOnly: true, sameSite: "Lax" }]);
       await page.goto(`/admin/vendas/nova?veiculo=${flowVehicleId}`);
       await page.waitForLoadState("networkidle");
-      await page.getByRole("button", { name: "Continuar" }).click();
-      await page.getByRole("combobox").click();
+      await page.getByPlaceholder("Buscar cliente").click();
       await page.getByRole("option", { name: /Cliente Comercial E2E/ }).click();
       await page.getByRole("button", { name: "Continuar" }).click();
       await expect(page.getByLabel("Valor do sinal", { exact: true })).toHaveCount(0);
@@ -343,9 +337,9 @@ test.describe("fluxo único de venda", () => {
       await page.getByLabel("Valor financiado").fill(withSignal ? "45.000,00" : "50.000,00");
       await page.getByLabel("Número de parcelas").fill("24");
       await page.getByRole("button", { name: "Continuar" }).click();
+      await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
       await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
       await page.getByLabel("Comissão (R$)").fill("0");
-      await page.getByRole("button", { name: "Continuar" }).click();
       await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
       await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
       const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
@@ -372,7 +366,6 @@ test.describe("fluxo único de venda", () => {
     await page.waitForLoadState("networkidle");
     await page.locator('input[placeholder="Buscar veículo"]').fill("Corolla Fluxo E2E");
     await page.getByRole("option", { name: /Corolla Fluxo E2E/ }).click();
-    await page.getByRole("button", { name: "Continuar" }).click();
     await expect(page.locator('input[name="customer"]')).toHaveValue(customerId);
     await expect(page.getByLabel("RG")).toHaveValue("MG-12.345.678");
     await page.getByRole("button", { name: "Continuar" }).click();
@@ -381,10 +374,9 @@ test.describe("fluxo único de venda", () => {
     await page.getByLabel("Valor", { exact: true }).fill("67.000,00");
     await page.getByLabel("Valor", { exact: true }).blur();
     await page.getByRole("button", { name: "Continuar" }).click();
-    await expect(page.getByRole("heading", { name: "Vendedor" })).toBeVisible();
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
     await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
     await page.getByLabel("Comissão (R$)").fill("0");
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
     await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
     expect((await db.sale.findUniqueOrThrow({ where: { vehicleId: flowVehicleId } })).customerId).toBe(customerId);
@@ -401,8 +393,8 @@ test.describe("fluxo único de venda", () => {
     await db.vehicle.update({ where: { id: flowVehicleId }, data: { status: "vendido" } });
 
     await page.goto(`/admin/veiculos/${flowVehicleId}?view=operacao`);
-    const documents = page.locator("details").filter({ has: page.locator("summary", { hasText: "Contratos e recibos gerados" }) });
-    await documents.locator("summary").click();
+    await page.getByRole("link", { name: "Emitir contrato desta venda" }).click();
+    const documents = page.locator("details#contrato");
     await expect(documents.locator('input[name="customerId"]')).toHaveValue(customerId);
     await documents.getByLabel("Valor · À vista/PIX").fill("10.000,00");
     await documents.locator('input[name="legacyPaymentMethod"][value="troca"]').check();
@@ -434,7 +426,6 @@ test.describe("fluxo único de venda", () => {
     await db.vehicleReservation.create({ data: { vehicleId: flowVehicleId, customerId: otherCustomerId, deposit: 8000, expiresAt: new Date(Date.now() + 86400000), status: "ativa" } });
 
     await page.reload();
-    await documents.locator("summary").click();
     await expect(documents.locator('input[name="customerId"]')).toHaveValue(customerId);
     await expect(documents.getByLabel("Valor · À vista/PIX")).toHaveValue("67.000,00");
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
@@ -446,7 +437,6 @@ test.describe("fluxo único de venda", () => {
     const manualReceipt = await db.commercialDocument.create({ data: { vehicleId: flowVehicleId, kind: "recibo", snapshot: { saleId: sale.id, customerId, amount: 5000, total: 67000, payment: "Sinal", payments: [{ method: "sinal", amount: 5000 }] } } });
     await db.commercialDocument.create({ data: { vehicleId: flowVehicleId, kind: "contrato", snapshot: { saleId: sale.id, customer: "Cliente Comercial E2E", cpf: "111.444.777-35", total: 67000, conditions: "Entrega até 30/10/2026", signal: { amount: 5000, receiptId: String(manualReceipt.number), date: new Date().toISOString() }, payments: [{ method: "sinal", amount: 5000 }, { method: "troca", amount: 20000, tradeVehicle: "Palio", tradePlate: "ABC1D23" }, { method: "financiamento", amount: 37000, bank: "Banco de teste", downPayment: 5000, installments: 24, installmentAmount: 2500 }] } } });
     await page.reload();
-    await documents.locator("summary").click();
     await expect(documents.getByLabel("Sinal já recebido (R$)")).toHaveValue("5.000,00");
     await expect(documents.getByLabel("Valor · Troca")).toHaveValue("20.000,00");
     await expect(documents.getByLabel("Veículo/descrição da troca")).toHaveValue("Palio");
@@ -468,7 +458,6 @@ test.describe("fluxo único de venda", () => {
 
     await db.vehicleReservation.updateMany({ where: { vehicleId: flowVehicleId, customerId, status: "convertida" }, data: { status: "cancelada" } });
     await page.reload();
-    await documents.locator("summary").click();
     await documents.getByLabel("Sinal já recebido (R$)").fill("0,00");
     await documents.locator('input[name="legacyPaymentMethod"][value="troca"]').uncheck();
     await documents.locator('input[name="legacyPaymentMethod"][value="financiamento"]').uncheck();
@@ -482,14 +471,12 @@ test.describe("fluxo único de venda", () => {
     expect(noSignalContract.snapshot).toMatchObject({ conditions: "Entrega até 31/10/2026", payments: [{ method: "pix", amount: 67000 }] });
     expect(noSignalContract.snapshot).not.toHaveProperty("signal");
     await page.reload();
-    await documents.locator("summary").click();
     await expect(documents.getByLabel("Sinal já recebido (R$)")).toHaveValue("0,00");
     await expect(documents.getByLabel("Valor · À vista/PIX")).toHaveValue("67.000,00");
 
     await db.vehicleReservation.updateMany({ where: { vehicleId: flowVehicleId, customerId: otherCustomerId, status: "ativa" }, data: { status: "cancelada" } });
     await db.sale.update({ where: { id: sale.id }, data: { customerId: otherCustomerId } });
     await page.reload();
-    await documents.locator("summary").click();
     await expect(documents.locator('input[name="customerId"]')).toHaveValue(otherCustomerId);
     await expect(documents.getByLabel("Sinal já recebido (R$)")).toHaveValue("0,00");
     await expect(documents.getByLabel("Valor · À vista/PIX")).toHaveValue("");
@@ -507,7 +494,6 @@ test.describe("fluxo único de venda", () => {
     await db.sale.update({ where: { id: sale.id }, data: { customerId: null } });
     await db.vehicleReservation.create({ data: { vehicleId: flowVehicleId, customerId: otherCustomerId, deposit: 8000, expiresAt: new Date(Date.now() + 86400000), status: "ativa" } });
     await page.reload();
-    await documents.locator("summary").click();
     await documents.getByRole("combobox").click();
     await page.getByRole("option", { name: /Cliente Comercial E2E/ }).click();
     await expect(documents.getByLabel("Sinal já recebido (R$)")).toHaveValue("0,00");
@@ -534,9 +520,8 @@ test.describe("fluxo único de venda", () => {
     await db.adminDraft.deleteMany({ where: { adminId: actor.id, key: `sale:${flowVehicleId}:any` } });
     await page.goto(`/admin/vendas/nova?veiculo=${flowVehicleId}`);
     await page.waitForLoadState("networkidle");
-    await page.getByRole("button", { name: "Continuar" }).click();
     if (useNewCustomer) {
-      await page.getByRole("combobox").click();
+      await page.getByPlaceholder("Buscar cliente").click();
       await page.getByRole("option", { name: /Cliente Comercial E2E/ }).click();
       await expect(page.getByRole("listbox")).toHaveCount(0);
       await expect(page.getByLabel("RG")).toHaveValue("MG-12.345.678");
@@ -546,7 +531,7 @@ test.describe("fluxo único de venda", () => {
       await page.getByLabel("Nome").fill("Novo comprador");
       await page.getByLabel("Telefone").fill("27988887777");
     } else {
-      await page.getByRole("combobox").click();
+      await page.getByPlaceholder("Buscar cliente").click();
       await page.getByRole("option", { name: /Cliente Comercial E2E/ }).click();
       await page.getByLabel("CPF").fill("529.982.247-25");
     }
@@ -557,10 +542,9 @@ test.describe("fluxo único de venda", () => {
     await page.getByLabel("Valor", { exact: true }).fill("67.000,00");
     await page.getByLabel("Valor", { exact: true }).blur();
     await page.getByRole("button", { name: "Continuar" }).click();
-    await expect(page.getByRole("heading", { name: "Vendedor" })).toBeVisible();
+    await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
     await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
     await page.getByLabel("Comissão (R$)").fill("0");
-    await page.getByRole("button", { name: "Continuar" }).click();
     await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
     await expect(page.getByText("Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", { exact: true })).toHaveRole("alert");
     expect(await db.sale.count({ where: { vehicleId: flowVehicleId } })).toBe(0);

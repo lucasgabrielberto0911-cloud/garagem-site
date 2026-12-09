@@ -5,6 +5,10 @@ export function saleDraftFields(value: unknown) {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const money = (value: unknown) => typeof value === "string" && /^[\d.,\s]*$/.test(value) ? value : "";
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
+  const seller =
+    typeof source.seller === "string"
+      ? source.seller.replace(/[\r\n]+/g, " ").trim().slice(0, 80)
+      : "";
   const payments: ContractPaymentItem[] = [];
   if (Array.isArray(source.payments)) for (const item of source.payments) {
     if (!item || typeof item !== "object" || !CONTRACT_PAYMENT_METHODS.some(method => method.id === item.method)) continue;
@@ -24,11 +28,21 @@ export function saleDraftFields(value: unknown) {
   }
   return {
     vehicleId: id(source.vehicleId), customerId: id(source.customerId),
-    stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(4, Math.max(0, source.stage)) : 0,
-    total: money(source.total), commission: money(source.commission),
+    stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
+    total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
     payments,
   };
+}
+
+/** Etapa segura ao restaurar um rascunho: só avança se veículo e comprador foram restaurados. */
+export function resolveRestoredSaleStage(
+  savedStage: number,
+  hasVehicle: boolean,
+  hasCustomer: boolean,
+): number {
+  if (!hasVehicle || !hasCustomer) return 0;
+  return Number.isInteger(savedStage) ? Math.min(2, Math.max(0, savedStage)) : 0;
 }
 
 /** Também protege a leitura de rascunhos gravados por versões anteriores. */

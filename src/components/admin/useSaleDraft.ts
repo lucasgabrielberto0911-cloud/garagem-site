@@ -5,7 +5,7 @@ import { saleDraftFields } from "@/lib/sale-draft";
 import { useUnsavedChangesWarning } from "./useUnsavedChangesWarning";
 
 /** Reaproveita rascunhos privados do admin: sessão autenticada, versão e retenção de 24h. */
-export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFields>, restore: (value: ReturnType<typeof saleDraftFields>) => void) {
+export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFields>, restore: (value: ReturnType<typeof saleDraftFields>) => void | Promise<void>) {
   const [ready, setReady] = useState(false);
   const [status, setStatus] = useState("Carregando rascunho…");
   const [pending, setPending] = useState(false);
@@ -25,7 +25,8 @@ export function useSaleDraft(key: string, value: ReturnType<typeof saleDraftFiel
       if (!active) return;
       if (draft?.payload?.fields) {
         const fields = saleDraftFields(draft.payload.fields);
-        restoreFields(fields);
+        await restoreFields(fields);
+        if (!active) return;
         version.current = draft.updatedAt;
         saved.current = JSON.stringify(fields);
         setStatus("Rascunho recuperado. Confira os dados antes de concluir.");

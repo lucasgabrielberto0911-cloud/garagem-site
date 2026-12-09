@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstSaleProblem, SALE_STAGE, validateSaleStage } from "./sale-flow-validation";
-import type { SaleDraft } from "./sale-flow-validation";
+import {
+  computeRemainingForPayment,
+  findDuplicateCustomer,
+  firstSaleProblem,
+  missingContractFields,
+  SALE_STAGE,
+  validateSaleStage,
+  type SaleDraft,
+} from "./sale-flow-validation";
 
 const ok: SaleDraft = {
   vehicleId: "v1",
@@ -10,44 +17,167 @@ const ok: SaleDraft = {
   payments: [{ method: "pix", amount: 50000 }],
   commission: "",
 };
-const stage = (n: number, patch: Partial<SaleDraft> = {}) => validateSaleStage(n, { ...ok, ...patch });
+const stage = (n: number, patch: Partial<SaleDraft> = {}) =>
+  validateSaleStage(n, { ...ok, ...patch });
 
-test("rascunho completo não tem problema em nenhuma etapa", () => {
+test("rascunho completo não tem problema em nenhuma das 3 etapas", () => {
   assert.equal(firstSaleProblem(ok), null);
 });
 
-test("veículo é obrigatório", () => {
-  assert.match(stage(SALE_STAGE.vehicle, { vehicleId: "" }) ?? "", /veículo/i);
+test("etapa 0: veículo e cliente (nome, telefone com DDD e CPF válido)", () => {
+  assert.match(stage(SALE_STAGE.vehicleCustomer, { vehicleId: "" }) ?? "", /veículo/i);
+  assert.match(stage(SALE_STAGE.vehicleCustomer, { customer: null }) ?? "", /cliente/i);
+  assert.match(
+    stage(SALE_STAGE.vehicleCustomer, { customer: { ...ok.customer!, name: " " } }) ?? "",
+    /nome/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.vehicleCustomer, { customer: { ...ok.customer!, phone: "123" } }) ?? "",
+    /telefone/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.vehicleCustomer, { customer: { ...ok.customer!, cpf: "111.111.111-11" } }) ?? "",
+    /CPF/,
+  );
+  assert.equal(
+    stage(SALE_STAGE.vehicleCustomer, { customer: { ...ok.customer!, cpf: "529.982.247-25" } }),
+    null,
+  );
 });
 
-test("cliente: nome, telefone com DDD e CPF válido", () => {
-  assert.match(stage(SALE_STAGE.customer, { customer: null }) ?? "", /cliente/i);
-  assert.match(stage(SALE_STAGE.customer, { customer: { ...ok.customer!, name: " " } }) ?? "", /nome/i);
-  assert.match(stage(SALE_STAGE.customer, { customer: { ...ok.customer!, phone: "123" } }) ?? "", /telefone/i);
-  assert.match(stage(SALE_STAGE.customer, { customer: { ...ok.customer!, cpf: "111.111.111-11" } }) ?? "", /CPF/);
-  assert.equal(stage(SALE_STAGE.customer, { customer: { ...ok.customer!, cpf: "529.982.247-25" } }), null);
-});
-
-test("pagamento: total, forma, campos da forma e soma com a diferença dita em reais", () => {
+test("etapa 1: pagamento — total, forma, campos da forma e soma com diferença em reais", () => {
   assert.match(stage(SALE_STAGE.payment, { total: 0 }) ?? "", /total/i);
   assert.match(stage(SALE_STAGE.payment, { payments: [] }) ?? "", /forma de pagamento/i);
-  assert.match(stage(SALE_STAGE.payment, { payments: [{ method: "cartao", amount: 50000 }] }) ?? "", /parcelas/);
-  assert.match(stage(SALE_STAGE.payment, { payments: [{ method: "troca", amount: 50000, tradeVehicle: "Gol" }] }) ?? "", /placa/);
-  assert.match(stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 0 }] }) ?? "", /valor/i);
-  assert.match(stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 49000 }] }) ?? "", /Faltam .*1\.000,00/);
-  assert.match(stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 51000 }] }) ?? "", /passam .*1\.000,00/);
+  assert.match(
+    stage(SALE_STAGE.payment, { payments: [{ method: "cartao", amount: 50000 }] }) ?? "",
+    /parcelas/,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, { payments: [{ method: "troca", amount: 50000, tradeVehicle: "Gol" }] }) ?? "",
+    /placa/,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 0 }] }) ?? "",
+    /valor/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 49000 }] }) ?? "",
+    /Faltam .*1\.000,00/,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, { payments: [{ method: "pix", amount: 51000 }] }) ?? "",
+    /passam .*1\.000,00/,
+  );
 });
 
 test("financiamento soma entrada adicional ao valor financiado", () => {
-  assert.equal(stage(SALE_STAGE.payment, { payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48 }] }), null);
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48 }],
+    }),
+    null,
+  );
 });
 
-test("comissão vazia vale, inválida não", () => {
-  assert.equal(stage(SALE_STAGE.seller, { commission: "1.500,00" }), null);
-  assert.match(stage(SALE_STAGE.seller, { commission: "abc" }) ?? "", /Comissão/);
+test("etapa 2 (revisão): comissão vazia vale, inválida não", () => {
+  assert.equal(stage(SALE_STAGE.review, { commission: "1.500,00" }), null);
+  assert.match(stage(SALE_STAGE.review, { commission: "abc" }) ?? "", /Comissão/);
 });
 
 test("firstSaleProblem aponta a primeira etapa com erro", () => {
-  const problem = firstSaleProblem({ ...ok, customer: { ...ok.customer!, phone: "1" }, total: 0 });
-  assert.equal(problem?.stage, SALE_STAGE.customer);
+  const problem = firstSaleProblem({
+    ...ok,
+    customer: { ...ok.customer!, phone: "1" },
+    total: 0,
+  });
+  assert.equal(problem?.stage, SALE_STAGE.vehicleCustomer);
+});
+
+test("computeRemainingForPayment calcula 'Usar o restante' descontando outras formas, sinal e entrada", () => {
+  assert.equal(
+    computeRemainingForPayment(50000, [{ method: "pix", amount: 0 }], "pix"),
+    50000,
+  );
+  assert.equal(
+    computeRemainingForPayment(
+      50000,
+      [
+        { method: "sinal", amount: 5000 },
+        { method: "troca", amount: 15000 },
+        { method: "pix", amount: 1000 },
+      ],
+      "pix",
+    ),
+    30000,
+  );
+  assert.equal(
+    computeRemainingForPayment(
+      60000,
+      [
+        { method: "sinal", amount: 5000 },
+        { method: "financiamento", amount: 0, downPayment: 10000, installments: 48 },
+      ],
+      "financiamento",
+    ),
+    45000,
+  );
+  assert.equal(
+    computeRemainingForPayment(
+      20000,
+      [
+        { method: "troca", amount: 25000 },
+        { method: "pix", amount: 0 },
+      ],
+      "pix",
+    ),
+    0,
+  );
+});
+
+test("missingContractFields lista exatamente RG, endereço, CPF, chassi e RENAVAM em branco", () => {
+  const allMissing = missingContractFields({
+    customer: { cpf: "", address: "" },
+    ids: { chassis: "", renavam: "", rg: "" },
+  });
+  assert.deepEqual(
+    allMissing.map((item) => item.label),
+    ["RG", "endereço", "CPF", "chassi", "RENAVAM"],
+  );
+
+  const partial = missingContractFields({
+    customer: { cpf: "529.982.247-25", address: "Av. Principal, 100" },
+    ids: { chassis: "9BWZZZ377VT004251", renavam: "", rg: "" },
+  });
+  assert.deepEqual(
+    partial.map((item) => ({ label: item.label, section: item.section })),
+    [
+      { label: "RG", section: "customer" },
+      { label: "RENAVAM", section: "vehicle" },
+    ],
+  );
+
+  const noneMissing = missingContractFields({
+    customer: { cpf: "529.982.247-25", address: "Av. Principal, 100" },
+    ids: { chassis: "9BWZZZ377VT004251", renavam: "12345678901", rg: "1234567-ES" },
+  });
+  assert.deepEqual(noneMissing, []);
+});
+
+test("findDuplicateCustomer encontra cadastro existente por telefone ou CPF", () => {
+  const candidates = [
+    { id: "c1", name: "Ana", phone: "27999990001", cpf: "52998224725" },
+    { id: "c2", name: "Bruno", phone: "27988880002", cpf: null },
+  ];
+  assert.equal(
+    findDuplicateCustomer(candidates, { phone: "(27) 98888-0002" })?.id,
+    "c2",
+  );
+  assert.equal(
+    findDuplicateCustomer(candidates, { cpf: "529.982.247-25" })?.id,
+    "c1",
+  );
+  assert.equal(
+    findDuplicateCustomer(candidates, { phone: "(27) 97777-9999", cpf: "" }),
+    null,
+  );
 });

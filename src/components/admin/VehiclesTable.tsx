@@ -1375,10 +1375,22 @@ export function VehiclesTable({
         title={SIMPLE_SOLD_LABEL}
         description={
           simpleSoldTarget
-            ? `Marcar ${simpleSoldTarget.brand} ${simpleSoldTarget.model} como vendido sem registrar comprador, preço ou faturamento?`
+            ? `Marcar ${simpleSoldTarget.brand} ${simpleSoldTarget.model} como vendido sem gerar contrato? Não registra comprador, preço nem faturamento. Você pode usar o assistente para emitir o contrato agora.`
             : undefined
         }
         confirmLabel={SIMPLE_SOLD_LABEL}
+        alternateConfirm={
+          simpleSoldTarget
+            ? {
+                label: "Abrir assistente de venda",
+                onConfirm: () => {
+                  const targetId = simpleSoldTarget.id;
+                  setSimpleSoldTarget(null);
+                  router.push(`/admin/vendas/nova?veiculo=${targetId}`);
+                },
+              }
+            : undefined
+        }
         danger
         loading={busyId === simpleSoldTarget?.id}
         onCancel={() => setSimpleSoldTarget(null)}

@@ -57,8 +57,8 @@ async function openVehicleMenu(page: Page, vehicle: { model: string }) {
 async function openSimpleSale(page: Page, vehicle: { model: string }) {
   await page.goto(`/admin/veiculos?q=${encodeURIComponent(vehicle.model)}`);
   await openVehicleMenu(page, vehicle);
-  await page.getByRole("button", { name: /^Marcar como vendido/ }).click();
-  return page.getByRole("dialog", { name: "Marcar como vendido" });
+  await page.getByRole("button", { name: /^Marcar vendido sem contrato/ }).click();
+  return page.getByRole("dialog", { name: "Marcar vendido sem contrato" });
 }
 
 async function advanceSale(page: Page, heading: string) {
@@ -95,7 +95,7 @@ test("listagem abre anúncio e operação sem erro", async ({ page, vehicle }) =
 test("venda simples fecha modal, preserva custos e não gera faturamento", async ({ page, vehicle }) => {
   const dialog = await openSimpleSale(page, vehicle);
   const response = page.waitForResponse(response => response.url().endsWith(`/api/admin/vehicles/${vehicle.id}/sell`));
-  await dialog.getByRole("button", { name: "Marcar como vendido", exact: true }).click();
+  await dialog.getByRole("button", { name: "Marcar vendido sem contrato", exact: true }).click();
   expect((await response).status()).toBe(200);
   await expect(dialog).toBeHidden();
   const saved = await db.vehicle.findUniqueOrThrow({ where: { id: vehicle.id }, include: { sale: true, costs: true } });
@@ -115,15 +115,15 @@ test("falha simples fecha confirmação, mantém veículo e permite tentar novam
     return route.fulfill({ status: 500, json: { ok: false, message: "Não foi possível marcar o veículo como vendido." } });
   }, { times: 1 });
   const dialog = await openSimpleSale(page, vehicle);
-  await dialog.getByRole("button", { name: "Marcar como vendido", exact: true }).click();
+  await dialog.getByRole("button", { name: "Marcar vendido sem contrato", exact: true }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByText("Não foi possível marcar o veículo como vendido.", { exact: true })).toBeVisible();
   expect(attempts).toBe(1);
   expect((await db.vehicle.findUniqueOrThrow({ where: { id: vehicle.id } })).status).toBe("disponivel");
   expect(await db.sale.count({ where: { vehicleId: vehicle.id } })).toBe(0);
   await openVehicleMenu(page, vehicle);
-  await page.getByRole("button", { name: /^Marcar como vendido/ }).click();
-  await dialog.getByRole("button", { name: "Marcar como vendido", exact: true }).click();
+  await page.getByRole("button", { name: /^Marcar vendido sem contrato/ }).click();
+  await dialog.getByRole("button", { name: "Marcar vendido sem contrato", exact: true }).click();
   await expect.poll(async () => (await db.vehicle.findUniqueOrThrow({ where: { id: vehicle.id } })).status).toBe("vendido");
   await expect(dialog).toBeHidden();
 });
@@ -187,14 +187,14 @@ test("fluxo completo valida cada etapa, preserva campos ao voltar, sem abrir ven
   await page.getByRole("button", { name: /^Registrar venda completa/ }).click();
   await page.getByRole("dialog", { name: "Registrar venda completa" }).getByRole("button", { name: "Registrar venda completa", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/vendas/nova\\?veiculo=${vehicle.id}`));
-  await expect(page.getByRole("dialog", { name: "Marcar como vendido" })).toBeHidden();
-  await advanceSale(page, "Cliente");
+  await expect(page.getByRole("dialog", { name: "Marcar vendido sem contrato" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Carro e comprador", exact: true })).toBeVisible();
   await page.getByLabel("Cadastrar cliente nesta venda").check();
   await page.getByLabel("Nome", { exact: true }).fill("Comprador de teste");
   await page.getByLabel("Telefone", { exact: true }).fill("123");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByRole("alert").filter({ hasText: "telefone do comprador com DDD" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Cliente", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Carro e comprador", exact: true })).toBeVisible();
   await page.getByLabel("Telefone", { exact: true }).fill("27988887777");
   await expect(page.getByLabel("Telefone", { exact: true })).toHaveValue("(27) 98888-7777");
   await advanceSale(page, "Pagamento");
@@ -202,24 +202,31 @@ test("fluxo completo valida cada etapa, preserva campos ao voltar, sem abrir ven
   await expect(page.getByRole("alert").filter({ hasText: "Escolha pelo menos uma forma de pagamento" })).toBeVisible();
   await page.getByLabel("Valor total negociado").fill("78.000,00");
   await page.getByRole("button", { name: /À vista\/PIX/ }).click();
-  await page.getByLabel("Valor", { exact: true }).fill("78.000,00");
-  await page.getByLabel("Valor", { exact: true }).blur();
-  await advanceSale(page, "Vendedor");
+  await page.getByRole("button", { name: /Usar o restante/ }).click();
+  await advanceSale(page, "Revisar e gerar contrato");
+  await expect(page.getByText(/No contrato vai sair em branco:/)).toBeVisible();
+  await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
   await page.getByLabel("Responsável comercial").fill("Vendedor de teste");
   await page.getByLabel("Comissão (R$)").fill("0");
-  await advanceSale(page, "Revisar e gerar contrato");
   expect(await db.sale.count({ where: { vehicleId: vehicle.id } })).toBe(0);
-  for (const heading of ["Vendedor", "Pagamento", "Cliente"]) {
+  for (const heading of ["Pagamento", "Carro e comprador"]) {
     await page.getByRole("button", { name: "Voltar", exact: true }).click();
     await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
   await expect(page.getByLabel("Nome", { exact: true })).toHaveValue("Comprador de teste");
-  for (const heading of ["Pagamento", "Vendedor", "Revisar e gerar contrato"]) await advanceSale(page, heading);
+  for (const heading of ["Pagamento", "Revisar e gerar contrato"]) await advanceSale(page, heading);
   await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
   await expect(page.getByRole("heading", { name: "Venda registrada", exact: true })).toBeVisible();
   const sale = await expectSale(vehicle.id, 78000);
   const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: vehicle.id, kind: "contrato" } });
   expect(contract.snapshot).toMatchObject({ saleId: sale.id, total: 78000, customerId: sale.customerId });
-  await page.getByRole("link", { name: "Ver venda", exact: true }).click();
+  await expect(page.locator(`a[href="/api/admin/documentos/${contract.id}?inline"]`)).toBeVisible();
+  await page.getByRole("link", { name: "Ver carro vendido", exact: true }).click();
+  await expect(page.getByTestId("sold-vehicle-view")).toBeVisible();
+  await expect(page.getByText("VENDIDO", { exact: true })).toBeVisible();
+  await expect(page.getByText("Sugestão de preço por giro")).toHaveCount(0);
+  await expect(page.getByText("Reserva com sinal e prazo")).toHaveCount(0);
+  await expect(page.getByText("Mecânica / revisão · Revisão de teste", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Editar venda", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/vendas\\?venda=${sale.id}`));
 });
