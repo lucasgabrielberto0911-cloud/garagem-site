@@ -349,3 +349,42 @@ test("comissão sem vendedor: reconhece o formato salvo em notes e soma no total
   assert.equal(extractSaleRealCommission({ salePrice: 100_000, notes: zero }), 0);
   assert.equal(formatSaleNotes(zero, null, null), null);
 });
+
+test("tags legadas de vendedor com variações de espaçamento alinham extrator e limpeza", () => {
+  assert.equal(
+    extractSaleSellerOrNull({ notes: "Obs [vendedor:Lucas]" }),
+    "Lucas",
+  );
+  assert.equal(
+    extractSaleSellerOrNull({ notes: "Obs [vendedor:  Lucas   Gabriel  | comissao: 900]" }),
+    "Lucas Gabriel",
+  );
+  assert.equal(
+    extractSaleSellerOrNull({ notes: "Obs [VENDEDOR:Ana_100%|comissao:500]" }),
+    "Ana_100%",
+  );
+  assert.equal(
+    extractSaleRealCommission({
+      salePrice: 50_000,
+      notes: "Obs [vendedor:  Lucas  | comissao: 900]",
+    }),
+    900,
+  );
+  assert.equal(
+    cleanSaleNotes("Obs [vendedor:  Lucas   Gabriel  | comissao: 900]"),
+    "Obs",
+  );
+  // Tag vazia ou somente espaços não cria vendedor
+  assert.equal(extractSaleSellerOrNull({ notes: "Obs [vendedor:   ]" }), null);
+  assert.equal(
+    extractSaleSellerOrNull({ notes: "Obs [vendedor:   | comissao: 400]" }),
+    null,
+  );
+  assert.equal(
+    extractSaleRealCommission({
+      salePrice: 50_000,
+      notes: "Obs [vendedor:   | comissao: 400]",
+    }),
+    400,
+  );
+});

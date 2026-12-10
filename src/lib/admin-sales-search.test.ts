@@ -7,6 +7,7 @@ import {
   parseSalesLowPriceFilter,
   parseSalesPaymentFilter,
   parseSalesSellerFilter,
+  SALE_SELLER_PG_REGEX,
   SALES_PAYMENT_FILTER_OPTIONS,
   salesExtraFiltersWhere,
   salesLowPriceWhere,
@@ -89,10 +90,34 @@ test("salesPaymentWhere gera consulta que casa formas simples e combinadas", () 
     cartaWhere.OR as Array<{ paymentMethod: { contains: string } }>
   ).map((c) => c.paymentMethod.contains);
   assert.deepEqual(cartaTerms, ["carta de crédito", "carta de credito"]);
+
+  // Demais variantes acentuadas e sem acento do vocabulário canônico
+  const accentedCases: Array<[string, string[]]> = [
+    ["Consórcio", ["consórcio", "consorcio"]],
+    ["Cartão", ["cartão", "cartao"]],
+    ["Promissória", ["promissória", "promissoria"]],
+    ["Histórico", ["histórico", "historico"]],
+  ];
+  for (const [filter, expected] of accentedCases) {
+    const clause = salesPaymentWhere(filter);
+    assert.ok(Array.isArray(clause.OR));
+    const terms = (
+      clause.OR as Array<{ paymentMethod: { contains: string } }>
+    ).map((c) => c.paymentMethod.contains);
+    assert.deepEqual(terms, expected);
+  }
+
+  assert.deepEqual(salesPaymentWhere("Sinal"), {
+    paymentMethod: { contains: "sinal", mode: "insensitive" },
+  });
+  assert.deepEqual(salesPaymentWhere("Outro"), {
+    paymentMethod: { contains: "outro", mode: "insensitive" },
+  });
 });
 
-test("salesSellerWhere evita colisão de prefixo, escapa %/_ e cobre Sem vendedor", () => {
+test("salesSellerWhere evita colisão de prefixo, escapa %/_, cobre tag sem espaço e Sem vendedor", () => {
   assert.deepEqual(salesSellerWhere(""), {});
+  assert.ok(SALE_SELLER_PG_REGEX.includes("vendedor:"));
 
   const unassigned = salesSellerWhere(UNASSIGNED_SELLER_FILTER);
   assert.deepEqual(unassigned, {
@@ -108,6 +133,9 @@ test("salesSellerWhere evita colisão de prefixo, escapa %/_ e cobre Sem vendedo
       { notes: { contains: "[vendedor: Lucas]", mode: "insensitive" } },
       { notes: { contains: "[vendedor: Lucas |", mode: "insensitive" } },
       { notes: { contains: "[vendedor: Lucas|", mode: "insensitive" } },
+      { notes: { contains: "[vendedor:Lucas]", mode: "insensitive" } },
+      { notes: { contains: "[vendedor:Lucas |", mode: "insensitive" } },
+      { notes: { contains: "[vendedor:Lucas|", mode: "insensitive" } },
     ],
   });
 
@@ -119,6 +147,9 @@ test("salesSellerWhere evita colisão de prefixo, escapa %/_ e cobre Sem vendedo
     String.raw`[vendedor: Ana\_100\%]`,
     String.raw`[vendedor: Ana\_100\% |`,
     String.raw`[vendedor: Ana\_100\%|`,
+    String.raw`[vendedor:Ana\_100\%]`,
+    String.raw`[vendedor:Ana\_100\% |`,
+    String.raw`[vendedor:Ana\_100\%|`,
   ]);
 });
 
