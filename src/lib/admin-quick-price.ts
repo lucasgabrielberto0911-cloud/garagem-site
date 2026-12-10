@@ -39,5 +39,5 @@ export function quickPriceError(input: {
   return null;
 }
 
-/** Texto neutro do botão de venda simples (vale para qualquer veículo). */
-export const SIMPLE_SOLD_LABEL = "Marcar como vendido";
+/** Texto neutro do botão de venda simples sem contrato (vale para qualquer veículo). */
+export const SIMPLE_SOLD_LABEL = "Marcar vendido sem contrato";

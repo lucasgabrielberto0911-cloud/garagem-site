@@ -600,7 +600,9 @@ export async function getAdminSalesPage(options?: {
   const pageSize = finiteInteger(options?.pageSize, ADMIN_SALES_PAGE_SIZE, 80);
   const page = finiteInteger(options?.page, 1, 1_000_000);
   const period = options?.period ?? "all";
-  const where = { AND: [salesPeriodWhere(period), salesSearchWhere(options?.q), ...(options?.id ? [{ id: options.id }] : [])] };
+  const where = options?.id
+    ? { id: options.id }
+    : { AND: [salesPeriodWhere(period), salesSearchWhere(options?.q)] };
 
   const [total, sales] = await Promise.all([
     prisma.sale.count({ where }),

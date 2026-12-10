@@ -66,15 +66,16 @@ test("disponível trava quando a descrição cita outro valor", () => {
   );
 });
 
-test("rótulo de venda simples é neutro (sem 'vendida')", () => {
-  assert.equal(SIMPLE_SOLD_LABEL, "Marcar como vendido");
+test("rótulo de venda simples é neutro e indica que não gera contrato", () => {
+  assert.equal(SIMPLE_SOLD_LABEL, "Marcar vendido sem contrato");
   assert.doesNotMatch(SIMPLE_SOLD_LABEL, /vendida/);
 });
 
-test("lista do admin usa o rótulo neutro e salva preço com revalidação", () => {
+test("lista do admin usa o rótulo neutro, atalho para o assistente e salva preço com revalidação", () => {
   const table = readSrc("components/admin/VehiclesTable.tsx");
   assert.doesNotMatch(table, /Marcar como vendida/);
-  assert.match(table, /Marcar como vendido/);
+  assert.match(table, /SIMPLE_SOLD_LABEL/);
+  assert.match(table, /Abrir assistente de venda/);
   assert.match(table, /Preço à vista/);
   assert.match(table, /Alterar preço/);
   assert.doesNotMatch(table, /parcela/i);

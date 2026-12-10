@@ -47,7 +47,6 @@ async function next(page: Page, heading: string) {
 }
 
 async function paymentStage(page: Page) {
-  await next(page, "Cliente");
   await next(page, "Pagamento");
   await page.getByRole("button", { name: "+ Promissória", exact: true }).click();
 }
@@ -55,17 +54,16 @@ async function paymentStage(page: Page) {
 test("venda: erro posiciona foco na busca, parcela, placa e valor inválidos", async ({ page, saleData }) => {
   await page.goto("/admin/vendas/nova");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await expect(page.getByRole("combobox")).toBeFocused();
+  await expect(page.getByPlaceholder("Buscar veículo")).toBeFocused();
   await page.goto(`/admin/vendas/nova?veiculo=${saleData.vehicleId}`);
-  await next(page, "Cliente");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
-  await expect(page.getByRole("combobox")).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: "Rascunho guardado" })).toBeVisible();
+  await expect(page.getByPlaceholder("Buscar cliente")).toBeFocused();
   await page.goto(`/admin/vendas/nova?veiculo=${saleData.vehicleId}&cliente=${saleData.customerId}`);
-  await next(page, "Cliente");
-  await expect(page.getByRole("heading", { name: "Cliente", exact: true })).toBeFocused();
-  await expect(page.locator('[aria-current="step"]')).toContainText("Cliente");
+  await expect(page.locator('[aria-current="step"]')).toContainText("Carro e comprador");
   await next(page, "Pagamento");
+  await expect(page.getByRole("heading", { name: "Pagamento", exact: true })).toBeFocused();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Pagamento");
+  await expect(page.getByRole("status").filter({ hasText: "Rascunho guardado" })).toBeVisible();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByRole("button", { name: "+ À vista/PIX", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "+ Financiamento", exact: true }).click();
@@ -92,7 +90,6 @@ test("venda: erro posiciona foco na busca, parcela, placa e valor inválidos", a
 });
 
 async function review(page: Page) {
-  await next(page, "Vendedor");
   await next(page, "Revisar e gerar contrato");
 }
 
@@ -175,10 +172,51 @@ test("contrato: emite parcelas sem sair da venda, seleciona automaticamente e ma
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await review(page);
   await page.getByRole("button", { name: "Voltar", exact: true }).click();
-  await page.getByRole("button", { name: "Voltar", exact: true }).click();
   await expect(page.getByRole("region", { name: "Pagamento em promissórias" })).toContainText("2 nota(s) selecionada(s)");
   await review(page);
   await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
   await checkContract(page, saleData, 2);
   expect((await db.promissoryNote.findUniqueOrThrow({ where: { id: saleData.noteId } })).saleId).toBeNull();
+});
+
+test("reemissão de contrato preserva promissória vinculada e exibe resumo dedicado", async ({ page, saleData }) => {
+  test.setTimeout(120000);
+  await paymentStage(page);
+  const panel = page.getByRole("region", { name: "Pagamento em promissórias" });
+  await panel.getByRole("checkbox", { name: new RegExp(`Nota nº ${saleData.number} ·`) }).check();
+  await page.getByRole("button", { name: /À vista\/PIX/ }).click();
+  await page.getByRole("button", { name: /Usar o restante/ }).click();
+  await review(page);
+  await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
+  await checkContract(page, saleData, 1);
+
+  await page.getByRole("link", { name: "Ver carro vendido", exact: true }).click();
+  await expect(page.getByTestId("sold-vehicle-view")).toBeVisible();
+  await page.getByRole("link", { name: "Gerar nova versão do contrato", exact: true }).click();
+
+  const contractDetails = page.locator("details#contrato");
+  await expect(contractDetails).toHaveAttribute("open", "");
+  const summary = contractDetails.getByTestId("preserved-promissory-summary");
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText(`Nota nº ${saleData.number}`);
+  await expect(summary).toContainText(/1\.500,01/);
+
+  await contractDetails.getByLabel("Condições adicionais").fill("Entrega combinada na reemissão");
+  await contractDetails.getByRole("button", { name: "Emitir nova versão do contrato", exact: true }).click();
+  await expect.poll(() => db.commercialDocument.count({ where: { vehicleId: saleData.vehicleId, kind: "contrato" } })).toBe(2);
+
+  const reissued = await db.commercialDocument.findFirstOrThrow({
+    where: { vehicleId: saleData.vehicleId, kind: "contrato" },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  });
+  const snapshot = reissued.snapshot as {
+    conditions?: string;
+    payments: { method: string; amount: number; noteIds?: string[] }[];
+  };
+  expect(snapshot.conditions).toBe("Entrega combinada na reemissão");
+  expect(snapshot.payments.find((item) => item.method === "promissoria")).toMatchObject({
+    method: "promissoria",
+    amount: 1500.01,
+    noteIds: [saleData.noteId],
+  });
 });

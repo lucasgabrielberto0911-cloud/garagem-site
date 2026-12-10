@@ -9,7 +9,6 @@ import { whatsappUrl } from "@/lib/leads";
 import { SearchSelect } from "./SearchSelect";
 import { btn, Card, inputClass } from "./ui";
 
-const LEGACY_PAYMENT_METHODS = [{ id: "pix", label: "À vista/PIX" }, { id: "financiamento", label: "Financiamento" }, { id: "troca", label: "Troca" }, { id: "cartao", label: "Cartão" }] as const;
 
 type Props = {
   vehicle: { id: string; chassis: string | null; renavam: string | null; status: string; price: number; purchasePrice: number | null; consigned: boolean; days: number; costs: number; sale: { id: string; salePrice: number; paymentMethod: string; customerId: string | null; customer?: { name: string; cpf: string | null } | null } | null };
@@ -29,41 +28,8 @@ export function CommercialPanel({ vehicle, reservation, assessment, simulations,
   const [pending, start] = useTransition();
   const [message, setMessage] = useState("");
   const [margin, setMargin] = useState("2.000,00");
-  const sale = vehicle.sale;
-  const [selectedCustomerId, setSelectedCustomerId] = useState(sale?.customerId ?? "");
-  const selectedReservation = reservation?.customerId === selectedCustomerId ? reservation : null;
-  const legacyCpf = (value?: string | null) => value?.replace(/\D/g, "");
-  const previousContract = sale?.customerId ? documents.find((document) => document.kind === "contrato" && document.saleId === sale.id && (document.customerId === sale.customerId || (!document.customerId && Boolean(sale.customer?.cpf && legacyCpf(document.cpf) === legacyCpf(sale.customer.cpf))))) : undefined;
-  const hasSaleContract = Boolean(sale && documents.some((document) => document.kind === "contrato" && document.saleId === sale.id));
-  const previousSignal = previousContract?.signal;
-  const previousPayments = previousContract?.payments ?? [];
-  const previousPayment = (method: string) => previousPayments.find((payment) => payment.method === method);
   const suggestion = suggestPrice({ price: vehicle.price, purchase: vehicle.purchasePrice, costs: vehicle.costs, days: vehicle.days, margin: parseMoneyBR(margin) ?? 0, consigned: vehicle.consigned });
   function submit(form: FormData) {
-    // RG vazio na ficha = manter o do cadastro (o cliente é escolhido aqui, sem prefill).
-    if (!String(form.get("rg") ?? "").trim()) form.delete("rg");
-    if (form.get("operation") === "document" && form.get("kind") === "contrato") {
-      const selectedCustomerId = String(form.get("customerId") ?? "");
-      const signalAmount = (reservation?.customerId === selectedCustomerId ? reservation.deposit : 0) || parseMoneyBR(form.get("legacySignalAmount")) || 0;
-      if (signalAmount > 0) form.set("signalEnabled", "on");
-      else form.delete("signalEnabled");
-      const selectedMethods = new Set(form.getAll("legacyPaymentMethod").map(String));
-      form.set("payments", JSON.stringify([
-        ...(signalAmount > 0 ? [{ method: "sinal", amount: signalAmount, signalDate: previousSignal?.date }] : []),
-        ...LEGACY_PAYMENT_METHODS.filter(({ id }) => selectedMethods.has(id)).map(({ id }) => ({
-          method: id,
-          amount: parseMoneyBR(form.get(`legacyPaymentAmount_${id}`)) ?? 0,
-          ...(id === "troca" ? { tradeVehicle: form.get("legacyTradeVehicle"), tradePlate: form.get("legacyTradePlate") } : {}),
-          ...(id === "cartao" ? { installments: Number(form.get("legacyInstallments_cartao")) } : {}),
-          ...(id === "financiamento" ? {
-            bank: form.get("legacyBank"),
-            downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
-            installments: Number(form.get("legacyInstallments_financiamento")),
-            installmentAmount: parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
-          } : {}),
-        })),
-      ]));
-    }
     start(async () => {
       try {
         const result = await saveCommercial(vehicle.id, form);
@@ -119,7 +85,6 @@ export function CommercialPanel({ vehicle, reservation, assessment, simulations,
         <div className="mt-4 space-y-3">{simulations.map((s) => <form key={s.id} action={submit} className="space-y-2 border-t border-white/20 pt-3"><input type="hidden" name="operation" value="finance-status" /><input type="hidden" name="simulationId" value={s.id} /><p className="text-sm">{s.customerName} · {s.bank} · {s.months} × {brl(s.installment)} · {s.rate}% a.m.</p><label className="block text-sm">Situação<select name="status" className={inputClass} defaultValue={s.status}>{FINANCE_STATUSES.map((value, index) => <option key={value} value={value}>{["Simulação", "Enviada ao banco", "Aprovada", "Recusada"][index]}</option>)}</select></label><button className={btn.outline}>Atualizar acompanhamento</button></form>)}</div>
       </Card>
       <Card title="Contratos e recibos gerados" collapsed>
-        {vehicle.sale && <form action={submit} className="mb-4 space-y-3 border-b border-white/20 pb-4"><input type="hidden" name="operation" value="document" /><input type="hidden" name="kind" value="contrato" /><input type="hidden" name="amount" value={moneyInput(vehicle.sale.salePrice)} /><Field key={selectedCustomerId} label="Sinal já recebido (R$)" name="legacySignalAmount" value={moneyInput(selectedReservation?.deposit || previousSignal?.amount || 0)} required={false} />{previousSignal?.receiptId && <input type="hidden" name="legacySignalReceiptId" value={previousSignal.receiptId} />}{vehicle.sale.customerId ? <><input type="hidden" name="customerId" value={vehicle.sale.customerId} /><p className="text-sm">Comprador atual da venda.</p></> : <CustomerSelect onChange={(id) => setSelectedCustomerId(id)} />}<fieldset className="space-y-2"><legend className="text-sm">Pagamentos reais do saldo</legend>{LEGACY_PAYMENT_METHODS.map(({ id, label }, index) => { const payment = previousPayment(id); return <div key={id} className="grid gap-2 sm:grid-cols-[1fr_1fr]"><label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" name="legacyPaymentMethod" value={id} defaultChecked={previousContract ? Boolean(payment) : !hasSaleContract && index === 0} />{label}</label><Field key={`${id}-${selectedCustomerId}`} label={`Valor · ${label}`} name={`legacyPaymentAmount_${id}`} value={payment ? moneyInput(payment.amount) : !previousContract && !hasSaleContract && index === 0 ? moneyInput(vehicle.sale!.salePrice - (selectedReservation?.deposit || previousSignal?.amount || 0)) : ""} required={false} />{id === "troca" && <><Field label="Veículo/descrição da troca" name="legacyTradeVehicle" value={payment?.tradeVehicle} required={false} /><Field label="Placa da troca" name="legacyTradePlate" value={payment?.tradePlate} required={false} /></>}{id === "cartao" && <Field label="Parcelas no cartão" name="legacyInstallments_cartao" type="number" value={payment?.installments} required={false} />}{id === "financiamento" && <><Field label="Banco do financiamento" name="legacyBank" value={payment?.bank} required={false} /><Field label="Valor da parcela (R$)" name="legacyInstallmentAmount" value={moneyInput(payment?.installmentAmount)} required={false} /><Field label="Entrada do financiamento (R$)" name="legacyDownPayment" value={moneyInput(payment?.downPayment)} required={false} /><Field label="Parcelas do financiamento" name="legacyInstallments_financiamento" type="number" value={payment?.installments} required={false} /></>}</div>; })}</fieldset><p className="text-xs text-cream/80">{selectedReservation && selectedReservation.deposit > 0 ? `Sinal da reserva: ${brl(selectedReservation.deposit)}. ` : ""}Informe os valores por forma de pagamento; a soma deve fechar o total da venda.</p><Field label="Chassi" name="chassis" value={vehicle.chassis ?? ""} required={false} /><Field label="RENAVAM" name="renavam" value={vehicle.renavam ?? ""} required={false} /><Field label="RG do cliente" name="rg" required={false} /><label className="block text-sm">Condições adicionais<textarea name="conditions" maxLength={3000} defaultValue={previousContract?.conditions ?? ""} className={inputClass} /></label><button className={btn.primary}>{documents.some((document) => document.kind === "contrato") ? "Emitir nova versão do contrato" : "Emitir contrato desta venda"}</button></form>}
         <ul className="mt-3 space-y-2">{documents.map((d) => <li key={d.id}><a className={btn.outline} href={`/api/admin/documentos/${d.id}?inline`} target="_blank" rel="noopener noreferrer">{d.kind === "recibo" ? "Recibo" : d.kind === "contrato" ? "Contrato" : "Proposta"}{d.number ? ` nº ${d.number}` : ""} · {d.date} · Abrir PDF</a></li>)}</ul>
       </Card>
     </fieldset>
@@ -130,17 +95,19 @@ export function CustomerSelect({
   value,
   selectedLabel,
   onChange,
+  ariaLabel,
 }: {
   value?: string;
   selectedLabel?: string;
   onChange?: (id: string, item?: { id: string; label: string }) => void;
+  ariaLabel?: string;
 } = {}) {
   const id = useId();
   const [internal, setInternal] = useState({ id: "", label: "" });
   const currentId = value !== undefined ? value : internal.id;
   const currentLabel = selectedLabel !== undefined ? selectedLabel : internal.label;
   return <div className="space-y-1 text-sm"><label htmlFor={id}>Cliente cadastrado</label><SearchSelect id={id}
-    name="customerId" value={currentId} selectedLabel={currentLabel} placeholder="Busque nome, telefone ou CPF"
+    name="customerId" aria-label={ariaLabel} value={currentId} selectedLabel={currentLabel} placeholder="Busque nome, telefone ou CPF"
     onChange={(id, item) => {
       setInternal({ id, label: item?.label ?? "" });
       onChange?.(id, item ? { id: item.id, label: item.label } : undefined);

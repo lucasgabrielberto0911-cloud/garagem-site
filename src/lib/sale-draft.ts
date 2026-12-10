@@ -5,6 +5,10 @@ export function saleDraftFields(value: unknown) {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const money = (value: unknown) => typeof value === "string" && /^[\d.,\s]*$/.test(value) ? value : "";
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
+  const seller =
+    typeof source.seller === "string"
+      ? source.seller.replace(/[\r\n]+/g, " ").trim().slice(0, 80)
+      : "";
   const payments: ContractPaymentItem[] = [];
   if (Array.isArray(source.payments)) for (const item of source.payments) {
     if (!item || typeof item !== "object" || !CONTRACT_PAYMENT_METHODS.some(method => method.id === item.method)) continue;
@@ -24,10 +28,128 @@ export function saleDraftFields(value: unknown) {
   }
   return {
     vehicleId: id(source.vehicleId), customerId: id(source.customerId),
-    stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(4, Math.max(0, source.stage)) : 0,
-    total: money(source.total), commission: money(source.commission),
+    stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
+    total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
     payments,
+  };
+}
+
+/** Etapa segura ao restaurar um rascunho: só avança se veículo e comprador foram restaurados. */
+export function resolveRestoredSaleStage(
+  savedStage: number,
+  hasVehicle: boolean,
+  hasCustomer: boolean,
+): number {
+  if (!hasVehicle || !hasCustomer) return 0;
+  return Number.isInteger(savedStage) ? Math.min(2, Math.max(0, savedStage)) : 0;
+}
+
+/** Bloqueia qualquer gravação enquanto o rascunho não foi restaurado com segurança ou após falha de restore. */
+export function canPersistSaleDraft(state: {
+  ready: boolean;
+  restoreFailed: boolean;
+  closed: boolean;
+  snapshot: string;
+  saved: string;
+}): boolean {
+  if (!state.ready || state.restoreFailed || state.closed) return false;
+  if (!state.snapshot || state.snapshot === state.saved) return false;
+  return true;
+}
+
+/**
+ * Resolve o status visível do rascunho no próprio render da edição.
+ * Evita exibir "Rascunho guardado" enquanto houver alterações locais ainda não persistidas.
+ */
+export function resolveSaleDraftStatus(state: {
+  ready: boolean;
+  restoreFailed: boolean;
+  closed: boolean;
+  json: string;
+  savedJson: string | null;
+  status: string;
+  saveError: { snapshot: string; message: string } | null;
+}): string {
+  if (!state.ready || state.restoreFailed || state.closed) return state.status;
+  const dirty = state.savedJson !== null && state.json !== state.savedJson;
+  if (!dirty) return state.status;
+  if (state.saveError && state.saveError.snapshot === state.json) {
+    return state.saveError.message;
+  }
+  return "Guardando rascunho…";
+}
+
+export type RestorableSaleVehicle = {
+  id: string;
+  chassis: string | null;
+  renavam: string | null;
+};
+
+export type RestorableSaleCustomer = {
+  id: string;
+  rg: string;
+};
+
+/**
+ * Restaura as entidades de um rascunho de venda via `resolveEntities`.
+ * Propaga erros de rede/servidor para o chamador nunca marcar o rascunho como salvo
+ * nem sobrescrever os IDs originais com `null`.
+ */
+export async function restoreSaleDraftState<
+  TVehicle extends RestorableSaleVehicle,
+  TCustomer extends RestorableSaleCustomer,
+>(
+  saved: ReturnType<typeof saleDraftFields>,
+  deps: {
+    initialVehicle: TVehicle | null;
+    initialCustomer: TCustomer | null;
+    resolveEntities: (input: {
+      vehicleId?: string | null;
+      customerId?: string | null;
+    }) => Promise<{ vehicle: TVehicle | null; customer: TCustomer | null }>;
+  },
+) {
+  let vehicle: TVehicle | null =
+    saved.vehicleId && deps.initialVehicle?.id === saved.vehicleId
+      ? deps.initialVehicle
+      : null;
+  let customer: TCustomer | null =
+    saved.customerId && deps.initialCustomer?.id === saved.customerId
+      ? deps.initialCustomer
+      : null;
+
+  const needVehicleId = saved.vehicleId && !vehicle ? saved.vehicleId : null;
+  const needCustomerId = saved.customerId && !customer ? saved.customerId : null;
+
+  if (needVehicleId || needCustomerId) {
+    const resolved = await deps.resolveEntities({
+      vehicleId: needVehicleId,
+      customerId: needCustomerId,
+    });
+    if (needVehicleId) vehicle = resolved.vehicle;
+    if (needCustomerId) customer = resolved.customer;
+  }
+
+  return {
+    vehicle,
+    customer,
+    ids: {
+      chassis: vehicle?.chassis ?? "",
+      renavam: vehicle?.renavam ?? "",
+      rg: customer?.rg ?? "",
+    },
+    stage: resolveRestoredSaleStage(
+      saved.stage,
+      Boolean(vehicle),
+      Boolean(customer),
+    ),
+    total: saved.total,
+    payments: saved.payments,
+    signal: saved.signal,
+    seller: saved.seller,
+    commission: saved.commission,
+    includeProposal: saved.includeProposal,
   };
 }
 

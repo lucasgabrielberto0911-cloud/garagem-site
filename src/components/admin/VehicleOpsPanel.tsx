@@ -127,12 +127,15 @@ export function VehicleOpsPanel({
   photos,
   costs,
   documents,
+  mode = "default",
 }: {
   vehicle: VehicleOpsVehicle;
   photos: ArchivePhotoItem[];
   costs: VehicleCost[];
   documents: VehicleDocument[];
+  mode?: "default" | "sold";
 }) {
+  const isSoldMode = mode === "sold";
   const router = useRouter();
   const [opsPending, setOpsPending] = useState(false);
   const [opsDirty, setOpsDirty] = useState(false);
@@ -348,17 +351,19 @@ export function VehicleOpsPanel({
 
   return (
     <div className="space-y-5">
-      <nav className="flex flex-wrap gap-2" aria-label="Áreas da operação">
-        <a className={btn.outline} href="#financas">
-          Compra e custos
-        </a>
-        <a className={btn.outline} href="#documentos">
-          Arquivos do carro
-        </a>
-        <a className={btn.outline} href="#acervo">
-          Fotos em alta
-        </a>
-      </nav>
+      {!isSoldMode ? (
+        <nav className="flex flex-wrap gap-2" aria-label="Áreas da operação">
+          <a className={btn.outline} href="#financas">
+            Compra e custos
+          </a>
+          <a className={btn.outline} href="#documentos">
+            Arquivos do carro
+          </a>
+          <a className={btn.outline} href="#acervo">
+            Fotos em alta
+          </a>
+        </nav>
+      ) : null}
       {opsDirty && !opsPending ? (
         <button
           type="button"
@@ -370,35 +375,37 @@ export function VehicleOpsPanel({
       ) : null}
       <div id="financas" className="scroll-mt-4" />
 
-      <Card
-        title="Checklist interno"
-        action={
-          <span className="text-xs text-cream/80" aria-live="polite">
-            {opsPending ? "Salvando…" : opsNote}
-          </span>
-        }
-      >
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Toggle
-            label="Em nome da loja"
-            hint="Documento já transferido"
-            checked={inStoreName}
-            onChange={(next) => persistOps({ inStoreName: next })}
-          />
-          <Toggle
-            label="Chave reserva"
-            hint="Veículo tem chave extra"
-            checked={hasSpareKey}
-            onChange={(next) => persistOps({ hasSpareKey: next })}
-          />
-          <Toggle
-            label="Manual"
-            hint="Manual do proprietário"
-            checked={hasManual}
-            onChange={(next) => persistOps({ hasManual: next })}
-          />
-        </div>
-      </Card>
+      {!isSoldMode ? (
+        <Card
+          title="Checklist interno"
+          action={
+            <span className="text-xs text-cream/80" aria-live="polite">
+              {opsPending ? "Salvando…" : opsNote}
+            </span>
+          }
+        >
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Toggle
+              label="Em nome da loja"
+              hint="Documento já transferido"
+              checked={inStoreName}
+              onChange={(next) => persistOps({ inStoreName: next })}
+            />
+            <Toggle
+              label="Chave reserva"
+              hint="Veículo tem chave extra"
+              checked={hasSpareKey}
+              onChange={(next) => persistOps({ hasSpareKey: next })}
+            />
+            <Toggle
+              label="Manual"
+              hint="Manual do proprietário"
+              checked={hasManual}
+              onChange={(next) => persistOps({ hasManual: next })}
+            />
+          </div>
+        </Card>
+      ) : null}
 
       {vehicle.consigned ? (
         <Card title={CONSIGNED_LABEL}>
@@ -663,22 +670,37 @@ export function VehicleOpsPanel({
 
       <div id="documentos" className="scroll-mt-4" />
       <Card
+        collapsed={isSoldMode}
         title={
           documents.length > 0
             ? `Arquivos do carro · ${documents.length}`
             : "Arquivos do carro"
         }
         action={
-          <button
-            type="button"
-            onClick={() => setShowDocForm((open) => !open)}
-            className={btn.ghost}
-          >
-            <IconPlus className="h-4 w-4" />
-            {showDocForm ? "Fechar" : "Adicionar"}
-          </button>
+          !isSoldMode ? (
+            <button
+              type="button"
+              onClick={() => setShowDocForm((open) => !open)}
+              className={btn.ghost}
+            >
+              <IconPlus className="h-4 w-4" />
+              {showDocForm ? "Fechar" : "Adicionar"}
+            </button>
+          ) : undefined
         }
       >
+        {isSoldMode ? (
+          <div className="mb-4 flex justify-end">
+            <button
+              type="button"
+              onClick={() => setShowDocForm((open) => !open)}
+              className={btn.ghost}
+            >
+              <IconPlus className="h-4 w-4" />
+              {showDocForm ? "Fechar" : "Adicionar"}
+            </button>
+          </div>
+        ) : null}
         {showDocForm ? (
           <form
             onSubmit={handleAddDoc}
