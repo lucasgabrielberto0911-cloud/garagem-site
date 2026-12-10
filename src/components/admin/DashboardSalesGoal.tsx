@@ -72,7 +72,10 @@ export function DashboardSalesGoal({
               {salesGoal.unitsPercent}%)
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          >
             <div
               className="h-full bg-brand transition-all"
               style={{ width: `${Math.min(100, salesGoal.unitsPercent)}%` }}
@@ -97,7 +100,10 @@ export function DashboardSalesGoal({
               {salesGoal.revenuePercent}%)
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          >
             <div
               className="h-full bg-brand transition-all"
               style={{ width: `${Math.min(100, salesGoal.revenuePercent)}%` }}

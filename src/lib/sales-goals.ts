@@ -11,7 +11,11 @@
  *    "fantasma") e fica agrupada fora do ranking em `unassigned` ("Sem vendedor").
  */
 
-import { businessNextMonthStart, businessPeriodStart } from "@/lib/admin-date";
+import {
+  businessNextMonthStart,
+  businessPeriodStart,
+  localDateInput,
+} from "@/lib/admin-date";
 
 export const DEFAULT_SALES_GOAL_UNITS = 10;
 export const DEFAULT_SALES_GOAL_REVENUE = 500_000;
@@ -67,16 +71,24 @@ export type SaleRecordInput = {
   saleDate?: Date | string;
 };
 
+export type MonthlySaleRecordInput = SaleRecordInput & {
+  saleDate: Date | string;
+};
+
 function roundCents(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
 export function getDaysRemainingInMonth(now = new Date()): number {
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  // Último dia do mês: dia 0 do mês seguinte
-  const lastDay = new Date(year, month + 1, 0).getDate();
-  const currentDay = now.getDate();
+  const [yearStr, monthStr, dayStr] = localDateInput(now).split("-");
+  const year = Number(yearStr);
+  const month = Number(monthStr);
+  const currentDay = Number(dayStr);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(currentDay)) {
+    return 0;
+  }
+  // Último dia do mês civil em America/Sao_Paulo (UTC evita deslocamento do fuso do servidor)
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return Math.max(0, lastDay - currentDay + 1);
 }
 
@@ -326,7 +338,7 @@ export function computeSalesLeaderboard(
  * (vendedores + vendas sem vendedor).
  */
 export function computeMonthlyGoalAndLeaderboard(
-  sales: SaleRecordInput[],
+  sales: MonthlySaleRecordInput[],
   options?: {
     now?: Date;
     goalUnits?: number | null;
@@ -342,7 +354,7 @@ export function computeMonthlyGoalAndLeaderboard(
   const nextMonthStart = businessNextMonthStart(now).getTime();
 
   const monthSales = sales.filter((sale) => {
-    if (sale.saleDate === undefined) return true;
+    if (sale.saleDate == null || sale.saleDate === "") return false;
     const ts =
       sale.saleDate instanceof Date
         ? sale.saleDate.getTime()

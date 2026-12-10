@@ -1,7 +1,11 @@
 "use client";
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import { formatAdminMoney as formatCurrencyBRL } from "@/lib/admin-money";
-import { normalizeSalesQuery } from "@/lib/admin-sales-search";
+import {
+  buildSalesFilterParams,
+  normalizeSalesQuery,
+  SALES_PAYMENT_FILTER_OPTIONS,
+} from "@/lib/admin-sales-search";
 
 import { moneyInput, moneyTyping, parseMoneyBR } from "@/lib/admin-money";
 import { adminDate, localDateInput } from "@/lib/admin-date";
@@ -26,10 +30,7 @@ import {
 } from "@/components/admin/ui";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
-import {
-  SalesToolbar,
-  UNASSIGNED_SELLER_FILTER,
-} from "@/components/admin/sales/SalesToolbar";
+import { SalesToolbar } from "@/components/admin/sales/SalesToolbar";
 import { SalesPaymentTags } from "@/components/admin/sales/SalesPaymentTags";
 import { SalesRowActions } from "@/components/admin/sales/SalesRowActions";
 import {
@@ -44,10 +45,7 @@ import {
   extractSaleSellerOrNull,
   hasSaleCommission,
 } from "@/lib/sales-goals";
-import {
-  matchesSalePaymentFilter,
-  parseSalePaymentChips,
-} from "@/lib/sales-payment-chips";
+import { parseSalePaymentChips } from "@/lib/sales-payment-chips";
 import {
   formatPhoneBR,
   formatPlateDisplay,
@@ -192,6 +190,11 @@ export function SalesManager({
   periodRevenue,
   reviewCount = 0,
   query = "",
+  paymentFilter = "",
+  sellerFilter = "",
+  onlyLowPrice = false,
+  sellerOptions = [],
+  hasUnassignedSellers = false,
   initialSaleId,
   initialOpenContract = false,
 }: {
@@ -202,6 +205,11 @@ export function SalesManager({
   periodRevenue: number;
   reviewCount?: number;
   query?: string;
+  paymentFilter?: string;
+  sellerFilter?: string;
+  onlyLowPrice?: boolean;
+  sellerOptions?: string[];
+  hasUnassignedSellers?: boolean;
   initialSaleId?: string;
   initialOpenContract?: boolean;
 }) {
@@ -209,9 +217,6 @@ export function SalesManager({
   const router = useRouter();
   const [exporting, setExporting] = useState(false);
   const [term, setTerm] = useState(query);
-  const [paymentFilter, setPaymentFilter] = useState("");
-  const [sellerFilter, setSellerFilter] = useState("");
-  const [onlyLowPrice, setOnlyLowPrice] = useState(false);
   const [expandedSaleIds, setExpandedSaleIds] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
   const [rows, setRows] = useState(() => sales.map(hydrateSale));
@@ -263,33 +268,9 @@ export function SalesManager({
   useUnsavedChangesWarning(dirty && open);
 
   const selectedVehicle = pickedVehicle;
-
-  const sellerOptions = Array.from(
-    new Set(
-      rows
-        .map((sale) => extractSaleSellerOrNull(sale))
-        .filter((name): name is string => Boolean(name)),
-    ),
-  ).sort((a, b) => a.localeCompare(b, "pt-BR"));
-  const hasUnassignedSellers = rows.some(
-    (sale) => extractSaleSellerOrNull(sale) === null,
+  const hasActiveFilters = Boolean(
+    period !== "all" || query || paymentFilter || sellerFilter || onlyLowPrice,
   );
-
-  const filteredSales = rows.filter((sale) => {
-    if (paymentFilter && !matchesSalePaymentFilter(sale.paymentMethod, paymentFilter)) {
-      return false;
-    }
-    if (sellerFilter) {
-      const seller = extractSaleSellerOrNull(sale);
-      if (sellerFilter === UNASSIGNED_SELLER_FILTER) {
-        if (seller !== null) return false;
-      } else if (seller !== sellerFilter) {
-        return false;
-      }
-    }
-    if (onlyLowPrice && sale.salePrice >= 1000) return false;
-    return true;
-  });
 
   function toggleExpandedSale(saleId: string) {
     setExpandedSaleIds((current) =>
@@ -299,30 +280,53 @@ export function SalesManager({
     );
   }
 
+  function navigateWithFilters(overrides: {
+    period?: Period;
+    q?: string;
+    payment?: string;
+    seller?: string;
+    lowPrice?: boolean;
+  }) {
+    const params = buildSalesFilterParams({
+      period: overrides.period ?? period,
+      q: overrides.q !== undefined ? overrides.q : query,
+      payment: overrides.payment !== undefined ? overrides.payment : paymentFilter,
+      seller: overrides.seller !== undefined ? overrides.seller : sellerFilter,
+      lowPrice: overrides.lowPrice !== undefined ? overrides.lowPrice : onlyLowPrice,
+    });
+    const qs = params.toString();
+    router.push(qs ? `/admin/vendas?${qs}` : "/admin/vendas");
+  }
+
   function handlePeriodChange(next: Period) {
-    const params = new URLSearchParams();
-    if (next !== "all") params.set("period", next);
-    if (query) params.set("q", query);
-    router.push(
-      params.toString() ? `/admin/vendas?${params.toString()}` : "/admin/vendas",
-    );
+    navigateWithFilters({ period: next });
+  }
+
+  function handlePaymentFilterChange(next: string) {
+    navigateWithFilters({ payment: next });
+  }
+
+  function handleSellerFilterChange(next: string) {
+    navigateWithFilters({ seller: next });
+  }
+
+  function handleToggleLowPrice() {
+    navigateWithFilters({ lowPrice: !onlyLowPrice });
   }
 
   function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const params = new URLSearchParams();
-    if (period !== "all") params.set("period", period);
-    const next = normalizeSalesQuery(term);
-    if (next) params.set("q", next);
-    router.push(params.size ? `/admin/vendas?${params}` : "/admin/vendas");
+    navigateWithFilters({ q: normalizeSalesQuery(term) });
+  }
+
+  function handleClearQuery() {
+    setTerm("");
+    navigateWithFilters({ q: "" });
   }
 
   function handleClearAllFilters() {
-    setPaymentFilter("");
-    setSellerFilter("");
-    setOnlyLowPrice(false);
     setTerm("");
-    if (period !== "all" || query) {
+    if (hasActiveFilters) {
       router.push("/admin/vendas");
     }
   }
@@ -330,8 +334,16 @@ export function SalesManager({
   async function handleExportCsv() {
     setExporting(true);
     try {
+      const params = buildSalesFilterParams({
+        period,
+        q: query,
+        payment: paymentFilter,
+        seller: sellerFilter,
+        lowPrice: onlyLowPrice,
+      });
+      params.set("type", "sales");
       await exportAdminCsv(
-        `/api/admin/export?type=sales&period=${period}&q=${encodeURIComponent(query)}`,
+        `/api/admin/export?${params.toString()}`,
         `vendas-garagem-${localDateInput()}.csv`,
       );
       toast.success("CSV exportado.");
@@ -353,9 +365,16 @@ export function SalesManager({
     setLoadError(false);
     try {
       const nextPage = page + 1;
-      const response = await fetch(
-        `/api/admin/vendas?page=${nextPage}&pageSize=${pageSize}&period=${period}&q=${encodeURIComponent(query)}`,
-      );
+      const params = buildSalesFilterParams({
+        period,
+        q: query,
+        payment: paymentFilter,
+        seller: sellerFilter,
+        lowPrice: onlyLowPrice,
+      });
+      params.set("page", String(nextPage));
+      params.set("pageSize", String(pageSize));
+      const response = await fetch(`/api/admin/vendas?${params.toString()}`);
       if (!response.ok) throw new Error("fetch");
       const data = (await response.json()) as {
         sales?: SaleRow[];
@@ -1039,22 +1058,23 @@ export function SalesManager({
           periods={PERIODS}
           onPeriodChange={handlePeriodChange}
           paymentFilter={paymentFilter}
-          paymentMethods={PAYMENT_METHODS}
-          onPaymentFilterChange={setPaymentFilter}
+          paymentMethods={SALES_PAYMENT_FILTER_OPTIONS}
+          onPaymentFilterChange={handlePaymentFilterChange}
           sellerFilter={sellerFilter}
           sellerOptions={sellerOptions}
           hasUnassignedSellers={hasUnassignedSellers}
-          onSellerFilterChange={setSellerFilter}
+          onSellerFilterChange={handleSellerFilterChange}
           onlyLowPrice={onlyLowPrice}
           reviewCount={reviewCount}
-          onToggleLowPrice={() => setOnlyLowPrice((current) => !current)}
+          onToggleLowPrice={handleToggleLowPrice}
           term={term}
           query={query}
           onTermChange={setTerm}
           onSearchSubmit={handleSearchSubmit}
+          onClearQuery={handleClearQuery}
           onClearAllFilters={handleClearAllFilters}
+          showClearButton={rows.length > 0}
           total={total}
-          filteredCount={filteredSales.length}
           periodRevenue={periodTotal}
           exporting={exporting}
           onExportCsv={() => void handleExportCsv()}
@@ -1071,17 +1091,17 @@ export function SalesManager({
         <EmptyState
           icon={<IconCash className="h-12 w-12" />}
           title={
-            query || period !== "all"
+            hasActiveFilters
               ? "Nenhuma venda neste filtro"
               : "Nenhuma venda registrada"
           }
           description={
-            query || period !== "all"
-              ? "Tente outro cliente, carro ou placa, ou limpe os filtros para ver todo o histórico."
+            hasActiveFilters
+              ? "Tente outro período, pagamento, vendedor ou busca, ou limpe os filtros para ver todo o histórico."
               : "Registre vendas do estoque ou históricas para acompanhar faturamento."
           }
           action={
-            query || period !== "all" ? (
+            hasActiveFilters ? (
               <button
                 type="button"
                 onClick={handleClearAllFilters}
@@ -1090,21 +1110,6 @@ export function SalesManager({
                 Limpar filtros
               </button>
             ) : undefined
-          }
-        />
-      ) : filteredSales.length === 0 ? (
-        <EmptyState
-          icon={<IconCash className="h-12 w-12" />}
-          title="Nenhuma venda neste filtro"
-          description="Nenhuma venda carregada corresponde aos filtros selecionados."
-          action={
-            <button
-              type="button"
-              onClick={handleClearAllFilters}
-              className={btn.outline}
-            >
-              Limpar filtros
-            </button>
           }
         />
       ) : (
@@ -1135,7 +1140,7 @@ export function SalesManager({
                 </tr>
               </thead>
               <tbody className="block space-y-3 lg:table-row-group lg:space-y-0">
-                {filteredSales.map((sale) => {
+                {rows.map((sale) => {
                   const wa = customerPhoneDigits(sale.customer);
                   const finance = saleFinance(sale.salePrice, sale.vehicle);
                   const seller = extractSaleSellerOrNull(sale);
@@ -1304,9 +1309,6 @@ export function SalesManager({
                             waDigits={wa}
                             isHistorical={sale.vehicle.historical}
                             missingContract={missingContract(sale)}
-                            hasDetails={hasDetails}
-                            isExpanded={isExpanded}
-                            onToggleDetails={() => toggleExpandedSale(sale.id)}
                             onEdit={() => void startEdit(sale)}
                             onOpenContract={() => openSaleContract(sale)}
                             onRequestDelete={() => setCancelTarget(sale)}
@@ -1314,11 +1316,16 @@ export function SalesManager({
                         </td>
                       </tr>
 
-                      {isExpanded && hasDetails ? (
+                      {hasDetails ? (
                         <tr
                           id={detailsId}
+                          hidden={!isExpanded}
                           data-sale-details={sale.id}
-                          className="-mt-3 block border-x border-b border-white/10 bg-asphalt/75 px-4 py-3 text-xs lg:mt-0 lg:table-row lg:border-0 lg:border-t lg:border-white/5"
+                          className={
+                            isExpanded
+                              ? "-mt-3 block border-x border-b border-white/10 bg-asphalt/75 px-4 py-3 text-xs lg:mt-0 lg:table-row lg:border-0 lg:border-t lg:border-white/5"
+                              : "hidden"
+                          }
                         >
                           <td
                             colSpan={6}

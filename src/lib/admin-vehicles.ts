@@ -1,6 +1,10 @@
 import { PARKED_MIN_DAYS, parkedCutoffDate } from "@/lib/admin-parados";
 import { customerSearchWhere } from "@/lib/admin-customer-search";
-import { salesSearchWhere } from "@/lib/admin-sales-search";
+import {
+  salesExtraFiltersWhere,
+  type SalesFilterValues,
+} from "@/lib/admin-sales-search";
+import { extractSaleSellerOrNull } from "@/lib/sales-goals";
 import { businessNextMonthStart, businessPeriodStart } from "@/lib/admin-date";
 import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
@@ -594,19 +598,50 @@ export const getAdminVehicleStats = unstable_cache(
   { revalidate: 60, tags: [ADMIN_DATA_TAG] },
 );
 
+export function buildAdminSalesWhere(
+  options?: {
+    period?: SalesPeriod;
+    now?: Date;
+  } & SalesFilterValues,
+): Prisma.SaleWhereInput {
+  const period = options?.period ?? "all";
+  const clauses = [
+    salesPeriodWhere(period, options?.now),
+    salesExtraFiltersWhere({
+      q: options?.q,
+      payment: options?.payment,
+      seller: options?.seller,
+      lowPrice: options?.lowPrice,
+    }),
+  ].filter((clause) => Object.keys(clause).length > 0);
+
+  if (clauses.length === 0) return {};
+  if (clauses.length === 1) return clauses[0];
+  return { AND: clauses };
+}
+
 export async function getAdminSalesPage(options?: {
   id?: string;
   page?: number;
   pageSize?: number;
   period?: SalesPeriod;
   q?: string;
+  payment?: string;
+  seller?: string;
+  lowPrice?: boolean;
 }) {
   const pageSize = finiteInteger(options?.pageSize, ADMIN_SALES_PAGE_SIZE, 80);
   const page = finiteInteger(options?.page, 1, 1_000_000);
   const period = options?.period ?? "all";
   const where = options?.id
     ? { id: options.id }
-    : { AND: [salesPeriodWhere(period), salesSearchWhere(options?.q)] };
+    : buildAdminSalesWhere({
+        period,
+        q: options?.q,
+        payment: options?.payment,
+        seller: options?.seller,
+        lowPrice: options?.lowPrice,
+      });
 
   const [total, sales] = await Promise.all([
     prisma.sale.count({ where }),
@@ -708,6 +743,58 @@ export async function searchCustomers(options?: { q?: string; take?: number }) {
     take,
     select: { id: true, name: true, phone: true, cpf: true, rg: true, address: true },
   }) as Promise<CustomerSearchRecord[]>;
+}
+
+/**
+ * Lista os vendedores distintos disponíveis para o filtro da barra sem depender
+ * das linhas carregadas. Consulta leve apenas sobre `notes` (zero dados pessoais).
+ */
+export async function getAdminSalesSellerOptions(
+  period: SalesPeriod = "all",
+  now = new Date(),
+): Promise<{ sellers: string[]; hasUnassigned: boolean }> {
+  const periodWhere = salesPeriodWhere(period, now);
+  const [taggedNotes, unassignedSample] = await Promise.all([
+    prisma.sale.findMany({
+      where: {
+        AND: [
+          periodWhere,
+          { notes: { contains: "[vendedor:", mode: "insensitive" } },
+        ],
+      },
+      select: { notes: true },
+      distinct: ["notes"],
+    }),
+    prisma.sale.findFirst({
+      where: {
+        AND: [
+          periodWhere,
+          {
+            OR: [
+              { notes: null },
+              {
+                NOT: {
+                  notes: { contains: "[vendedor:", mode: "insensitive" },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    }),
+  ]);
+
+  const sellersSet = new Set<string>();
+  for (const row of taggedNotes) {
+    const seller = extractSaleSellerOrNull(row);
+    if (seller) sellersSet.add(seller);
+  }
+
+  return {
+    sellers: Array.from(sellersSet).sort((a, b) => a.localeCompare(b, "pt-BR")),
+    hasUnassigned: Boolean(unassignedSample),
+  };
 }
 
 /**

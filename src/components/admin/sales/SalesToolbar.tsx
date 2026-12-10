@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useId, useState } from "react";
 import { formatAdminMoney as formatCurrencyBRL } from "@/lib/admin-money";
+import { UNASSIGNED_SELLER_FILTER } from "@/lib/admin-sales-search";
 import {
   IconAlert,
   IconChevronDown,
@@ -11,7 +12,7 @@ import {
 } from "@/components/admin/icons";
 import { btn, inputClass } from "@/components/admin/ui";
 
-export const UNASSIGNED_SELLER_FILTER = "__sem_vendedor__";
+export { UNASSIGNED_SELLER_FILTER };
 
 export type SalesToolbarPeriod = "all" | "month" | "30" | "90" | "year";
 
@@ -38,9 +39,10 @@ type SalesToolbarProps = {
   query: string;
   onTermChange: (next: string) => void;
   onSearchSubmit: (event: React.FormEvent<HTMLFormElement>) => void;
+  onClearQuery: () => void;
   onClearAllFilters: () => void;
+  showClearButton?: boolean;
   total: number;
-  filteredCount: number;
   periodRevenue: number;
   exporting: boolean;
   onExportCsv: () => void;
@@ -65,9 +67,10 @@ export function SalesToolbar({
   query,
   onTermChange,
   onSearchSubmit,
+  onClearQuery,
   onClearAllFilters,
+  showClearButton = true,
   total,
-  filteredCount,
   periodRevenue,
   exporting,
   onExportCsv,
@@ -91,10 +94,7 @@ export function SalesToolbar({
     activeFilters.push({
       key: "query",
       label: `Busca: “${query}”`,
-      onRemove: () => {
-        onTermChange("");
-        onClearAllFilters();
-      },
+      onRemove: onClearQuery,
     });
   }
   if (paymentFilter) {
@@ -121,9 +121,17 @@ export function SalesToolbar({
     });
   }
 
-  const hasClientFilter = Boolean(paymentFilter || sellerFilter || onlyLowPrice);
+  const hasExtraFilter = Boolean(
+    query || paymentFilter || sellerFilter || onlyLowPrice,
+  );
   const activeFilterCount = activeFilters.length;
-  const showSellerSelect = sellerOptions.length > 0 || hasUnassignedSellers;
+  const hasCustomSellerOption = Boolean(
+    sellerFilter &&
+      sellerFilter !== UNASSIGNED_SELLER_FILTER &&
+      !sellerOptions.includes(sellerFilter),
+  );
+  const showSellerSelect =
+    sellerOptions.length > 0 || hasUnassignedSellers || Boolean(sellerFilter);
 
   return (
     <section
@@ -290,7 +298,11 @@ export function SalesToolbar({
                     {seller}
                   </option>
                 ))}
-                {hasUnassignedSellers ? (
+                {hasCustomSellerOption ? (
+                  <option value={sellerFilter}>{sellerFilter}</option>
+                ) : null}
+                {hasUnassignedSellers ||
+                sellerFilter === UNASSIGNED_SELLER_FILTER ? (
                   <option value={UNASSIGNED_SELLER_FILTER}>Sem vendedor</option>
                 ) : null}
               </select>
@@ -299,15 +311,13 @@ export function SalesToolbar({
         </div>
       </div>
 
-      {/* Linha 3: Contagem, chips de filtros ativos, Limpar filtros e Exportar CSV */}
+      {/* Linha 3: Contagem real do servidor, chips de filtros ativos, Limpar filtros e Exportar CSV */}
       <div className="flex flex-col gap-2.5 border-t border-white/10 pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium text-cream" data-testid="sales-result-count">
-            {hasClientFilter
-              ? `${filteredCount} de ${total} venda(s)`
-              : `${total} ${query ? "venda(s) encontrada(s)" : "venda(s)"}`}
+            {total} {hasExtraFilter ? "venda(s) encontrada(s)" : "venda(s)"}
           </span>
-          {period !== "all" && !query && !hasClientFilter ? (
+          {period !== "all" && !hasExtraFilter ? (
             <span className="tabular-nums text-muted">
               · {formatCurrencyBRL(periodRevenue)}
             </span>
@@ -319,7 +329,7 @@ export function SalesToolbar({
               type="button"
               onClick={chip.onRemove}
               title={`Remover filtro: ${chip.label}`}
-              className="inline-flex min-h-[32px] items-center gap-1.5 border border-white/15 bg-white/[0.06] px-2.5 py-1 text-xs text-cream/90 transition hover:border-brand hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+              className="inline-flex min-h-[44px] items-center gap-1.5 border border-white/15 bg-white/[0.06] px-3 py-1.5 text-xs text-cream/90 transition touch-manipulation hover:border-brand hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:min-h-[32px] lg:px-2.5 lg:py-1"
             >
               <span>{chip.label}</span>
               <span aria-hidden="true" className="text-muted">
@@ -328,11 +338,11 @@ export function SalesToolbar({
             </button>
           ))}
 
-          {activeFilterCount > 0 ? (
+          {activeFilterCount > 0 && showClearButton ? (
             <button
               type="button"
               onClick={onClearAllFilters}
-              className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-red-400 underline underline-offset-4 transition touch-manipulation hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand sm:min-h-[32px]"
+              className="inline-flex min-h-[44px] items-center px-2 text-xs font-medium text-red-400 underline underline-offset-4 transition touch-manipulation hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:min-h-[32px]"
             >
               Limpar filtros
             </button>

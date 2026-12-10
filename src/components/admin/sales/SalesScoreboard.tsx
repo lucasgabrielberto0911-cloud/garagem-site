@@ -83,7 +83,10 @@ export function SalesScoreboard({
                   {salesGoal.unitsPercent}%)
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                aria-hidden="true"
+                className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+              >
                 <div
                   className="h-full bg-brand transition-all"
                   style={{ width: `${Math.min(100, salesGoal.unitsPercent)}%` }}
@@ -109,7 +112,10 @@ export function SalesScoreboard({
                   {formatCurrencyBRL(salesGoal.monthRevenue)} ({salesGoal.revenuePercent}%)
                 </span>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                aria-hidden="true"
+                className="h-2 w-full overflow-hidden rounded-full bg-white/10"
+              >
                 <div
                   className="h-full bg-brand transition-all"
                   style={{ width: `${Math.min(100, salesGoal.revenuePercent)}%` }}
@@ -134,7 +140,7 @@ export function SalesScoreboard({
               </span>
             </div>
             <p className="mt-1 text-xs leading-relaxed text-muted">
-              Comissão informada na venda ou 1,5% padrão apenas quando há vendedor identificado. Vendas sem vendedor ficam em R$ 0.
+              Comissão informada na venda ou 1,5% padrão quando há vendedor identificado. Sem vendedor e sem comissão informada = R$ 0; comissão informada sem vendedor aparece em &ldquo;Sem vendedor&rdquo; e entra no total.
             </p>
           </div>
         </div>

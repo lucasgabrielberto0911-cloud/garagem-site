@@ -11,11 +11,17 @@ import {
 import {
   getAdminMonthSalesForGoal,
   getAdminSalesPage,
+  getAdminSalesSellerOptions,
   getAdminSalesTotals,
   parseSalesPeriod,
 } from "@/lib/admin-vehicles";
 import { getSession } from "@/lib/auth";
-import { normalizeSalesQuery } from "@/lib/admin-sales-search";
+import {
+  normalizeSalesQuery,
+  parseSalesLowPriceFilter,
+  parseSalesPaymentFilter,
+  parseSalesSellerFilter,
+} from "@/lib/admin-sales-search";
 import { DashboardSalesGoal } from "@/components/admin/DashboardSalesGoal";
 import { computeMonthlyGoalAndLeaderboard } from "@/lib/sales-goals";
 
@@ -33,6 +39,9 @@ export default async function VendasPage({
     period?: string | string[];
     vehicle?: string | string[];
     q?: string | string[];
+    payment?: string | string[];
+    seller?: string | string[];
+    lowPrice?: string | string[];
     venda?: string | string[];
     contrato?: string | string[];
   }>;
@@ -55,12 +64,25 @@ export default async function VendasPage({
     redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
   const query = normalizeSalesQuery(first(params.q));
   const period = parseSalesPeriod(periodParam);
+  const payment = parseSalesPaymentFilter(first(params.payment));
+  const seller = parseSalesSellerFilter(first(params.seller));
+  const lowPrice = parseSalesLowPriceFilter(first(params.lowPrice));
+  const hasExtraListFilters = Boolean(query || payment || seller || lowPrice);
   const now = new Date();
 
-  const [list, totals, monthSales] = await Promise.all([
-    getAdminSalesPage({ page: 1, period, q: query, id: saleId }),
+  const [list, totals, monthSales, sellerOptions] = await Promise.all([
+    getAdminSalesPage({
+      page: 1,
+      period,
+      q: query,
+      payment,
+      seller,
+      lowPrice,
+      id: saleId,
+    }),
     getAdminSalesTotals(period),
     getAdminMonthSalesForGoal(now),
+    getAdminSalesSellerOptions(period, now),
   ]);
 
   const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard(
@@ -90,9 +112,12 @@ export default async function VendasPage({
       <section aria-label="Indicadores do período" className="space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
           <p>
-            Período dos indicadores:{" "}
+            Indicadores do período:{" "}
             <span className="font-medium text-cream">{label}</span>
-            {query ? " (busca filtra apenas a lista e o CSV)" : ""} · Consignados entram no faturamento sem lucro.
+            {hasExtraListFilters
+              ? " (busca e filtros abaixo aplicam apenas à lista e ao CSV)"
+              : ""}{" "}
+            · Consignados entram no faturamento sem lucro.
           </p>
           {saleId ? (
             <Link
@@ -131,8 +156,13 @@ export default async function VendasPage({
       />
 
       <SalesManager
-        key={`${period}:${query}:${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
+        key={`${period}:${query}:${payment}:${seller}:${lowPrice ? "1" : "0"}:${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
         query={query}
+        paymentFilter={payment}
+        sellerFilter={seller}
+        onlyLowPrice={lowPrice}
+        sellerOptions={sellerOptions.sellers}
+        hasUnassignedSellers={sellerOptions.hasUnassigned}
         initialSaleId={saleId}
         initialOpenContract={initialOpenContract}
         sales={list.sales}
