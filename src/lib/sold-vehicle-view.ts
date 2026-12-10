@@ -1,7 +1,7 @@
 import { localDateInput } from "./admin-date";
 import { formatAdminMoney } from "./admin-money";
 import type { ContractPaymentItem } from "./admin-commercial";
-import { parseContractPaymentsJson } from "./admin-commercial";
+import { formatCartaCreditoPhrase, parseContractPaymentsJson } from "./admin-commercial";
 import { formatPlateDisplay } from "./format";
 import {
   extractSaleCommission,
@@ -182,6 +182,8 @@ export function formatSoldPaymentLine(
         : "";
       return `Promissória: ${amount}${noteInfo}`;
     }
+    case "carta_credito":
+      return `Carta de crédito: ${formatCartaCreditoPhrase(item)}`;
   }
 }
 

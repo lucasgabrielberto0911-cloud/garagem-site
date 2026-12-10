@@ -1,13 +1,18 @@
-import { CONTRACT_PAYMENT_METHODS, type ContractPaymentItem } from "./admin-commercial";
+import { CONTRACT_PAYMENT_METHODS, isValidIsoCivilDate, type ContractPaymentItem } from "./admin-commercial";
 
-/** Lista fechada: nunca copia cliente, documentos, contatos ou texto livre. */
+/** Lista fechada: nunca copia dados pessoais do cliente (CPF, RG, telefone, endereço). */
 export function saleDraftFields(value: unknown) {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const money = (value: unknown) => typeof value === "string" && /^[\d.,\s]*$/.test(value) ? value : "";
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
-  const seller =
-    typeof source.seller === "string"
-      ? source.seller.replace(/[\r\n]+/g, " ").trim().slice(0, 80)
+  const shortText = (value: unknown, max: number) =>
+    typeof value === "string"
+      ? value.replace(/[\r\n]+/g, " ").trim().slice(0, max)
+      : "";
+  const seller = shortText(source.seller, 80);
+  const conditions =
+    typeof source.conditions === "string"
+      ? source.conditions.slice(0, 3000)
       : "";
   const payments: ContractPaymentItem[] = [];
   if (Array.isArray(source.payments)) for (const item of source.payments) {
@@ -15,6 +20,16 @@ export function saleDraftFields(value: unknown) {
     const payment: ContractPaymentItem = { method: item.method, amount: Number.isFinite(item.amount) ? item.amount : 0 };
     for (const key of ["downPayment", "installments", "installmentAmount"] as const) {
       if (typeof item[key] === "number" && Number.isFinite(item[key])) payment[key] = item[key];
+    }
+    if (item.method === "financiamento") {
+      const bank = shortText(item.bank, 120);
+      if (bank) payment.bank = bank;
+    }
+    if (item.method === "carta_credito") {
+      const administrator = shortText(item.administrator, 120);
+      if (administrator) payment.administrator = administrator;
+      const expectedDate = typeof item.expectedDate === "string" ? item.expectedDate.trim() : "";
+      if (expectedDate && isValidIsoCivilDate(expectedDate)) payment.expectedDate = expectedDate;
     }
     if (Array.isArray(item.noteIds)) payment.noteIds = item.noteIds.filter((id: unknown): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id));
     if (Array.isArray(item.notes)) payment.notes = item.notes.flatMap((note: Record<string, unknown> | null) => {
@@ -31,6 +46,7 @@ export function saleDraftFields(value: unknown) {
     stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
     total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
+    conditions,
     payments,
   };
 }
@@ -150,6 +166,7 @@ export async function restoreSaleDraftState<
     seller: saved.seller,
     commission: saved.commission,
     includeProposal: saved.includeProposal,
+    conditions: saved.conditions,
   };
 }
 

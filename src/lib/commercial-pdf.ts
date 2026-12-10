@@ -3,7 +3,7 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatAdminMoney, moneySum } from "./admin-money";
-import { type ContractPaymentItem, formatContractPaymentRow, sumContractPayments } from "./admin-commercial";
+import { type ContractPaymentItem, formatCartaCreditoPhrase, formatContractPaymentRow, sumContractPayments } from "./admin-commercial";
 import { expectedMargin, extrasTotal, hasCostBasis, investedTotal, VEHICLE_COST_KINDS } from "./vehicle-ops";
 import { moneyInWords } from "./money-words";
 import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./commercial-store";
@@ -445,6 +445,10 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
     section("Declaração");
     const vehicleLine = [fit(data.vehicle, regular, 11, 240, 1), data.yearModel ? `ano ${data.year && data.year !== data.yearModel ? `${data.year}/${data.yearModel}` : data.yearModel}` : "", data.color ? `cor ${data.color}` : "", data.plate ? `placa ${data.plate}` : ""].filter(Boolean).join(", ");
     paragraph(`Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, CPF ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`, 11);
+    const creditLetterPayments = (data.payments ?? []).filter((item) => item.method === "carta_credito");
+    for (const item of creditLetterPayments) {
+      paragraph(`${formatCartaCreditoPhrase(item)}.`, 10);
+    }
     section("Condições do recibo", RECEIPT_TERMS.reduce((sum, term) => sum + wrap(term, regular, 9.5, CONTENT_W - 14).length * LEAD, 0));
     RECEIPT_TERMS.forEach((term) => paragraph(term, 9.5, true));
     if (data.conditions.trim()) {

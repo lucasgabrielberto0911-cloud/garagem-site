@@ -1,7 +1,7 @@
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import { formatAdminMoney, moneyDifference, parseMoneyBR } from "./admin-money";
 import type { ContractPaymentItem, ContractPaymentMethod } from "./admin-commercial";
-import { sumContractPayments } from "./admin-commercial";
+import { isValidIsoCivilDate, sumContractPayments } from "./admin-commercial";
 import { isValidCpf } from "./format";
 
 /** Etapas do assistente de venda, na ordem em que aparecem (3 etapas). */
@@ -88,6 +88,9 @@ export function applyMoneyDraftsToPayments(
       }
       if (drafts.entrada !== undefined) {
         next.downPayment = parseMoneyDraftBR(drafts.entrada) ?? 0;
+      }
+      if (drafts.parcela !== undefined) {
+        next.installmentAmount = parseMoneyDraftBR(drafts.parcela) ?? 0;
       }
       return next;
     }
@@ -226,7 +229,20 @@ function paymentProblem(total: number, payments: ContractPaymentItem[]): string 
   if (!(total > 0)) return "Informe o valor total negociado.";
   if (!payments.length) return "Escolha pelo menos uma forma de pagamento.";
   for (const payment of payments) {
-    if (payment.method === "financiamento" && !payment.installments) return "Financiamento: informe o número de parcelas.";
+    if (payment.method === "financiamento") {
+      if (!payment.bank?.trim()) return "Financiamento: informe o banco.";
+      if (!payment.installments || payment.installments <= 0) return "Financiamento: informe o número de parcelas.";
+      if (!payment.installmentAmount || payment.installmentAmount <= 0) return "Financiamento: informe o valor da parcela.";
+    }
+    if (payment.method === "carta_credito") {
+      if ((payment.administrator?.trim().length ?? 0) < 2) {
+        return "Carta de crédito: informe a administradora (mínimo 2 caracteres).";
+      }
+      const expectedDate = payment.expectedDate?.trim() ?? "";
+      if (expectedDate && !isValidIsoCivilDate(expectedDate)) {
+        return "Carta de crédito: informe uma data prevista de liberação válida.";
+      }
+    }
     if (payment.method === "cartao" && !payment.installments) return "Cartão: informe o número de parcelas.";
     if (payment.method === "troca" && (!payment.tradeVehicle?.trim() || !payment.tradePlate?.trim())) return "Troca: informe o veículo e a placa.";
     if (payment.amount <= 0) return "Informe o valor de cada forma de pagamento escolhida.";

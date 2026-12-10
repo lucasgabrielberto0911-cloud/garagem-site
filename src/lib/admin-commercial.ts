@@ -1,10 +1,11 @@
 import { formatAdminMoney, moneyDifference, moneySum } from "./admin-money";
 
-export type ContractPaymentMethod = "pix" | "financiamento" | "troca" | "cartao" | "sinal" | "promissoria";
+export type ContractPaymentMethod = "pix" | "financiamento" | "troca" | "cartao" | "sinal" | "promissoria" | "carta_credito";
 
 export const CONTRACT_PAYMENT_METHODS: { id: ContractPaymentMethod; label: string }[] = [
   { id: "pix", label: "À vista/PIX" },
   { id: "financiamento", label: "Financiamento" },
+  { id: "carta_credito", label: "Carta de crédito" },
   { id: "troca", label: "Troca (carro na troca)" },
   { id: "cartao", label: "Cartão" },
   { id: "sinal", label: "Sinal" },
@@ -23,9 +24,55 @@ export type ContractPaymentItem = {
   tradeVehicle?: string;
   tradePlate?: string;
   signalDate?: string;
+  administrator?: string;
+  expectedDate?: string;
   noteIds?: string[];
   notes?: ContractPromissoryNote[];
 };
+
+const ISO_CIVIL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Valida data civil no formato AAAA-MM-DD (sem deslocamento de fuso). */
+export function isValidIsoCivilDate(value: string): boolean {
+  const match = ISO_CIVIL_DATE_RE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1900 || year > 2100 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+/** Formata data civil AAAA-MM-DD para dd/mm/aaaa sem passar por Date local. */
+export function formatIsoCivilDateBR(value: string): string {
+  return isValidIsoCivilDate(value) ? value.split("-").reverse().join("/") : "";
+}
+
+/** Frase padrão da carta de crédito para contrato, recibos e ficha do vendido. */
+export function formatCartaCreditoPhrase(item: Pick<ContractPaymentItem, "amount" | "administrator" | "expectedDate">): string {
+  const amount = formatAdminMoney(item.amount).replace(/\u00a0/g, " ");
+  const admin = item.administrator?.trim();
+  const dateBR = item.expectedDate ? formatIsoCivilDateBR(item.expectedDate.trim()) : "";
+  const parts = [`${amount} mediante carta de crédito de consórcio contemplada`];
+  if (admin) parts.push(`administradora ${admin}`);
+  if (dateBR) parts.push(`liberação prevista em ${dateBR}`);
+  return parts.join(", ");
+}
+
+/** Verifica se a entrada bruta de pagamentos contém carta de crédito com data prevista malformada. */
+export function hasInvalidCartaCreditoDate(rawPayments: unknown): boolean {
+  if (!Array.isArray(rawPayments)) return false;
+  return rawPayments.some((entry) => {
+    if (!entry || typeof entry !== "object") return false;
+    const obj = entry as Record<string, unknown>;
+    if (obj.method !== "carta_credito") return false;
+    if (obj.expectedDate === undefined || obj.expectedDate === null) return false;
+    if (typeof obj.expectedDate !== "string") return true;
+    const trimmed = obj.expectedDate.trim();
+    return trimmed !== "" && !isValidIsoCivilDate(trimmed);
+  });
+}
 
 export function matchesSaleDocumentSnapshot(snapshot: unknown, sale: { customerId: string | null; cpf: string; name?: string; phone?: string; rg?: string; address?: string; total: number; payments: ContractPaymentItem[] }): boolean {
   if (!snapshot || typeof snapshot !== "object") return false;
@@ -41,7 +88,17 @@ export function matchesSaleDocumentSnapshot(snapshot: unknown, sale: { customerI
     return normalize(saved) === normalize(current);
   });
   const snapshotPayments = parseContractPaymentsJson(JSON.stringify(document.payments ?? []));
-  const sortPayments = (payments: ContractPaymentItem[] | undefined) => payments ? payments.map(({ signalDate: _signalDate, notes: _notes, noteIds, ...payment }) => ({ ...payment, ...(noteIds ? { noteIds: [...noteIds].sort() } : {}) })).sort((a, b) => a.method.localeCompare(b.method)) : undefined;
+  const canonicalize = (payment: ContractPaymentItem) => {
+    const { signalDate: _signalDate, notes: _notes, noteIds, ...rest } = payment;
+    const normalized: Record<string, unknown> = {};
+    for (const key of Object.keys(rest).sort()) {
+      const value = rest[key as keyof typeof rest];
+      if (value !== undefined && value !== "") normalized[key] = value;
+    }
+    if (noteIds) normalized.noteIds = [...noteIds].sort();
+    return normalized;
+  };
+  const sortPayments = (payments: ContractPaymentItem[] | undefined) => payments ? payments.map(canonicalize).sort((a, b) => String(a.method).localeCompare(String(b.method))) : undefined;
   return sameBuyer && sameCustomerDetails && Number(document.total ?? document.amount) === sale.total && JSON.stringify(sortPayments(snapshotPayments)) === JSON.stringify(sortPayments(sale.payments));
 }
 
@@ -85,6 +142,8 @@ export function formatContractPaymentRow(item: ContractPaymentItem, receiptRef?:
     }
     case "cartao":
       return `(−) Cartão${item.installments ? ` (${item.installments}x)` : ""}`;
+    case "carta_credito":
+      return `(−) ${formatCartaCreditoPhrase(item)}`;
   }
 }
 
@@ -112,6 +171,8 @@ export function summarizeContractPayments(items: ContractPaymentItem[]): string 
         return `Sinal (${val})`;
       case "promissoria":
         return `Promissória (${val})`;
+      case "carta_credito":
+        return `Carta de crédito (${val})`;
     }
   });
   return (parts.join(" + ") || "À vista/PIX").slice(0, 200);
@@ -150,7 +211,7 @@ export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | 
       // Os detalhes são preenchidos pelo servidor; o parser conserva snapshots já emitidos.
       if (Array.isArray(obj.notes) && obj.notes.every((note) => note && typeof note === "object")) item.notes = obj.notes.map((note) => ({ id: String(note.id), number: Number(note.number), amount: Number(note.amount), dueDate: String(note.dueDate) }));
     }
-    if (typeof obj.bank === "string" && obj.bank.trim()) item.bank = obj.bank.trim().slice(0, 160);
+    if (typeof obj.bank === "string" && obj.bank.trim()) item.bank = obj.bank.trim().slice(0, 120);
     if (typeof obj.downPayment === "number" && Number.isFinite(obj.downPayment) && obj.downPayment > 0) {
       item.downPayment = Math.round(obj.downPayment * 100) / 100;
     }
@@ -163,6 +224,15 @@ export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | 
     if (typeof obj.tradeVehicle === "string" && obj.tradeVehicle.trim()) item.tradeVehicle = obj.tradeVehicle.trim().slice(0, 120);
     if (typeof obj.tradePlate === "string" && obj.tradePlate.trim()) item.tradePlate = obj.tradePlate.trim().slice(0, 16);
     if (typeof obj.signalDate === "string" && obj.signalDate.trim()) item.signalDate = obj.signalDate.trim().slice(0, 32);
+    if (method === "carta_credito") {
+      if (typeof obj.administrator === "string" && obj.administrator.trim()) {
+        item.administrator = obj.administrator.trim().slice(0, 120);
+      }
+      if (typeof obj.expectedDate === "string") {
+        const candidate = obj.expectedDate.trim();
+        if (isValidIsoCivilDate(candidate)) item.expectedDate = candidate;
+      }
+    }
     if (item.amount > 0 || (item.downPayment && item.downPayment > 0)) {
       result.push(item);
     }

@@ -1,7 +1,7 @@
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import type { Customer, Prisma } from "@prisma/client";
 import { lockCustomerIdentity } from "@/lib/admin-customer-lock";
-import { parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments } from "@/lib/admin-commercial";
+import { hasInvalidCartaCreditoDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments } from "@/lib/admin-commercial";
 import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { isValidCpf } from "@/lib/format";
 
@@ -56,15 +56,30 @@ export function parseSaleFlowInput(raw: string): SaleFlowParseResult {
 function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInput: unknown): { ok: true; total: number; payments: ContractPaymentItem[] } | { ok: false; message: string } {
   const rawTotal = Number(rawTotalInput);
   const total = Math.round(rawTotal * 100) / 100;
+  if (hasInvalidCartaCreditoDate(paymentsInput)) {
+    return fail("Carta de crédito: informe uma data prevista de liberação válida.");
+  }
   const parsedPayments = (() => { try { return parseContractPaymentsJson(JSON.stringify(paymentsInput ?? [])); } catch { return undefined; } })();
   if (!vehicleId || !Number.isFinite(rawTotal) || Math.abs(rawTotal - total) > 0.000001 || !Number.isSafeInteger(Math.round(total * 100)) || total <= 0 || !parsedPayments?.length || Math.abs(sumContractPayments(parsedPayments) - total) > 0.001) return fail("A soma dos pagamentos deve ser igual ao valor negociado.");
   const payments = parsedPayments;
   if (new Set(payments.map((payment) => payment.method)).size !== payments.length) return fail("Selecione cada forma de pagamento uma única vez.");
-  const incomplete = payments.some((payment) => payment.amount <= 0
-    || (payment.method === "financiamento" && !payment.installments)
-    || (payment.method === "troca" && (!payment.tradeVehicle?.trim() || !payment.tradePlate?.trim()))
-    || (payment.method === "cartao" && !payment.installments));
-  if (incomplete) return fail("Complete os campos da forma de pagamento selecionada.");
+  for (const payment of payments) {
+    if (payment.amount <= 0) return fail("Complete os campos da forma de pagamento selecionada.");
+    if (payment.method === "financiamento") {
+      if (!payment.bank?.trim()) return fail("Financiamento: informe o banco.");
+      if (!payment.installments || payment.installments <= 0) return fail("Financiamento: informe o número de parcelas.");
+      if (!payment.installmentAmount || payment.installmentAmount <= 0) return fail("Financiamento: informe o valor da parcela.");
+    }
+    if (payment.method === "carta_credito" && (payment.administrator?.trim().length ?? 0) < 2) {
+      return fail("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+    }
+    if (payment.method === "troca" && (!payment.tradeVehicle?.trim() || !payment.tradePlate?.trim())) {
+      return fail("Complete os campos da forma de pagamento selecionada.");
+    }
+    if (payment.method === "cartao" && !payment.installments) {
+      return fail("Complete os campos da forma de pagamento selecionada.");
+    }
+  }
   return { ok: true, total, payments };
 }
 

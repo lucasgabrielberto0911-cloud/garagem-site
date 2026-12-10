@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, parseVehicleCustomerIds, resolveIdField, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -138,7 +138,34 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         const renavam = resolveIdField(form.has("renavam"), ids.renavam, vehicle.renavam);
         const rg = resolveIdField(form.has("rg"), ids.rg, customer.rg);
         const isContract = kind === "proposta" || kind === "contrato";
-        const parsedPayments = isContract ? parseContractPaymentsJson(text("payments")) : undefined;
+        const rawPaymentsText = isContract ? text("payments") : "";
+        let rawPaymentsList: unknown;
+        if (rawPaymentsText) {
+          try {
+            rawPaymentsList = JSON.parse(rawPaymentsText);
+          } catch {
+            rawPaymentsList = undefined;
+          }
+        }
+        if (isContract && hasInvalidCartaCreditoDate(rawPaymentsList)) {
+          throw new CommercialError("Carta de crédito: informe uma data prevista de liberação válida.");
+        }
+        if (isContract && Array.isArray(rawPaymentsList)) {
+          for (const entry of rawPaymentsList) {
+            if (!entry || typeof entry !== "object") continue;
+            const obj = entry as Record<string, unknown>;
+            if (obj.method !== "carta_credito") continue;
+            const amountNum = Number(obj.amount ?? 0);
+            if (!Number.isFinite(amountNum) || amountNum <= 0) {
+              throw new CommercialError("Carta de crédito: informe um valor maior que zero.");
+            }
+            const adminText = typeof obj.administrator === "string" ? obj.administrator.trim() : "";
+            if (adminText.length < 2) {
+              throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+            }
+          }
+        }
+        const parsedPayments = isContract ? parseContractPaymentsJson(rawPaymentsText) : undefined;
         const promissoryItem = parsedPayments?.find((payment) => payment.method === "promissoria");
         if (promissoryItem) {
           if (kind !== "contrato" || !vehicle.sale) {
