@@ -126,20 +126,22 @@ export function SalesRowActions({
           onClick={onOpenContract}
           className={
             missingContract
-              ? `${baseMobileBtn} border-brand/45 bg-brand/10 text-red-300 hover:border-brand hover:bg-brand/20 lg:w-auto lg:shrink-0 lg:whitespace-nowrap lg:px-2.5`
-              : `${baseMobileBtn} lg:w-auto lg:shrink-0 lg:whitespace-nowrap lg:border-transparent lg:bg-transparent lg:px-2.5 lg:text-cream/85 lg:hover:border-white/15 lg:hover:text-cream`
+              ? `${baseMobileBtn} border-brand/50 bg-brand/15 text-red-300 hover:border-brand hover:bg-brand/25 lg:h-11 lg:w-11 lg:shrink-0 lg:px-0`
+              : `${baseMobileBtn} lg:h-11 lg:w-11 lg:shrink-0 lg:border-transparent lg:bg-transparent lg:px-0 lg:text-cream/80 lg:hover:border-white/15 lg:hover:text-cream`
           }
           aria-label={
             missingContract ? "Gerar contrato" : "Ver venda/documentos"
           }
           title={
             missingContract
-              ? "Esta venda não tem contrato: abra a operação do veículo para gerar"
+              ? "Gerar contrato — esta venda ainda não tem contrato emitido"
               : "Ver venda e documentos"
           }
         >
           <IconClipboard className="h-4 w-4 shrink-0" />
-          <span>{missingContract ? "Gerar contrato" : "Documentos"}</span>
+          <span className="lg:sr-only">
+            {missingContract ? "Gerar contrato" : "Documentos"}
+          </span>
         </button>
       ) : null}
 

@@ -1114,22 +1114,22 @@ export function SalesManager({
               <caption className="sr-only">Lista de vendas registradas</caption>
               <thead className="hidden bg-ink text-xs uppercase tracking-wider text-muted lg:table-header-group">
                 <tr>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Veículo
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Cliente
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Pagamento
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Vendedor
                   </th>
-                  <th scope="col" className="px-4 py-3 font-medium">
+                  <th scope="col" className="px-3 py-3 font-medium">
                     Valor
                   </th>
-                  <th scope="col" className="px-4 py-3 text-right font-medium">
+                  <th scope="col" className="px-3 py-3 text-right font-medium">
                     Ações
                   </th>
                 </tr>
@@ -1158,7 +1158,7 @@ export function SalesManager({
                         className="block border border-white/10 bg-ink/50 p-4 transition lg:table-row lg:border-0 lg:border-t lg:border-white/10 lg:bg-transparent lg:p-0 lg:hover:bg-white/[0.04]"
                       >
                         {/* 1. Veículo + Data */}
-                        <td className="block border-b border-white/10 pb-3 lg:table-cell lg:border-b-0 lg:px-4 lg:py-3 lg:align-top">
+                        <td className="block border-b border-white/10 pb-3 lg:table-cell lg:max-w-[185px] lg:border-b-0 lg:px-3 lg:py-3 lg:align-top">
                           <div className="min-w-0">
                             {sale.vehicle.historical ? (
                               <p className="font-display text-base font-semibold text-cream lg:font-body lg:text-sm lg:font-medium">
@@ -1199,7 +1199,7 @@ export function SalesManager({
                         </td>
 
                         {/* 2. Cliente */}
-                        <td className="flex items-baseline justify-between gap-3 py-2 text-xs lg:table-cell lg:px-4 lg:py-3 lg:align-top lg:text-sm">
+                        <td className="flex items-baseline justify-between gap-3 py-2 text-xs lg:table-cell lg:max-w-[165px] lg:px-3 lg:py-3 lg:align-top lg:text-sm">
                           <span className="shrink-0 text-muted lg:hidden">
                             Cliente
                           </span>
@@ -1210,7 +1210,7 @@ export function SalesManager({
                                   href="/admin/clientes"
                                   className="inline-flex min-h-[44px] items-center font-medium text-cream transition hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:-my-1.5"
                                 >
-                                  <span className="truncate">
+                                  <span className="line-clamp-2 break-words">
                                     {sale.customer.name}
                                   </span>
                                 </Link>
@@ -1227,7 +1227,7 @@ export function SalesManager({
                         </td>
 
                         {/* 3. Pagamento (chips curtos + botão Detalhes) */}
-                        <td className="block border-t border-white/5 py-2.5 lg:table-cell lg:max-w-[300px] lg:border-t-0 lg:px-4 lg:py-3 lg:align-top">
+                        <td className="block border-t border-white/5 py-2.5 lg:table-cell lg:max-w-[215px] lg:border-t-0 lg:px-3 lg:py-3 lg:align-top">
                           <span className="mb-1.5 block text-xs text-muted lg:hidden">
                             Pagamento
                           </span>
@@ -1242,13 +1242,13 @@ export function SalesManager({
                         </td>
 
                         {/* 4. Vendedor */}
-                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:border-t-0 lg:px-4 lg:py-3 lg:align-top">
+                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:max-w-[140px] lg:border-t-0 lg:px-3 lg:py-3 lg:align-top">
                           <span className="shrink-0 text-muted lg:hidden">
                             Vendedor
                           </span>
                           <div className="min-w-0 text-right lg:text-left">
                             {seller ? (
-                              <p className="truncate font-medium text-cream">
+                              <p className="line-clamp-2 break-words font-medium text-cream">
                                 {seller}
                               </p>
                             ) : (
@@ -1269,7 +1269,7 @@ export function SalesManager({
                         </td>
 
                         {/* 5. Valor & Lucro */}
-                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:whitespace-nowrap lg:border-t-0 lg:px-4 lg:py-3 lg:align-top lg:text-sm">
+                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:whitespace-nowrap lg:border-t-0 lg:px-3 lg:py-3 lg:align-top lg:text-sm">
                           <span className="shrink-0 text-muted lg:hidden">
                             Valor
                           </span>
@@ -1299,7 +1299,7 @@ export function SalesManager({
                         </td>
 
                         {/* 6. Ações */}
-                        <td className="block border-t border-white/10 pt-3 lg:table-cell lg:border-t-0 lg:px-4 lg:py-2.5 lg:align-middle">
+                        <td className="block border-t border-white/10 pt-3 lg:table-cell lg:whitespace-nowrap lg:border-t-0 lg:px-3 lg:py-2.5 lg:align-middle">
                           <SalesRowActions
                             waDigits={wa}
                             isHistorical={sale.vehicle.historical}

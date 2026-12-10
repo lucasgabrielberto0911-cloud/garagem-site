@@ -65,10 +65,10 @@ export function SalesScoreboard({
         </div>
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+      <div className="mt-4 grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Barras de meta: lado a lado em sm+ */}
         <div className="space-y-4 lg:col-span-7">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             {/* 1. Meta em unidades */}
             <div className="space-y-1.5">
               <div className="flex items-baseline justify-between gap-2 text-xs">
