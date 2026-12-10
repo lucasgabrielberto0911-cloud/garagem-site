@@ -1,10 +1,14 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  cleanSaleNotes,
+  computeMonthlyGoalAndLeaderboard,
   computeMonthlySalesGoal,
   computeSalesLeaderboard,
-  extractSaleSeller,
   extractSaleCommission,
+  extractSaleRealCommission,
+  extractSaleSeller,
+  extractSaleSellerOrNull,
   formatSaleNotes,
   hasSaleCommission,
 } from "./sales-goals";
@@ -49,14 +53,30 @@ test("computeMonthlySalesGoal: atinge e supera a meta", () => {
 test("extractSaleSeller e extractSaleCommission: extrai de campos diretos ou de notes", () => {
   // Campo direto
   assert.equal(extractSaleSeller({ sellerName: "Carlos" }), "Carlos");
+  assert.equal(extractSaleSellerOrNull({ sellerName: "Carlos" }), "Carlos");
+  assert.equal(extractSaleSellerOrNull({ notes: "Pago no PIX" }), null);
   assert.equal(
     extractSaleCommission({ salePrice: 100_000, commission: 1500 }),
     1500,
   );
 
-  // Fallback padrão 1,5%
+  // Fallback padrão 1,5% em extractSaleCommission (legado)
   assert.equal(
     extractSaleCommission({ salePrice: 100_000, commission: null }, 1.5),
+    1500,
+  );
+
+  // Comissão real: sem vendedor nem comissão = R$ 0 (sem comissão fantasma)
+  assert.equal(
+    extractSaleRealCommission({ salePrice: 100_000, notes: "Pago no PIX" }, 1.5),
+    0,
+  );
+  // Vendedor identificado sem comissão explícita -> 1,5% padrão
+  assert.equal(
+    extractSaleRealCommission(
+      { salePrice: 100_000, notes: "PIX [vendedor: Roberto]" },
+      1.5,
+    ),
     1500,
   );
 
@@ -67,6 +87,11 @@ test("extractSaleSeller e extractSaleCommission: extrai de campos diretos ou de 
     extractSaleCommission({ salePrice: 100_000, notes: notesWithMeta }),
     1800,
   );
+  assert.equal(
+    extractSaleRealCommission({ salePrice: 100_000, notes: notesWithMeta }),
+    1800,
+  );
+  assert.equal(cleanSaleNotes(notesWithMeta), "Cliente de Linhares");
 });
 
 test("formatSaleNotes: formata notas preservando texto e metadados", () => {
@@ -81,7 +106,7 @@ test("formatSaleNotes: formata notas preservando texto e metadados", () => {
   assert.equal(clean, "Pago à vista no PIX [vendedor: Marcos | comissao: 2500]");
 });
 
-test("computeSalesLeaderboard: agrega por vendedor e ranqueia vendas", () => {
+test("computeSalesLeaderboard: sem vendedor fica fora do ranking e sem comissão fantasma", () => {
   const sales = [
     {
       id: "s1",
@@ -93,7 +118,7 @@ test("computeSalesLeaderboard: agrega por vendedor e ranqueia vendas", () => {
       id: "s2",
       salePrice: 80_000,
       sellerName: "Lucas",
-      commission: 1200,
+      // Sem comissão explícita, mas com vendedor -> 1,5% = 1200
     },
     {
       id: "s3",
@@ -110,37 +135,149 @@ test("computeSalesLeaderboard: agrega por vendedor e ranqueia vendas", () => {
   ];
 
   const result = computeSalesLeaderboard(sales, 1.5);
-  // Total comissão: 1500 + 1200 + 1800 + (50.000 * 1,5% = 750) = 5250
-  assert.equal(result.totalCommission, 5250);
 
-  // Lucas: 2 vendas, 180k faturamento, 2700 comissão
-  // Carlos: 1 venda, 120k faturamento, 1800 comissão
-  // Geral: 1 venda, 50k faturamento, 750 comissão
+  // Comissão fantasma de s4 (R$ 750) NÃO entra! Total = 1500 + 1200 + 1800 = 4500
+  assert.equal(result.totalCommission, 4500);
+  assert.equal(result.totalCount, 4);
+  assert.equal(result.totalRevenue, 350_000);
+
+  // Apenas vendedores reais entram no ranking; "Geral" nunca aparece
+  assert.equal(result.leaderboard.length, 2);
+  assert.equal(result.leaderboard.some((item) => item.seller === "Geral"), false);
+
   assert.equal(result.leaderboard[0].seller, "Lucas");
   assert.equal(result.leaderboard[0].count, 2);
   assert.equal(result.leaderboard[0].revenue, 180_000);
   assert.equal(result.leaderboard[0].commission, 2700);
 
   assert.equal(result.leaderboard[1].seller, "Carlos");
-  assert.equal(result.leaderboard[2].seller, "Geral");
+  assert.equal(result.leaderboard[1].count, 1);
+  assert.equal(result.leaderboard[1].revenue, 120_000);
+  assert.equal(result.leaderboard[1].commission, 1800);
+
+  // Venda sem vendedor aparece separada em unassigned com comissão R$ 0
+  assert.deepEqual(result.unassigned, {
+    count: 1,
+    revenue: 50_000,
+    commission: 0,
+  });
+
+  // Total exibido na tela = soma do ranking + unassigned
+  const sumComm =
+    result.leaderboard.reduce((acc, item) => acc + item.commission, 0) +
+    result.unassigned.commission;
+  assert.equal(result.totalCommission, sumComm);
 });
 
-test("hasSaleCommission: sem vendedor nem valor não mostra comissão", async () => {
-  const { hasSaleCommission } = await import("./sales-goals");
+test("computeMonthlyGoalAndLeaderboard: fronteiras do mês no fuso -03:00 e coerência meta = placar", () => {
+  // Referência: 10 de dezembro de 2026 às 15:00 BRT
+  const now = new Date("2026-12-10T15:00:00-03:00");
+  const sales = [
+    // 30/11/2026 23:59:59 -03:00 -> mês anterior, NÃO entra
+    {
+      id: "prev-edge",
+      salePrice: 90_000,
+      saleDate: new Date("2026-11-30T23:59:59-03:00"),
+      notes: "[vendedor: Vendedor Anterior | comissao: 1350]",
+    },
+    // 01/12/2026 00:00:00 -03:00 -> primeiro instante do mês, ENTRA
+    {
+      id: "curr-start",
+      salePrice: 29_900,
+      saleDate: new Date("2026-12-01T00:00:00-03:00"),
+      notes: "PIX [vendedor: Vendedor Teste | comissao: 500]",
+    },
+    // 05/12/2026 sem vendedor -> ENTRA na meta e em unassigned, sem comissão
+    {
+      id: "curr-unassigned",
+      salePrice: 50_100,
+      saleDate: new Date("2026-12-05T12:00:00-03:00"),
+      notes: "Sem vendedor informado",
+    },
+    // 01/01/2027 00:00:00 -03:00 -> mês seguinte (virada de ano), NÃO entra
+    {
+      id: "next-edge",
+      salePrice: 120_000,
+      saleDate: new Date("2027-01-01T00:00:00-03:00"),
+      notes: "[vendedor: Futuro | comissao: 1800]",
+    },
+  ];
+
+  const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard(sales, {
+    now,
+    goalUnits: 10,
+    goalRevenue: 500_000,
+  });
+
+  // Meta e placar devem bater exatamente
+  const boardCount =
+    leaderboard.leaderboard.reduce((acc, item) => acc + item.count, 0) +
+    leaderboard.unassigned.count;
+  const boardRevenue =
+    leaderboard.leaderboard.reduce((acc, item) => acc + item.revenue, 0) +
+    leaderboard.unassigned.revenue;
+
+  assert.equal(salesGoal.monthCount, 2);
+  assert.equal(salesGoal.monthRevenue, 80_000);
+  assert.equal(salesGoal.monthCount, boardCount);
+  assert.equal(salesGoal.monthRevenue, boardRevenue);
+  assert.equal(leaderboard.leaderboard.length, 1);
+  assert.equal(leaderboard.leaderboard[0].seller, "Vendedor Teste");
+  assert.equal(leaderboard.unassigned.count, 1);
+  assert.equal(leaderboard.unassigned.revenue, 50_100);
+  assert.equal(leaderboard.totalCommission, 500);
+});
+
+test("computeMonthlyGoalAndLeaderboard: lista vazia", () => {
+  const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard([], {
+    now: new Date("2026-12-10T12:00:00-03:00"),
+  });
+
+  assert.equal(salesGoal.monthCount, 0);
+  assert.equal(salesGoal.monthRevenue, 0);
+  assert.equal(salesGoal.unitsPercent, 0);
+  assert.equal(salesGoal.revenuePercent, 0);
+  assert.equal(leaderboard.totalCount, 0);
+  assert.equal(leaderboard.totalRevenue, 0);
+  assert.equal(leaderboard.totalCommission, 0);
+  assert.deepEqual(leaderboard.leaderboard, []);
+  assert.deepEqual(leaderboard.unassigned, {
+    count: 0,
+    revenue: 0,
+    commission: 0,
+  });
+});
+
+test("hasSaleCommission: sem vendedor nem valor não mostra comissão", () => {
   assert.equal(hasSaleCommission({ notes: "Pago no PIX" }), false);
   assert.equal(hasSaleCommission({ notes: "x [vendedor: Lucas]" }), true);
+  assert.equal(hasSaleCommission({ sellerName: "Lucas" }), true);
   assert.equal(hasSaleCommission({ commission: 0 }), true);
 });
 
-test("comissão sem vendedor: reconhece o formato salvo em notes", () => {
+test("comissão sem vendedor: reconhece o formato salvo em notes e soma no total sem criar vendedor", () => {
   const notes = formatSaleNotes(null, null, 2000);
   assert.equal(notes, "[comissao: 2000]");
   assert.equal(hasSaleCommission({ notes }), true);
   assert.equal(extractSaleCommission({ salePrice: 100_000, notes }), 2000);
+  assert.equal(extractSaleRealCommission({ salePrice: 100_000, notes }), 2000);
   assert.equal(extractSaleSeller({ notes }), "Geral");
+  assert.equal(extractSaleSellerOrNull({ notes }), null);
+
+  const board = computeSalesLeaderboard([
+    { id: "c1", salePrice: 100_000, notes },
+  ]);
+  assert.equal(board.leaderboard.length, 0);
+  assert.deepEqual(board.unassigned, {
+    count: 1,
+    revenue: 100_000,
+    commission: 2000,
+  });
+  assert.equal(board.totalCommission, 2000);
 
   const zero = formatSaleNotes(null, null, 0);
   assert.equal(hasSaleCommission({ notes: zero }), true);
   assert.equal(extractSaleCommission({ salePrice: 100_000, notes: zero }), 0);
+  assert.equal(extractSaleRealCommission({ salePrice: 100_000, notes: zero }), 0);
   assert.equal(formatSaleNotes(zero, null, null), null);
 });
