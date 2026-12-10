@@ -2,15 +2,19 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  statSync,
+  symlinkSync,
   truncateSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createElement } from "react";
@@ -359,25 +363,86 @@ test("casamento por modelo distingue HB20/HB20S/HB20X, Onix/Onix Plus, Gol/Golf,
   assert.equal(normalizeDeliveryModel("Ford EcoSport", "Ford"), "ecosport");
 });
 
-function listWebpFilesUnder(dir: string, prefix = ""): string[] {
-  const out: string[] = [];
+const ALLOWED_PUBLIC_EXTENSIONS = new Set([".webp"]);
+
+function listAllFilesUnder(
+  dir: string,
+  prefix = "",
+  visitedRealDirs = new Set<string>(),
+): { files: string[]; symlinks: string[] } {
+  const realDir = realpathSync(dir);
+  if (visitedRealDirs.has(realDir)) {
+    return { files: [], symlinks: [] };
+  }
+  visitedRealDirs.add(realDir);
+
+  const files: string[] = [];
+  const symlinks: string[] = [];
+
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
     const full = join(dir, entry.name);
+
+    if (entry.isSymbolicLink()) {
+      symlinks.push(rel);
+      try {
+        const targetStat = statSync(full);
+        if (targetStat.isDirectory()) {
+          const nested = listAllFilesUnder(full, rel, visitedRealDirs);
+          files.push(...nested.files);
+          symlinks.push(...nested.symlinks);
+        } else {
+          files.push(rel);
+        }
+      } catch {
+        // Symlink quebrado ainda entra na listagem para falhar explicitamente.
+        files.push(rel);
+      }
+      continue;
+    }
+
     if (entry.isDirectory()) {
-      out.push(...listWebpFilesUnder(full, rel));
-    } else if (entry.name.endsWith(".webp")) {
-      out.push(rel);
+      const nested = listAllFilesUnder(full, rel, visitedRealDirs);
+      files.push(...nested.files);
+      symlinks.push(...nested.symlinks);
+    } else {
+      files.push(rel);
     }
   }
-  return out;
+
+  return { files, symlinks };
+}
+
+function auditPublicVendidosDir(
+  dir: string,
+  prefix: string,
+  referencedFiles: ReadonlySet<string>,
+) {
+  const { files, symlinks } = listAllFilesUnder(dir, prefix);
+  const disallowedExtensionFiles = files.filter(
+    (rel) => !ALLOWED_PUBLIC_EXTENSIONS.has(extname(rel).toLowerCase()),
+  );
+  const orphanFiles = files.filter((rel) => !referencedFiles.has(rel));
+  return {
+    files,
+    symlinks,
+    disallowedExtensionFiles,
+    orphanFiles,
+  };
 }
 
 test("manifesto vendidos-recentes.json é íntegro, sincronizado com public/ e sem arquivos órfãos", () => {
   const manifest = getRecentDeliveriesManifest();
   assert.equal(manifest.videoKeyPrefix, "vendidos-recentes/videos/");
   assert.equal(manifest.videosLive, false);
-  assert.ok(manifest.items.length > RECENT_DELIVERIES_PAGE_SIZE, "manifesto deve conter mais entregas que uma página");
+  assert.ok(
+    manifest.items.length >= 20,
+    `manifesto deve conter piso absoluto de ao menos 20 entregas (encontrou ${manifest.items.length})`,
+  );
+  assert.ok(
+    manifest.items.length > RECENT_DELIVERIES_PAGE_SIZE,
+    "manifesto deve conter mais entregas que uma página",
+  );
 
   const seenIds = new Set<string>();
   const referencedFiles = new Set<string>();
@@ -438,17 +503,39 @@ test("manifesto vendidos-recentes.json é íntegro, sincronizado com public/ e s
 
   assert.ok(photoCount > 0, "manifesto deve conter fotos");
   assert.ok(videoCount > 0, "manifesto deve conter vídeos");
+  assert.ok(
+    referencedFiles.size >= 100,
+    `manifesto deve referenciar piso absoluto de ao menos 100 arquivos (encontrou ${referencedFiles.size})`,
+  );
 
-  // Todo WebP em public/vendidos-recentes/ precisa estar referenciado no manifesto (sem órfãos).
-  const diskFiles = listWebpFilesUnder(
+  // Varre TODOS os arquivos de public/vendidos-recentes/ (incluindo subpastas e symlinks):
+  // qualquer extensão fora da allowlist .webp (case-insensitive) ou arquivo não citado no JSON falha.
+  const audit = auditPublicVendidosDir(
     join(repoRoot, "public/vendidos-recentes"),
     "vendidos-recentes",
+    referencedFiles,
   );
-  const orphanFiles = diskFiles.filter((rel) => !referencedFiles.has(rel));
-  assert.deepEqual(orphanFiles, [], `arquivos órfãos em public/vendidos-recentes/: ${orphanFiles.join(", ")}`);
-  assert.equal(diskFiles.length, referencedFiles.size);
+  assert.deepEqual(
+    audit.symlinks,
+    [],
+    `symlinks não permitidos em public/vendidos-recentes/: ${audit.symlinks.join(", ")}`,
+  );
+  assert.deepEqual(
+    audit.disallowedExtensionFiles,
+    [],
+    `arquivos fora da allowlist .webp em public/vendidos-recentes/: ${audit.disallowedExtensionFiles.join(", ")}`,
+  );
+  assert.deepEqual(
+    audit.orphanFiles,
+    [],
+    `arquivos órfãos em public/vendidos-recentes/: ${audit.orphanFiles.join(", ")}`,
+  );
+  assert.equal(audit.files.length, referencedFiles.size);
 
-  // HB20S de outubro: foto mantida com ano 2024; vídeo removido (regra sem valor de parcela).
+  // Guarda intencional de regressão da regra "sem valor de parcela":
+  // o vídeo original do HB20S de outubro (2026-10-hb20s) exibia conversa de WhatsApp com valor
+  // de parcela e foi removido, mantendo apenas a foto com ano 2024. Não remova esta asserção
+  // nem reintroduza vídeo neste item; só atualize se o registro for legitimamente removido/renomeado.
   const hb20sOct = manifest.items.find((it) => it.id === "2026-10-hb20s");
   assert.ok(hb20sOct, "manifesto deve manter a foto do HB20S de outubro");
   assert.equal(hb20sOct.year, "2024");
@@ -460,6 +547,71 @@ test("manifesto vendidos-recentes.json é íntegro, sincronizado com public/ e s
   assert.ok(noModelItem, "manifesto deve conter o item sem modelo confirmado");
   const vwMatches = getRecentDeliveriesForVehicle({ brand: "Volkswagen", model: "Gol" });
   assert.ok(vwMatches.every((it) => it.id !== noModelItem.id));
+});
+
+test("varredura de órfãos detecta extensões fora da allowlist .webp, caixa diferente, subpastas e symlinks", () => {
+  const sandbox = mkdtempSync(join(tmpdir(), "vendidos-audit-test-"));
+  try {
+    const publicDir = join(sandbox, "vendidos-recentes");
+    const postersDir = join(publicDir, "posters");
+    const externalDir = join(sandbox, "externo");
+    mkdirSync(postersDir, { recursive: true });
+    mkdirSync(externalDir, { recursive: true });
+
+    // Arquivo válido citado no manifesto
+    writeFileSync(join(publicDir, "ok-400.webp"), "webp");
+    // Extensões proibidas (minúscula e maiúscula) e arquivo sem extensão
+    writeFileSync(join(publicDir, "vazado.mp4"), "mp4");
+    writeFileSync(join(postersDir, "foto.JPG"), "jpg");
+    writeFileSync(join(postersDir, "README"), "txt");
+    // .WEBP maiúsculo e .webp órfão não citados no manifesto
+    writeFileSync(join(publicDir, "orfao-400.WEBP"), "webp-upper");
+    writeFileSync(join(postersDir, "orfao-poster-400.webp"), "webp-orphan");
+    // Symlink de diretório (com arquivo .MP4 dentro), symlink de arquivo, ciclo e symlink quebrado
+    writeFileSync(join(externalDir, "clipe.MP4"), "mp4-symlink");
+    symlinkSync(externalDir, join(publicDir, "link-dir"));
+    symlinkSync(join(externalDir, "clipe.MP4"), join(publicDir, "link-file.mp4"));
+    symlinkSync(publicDir, join(publicDir, "link-ciclo"));
+    symlinkSync(join(sandbox, "nao-existe.webp"), join(publicDir, "link-quebrado.webp"));
+
+    const referenced = new Set(["vendidos-recentes/ok-400.webp"]);
+    const audit = auditPublicVendidosDir(publicDir, "vendidos-recentes", referenced);
+
+    assert.deepEqual(
+      [...audit.disallowedExtensionFiles].sort(),
+      [
+        "vendidos-recentes/link-dir/clipe.MP4",
+        "vendidos-recentes/link-file.mp4",
+        "vendidos-recentes/posters/README",
+        "vendidos-recentes/posters/foto.JPG",
+        "vendidos-recentes/vazado.mp4",
+      ],
+    );
+    assert.deepEqual(
+      [...audit.orphanFiles].sort(),
+      [
+        "vendidos-recentes/link-dir/clipe.MP4",
+        "vendidos-recentes/link-file.mp4",
+        "vendidos-recentes/link-quebrado.webp",
+        "vendidos-recentes/orfao-400.WEBP",
+        "vendidos-recentes/posters/README",
+        "vendidos-recentes/posters/foto.JPG",
+        "vendidos-recentes/posters/orfao-poster-400.webp",
+        "vendidos-recentes/vazado.mp4",
+      ],
+    );
+    assert.deepEqual(
+      [...audit.symlinks].sort(),
+      [
+        "vendidos-recentes/link-ciclo",
+        "vendidos-recentes/link-dir",
+        "vendidos-recentes/link-file.mp4",
+        "vendidos-recentes/link-quebrado.webp",
+      ],
+    );
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
 });
 
 test("videosLive=false esconde vídeo e usa pôster quando não há foto; videosLive=true expõe botão de play sem montar <video>", () => {
