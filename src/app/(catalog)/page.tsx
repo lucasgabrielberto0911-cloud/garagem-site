@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { ChatOpenButton } from "@/components/site/ChatOpenButton";
 import { FaqAccordion } from "@/components/site/FaqAccordion";
 import { Testimonials } from "@/components/site/Testimonials";
+import { HomeRecentDeliveriesStrip } from "@/components/site/RecentDeliveries";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { RecentlyViewedVehicles } from "@/components/site/RecentlyViewedVehicles";
 import { SiteLeadHit } from "@/lib/funnel-events";
@@ -271,6 +272,7 @@ export default async function HomePage() {
         }>
           <HomeTestimonials publicSite={publicSite} />
         </Suspense>
+        <HomeRecentDeliveriesStrip />
         <div className="mt-5">
           <Link
             href="/vendidos"

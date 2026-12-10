@@ -7,7 +7,8 @@ import { vehicleFunnelParams, type VehicleFunnelRef } from "@/lib/meta-pixel";
  */
 export type SiteEventName =
   | "chat_message_sent"
-  | "chat_visit_request";
+  | "chat_visit_request"
+  | "sold_delivery_video_play";
 
 type Gtag = (...args: unknown[]) => void;
 type Fbq = (...args: unknown[]) => void;
@@ -15,6 +16,7 @@ type Fbq = (...args: unknown[]) => void;
 const CUSTOM_NAMES: Record<SiteEventName, string> = {
   chat_message_sent: "ChatMessageSent",
   chat_visit_request: "ChatVisitRequest",
+  sold_delivery_video_play: "SoldDeliveryVideoPlay",
 };
 
 /** Mantém só valores curtos e primitivos; descarta o resto. */
