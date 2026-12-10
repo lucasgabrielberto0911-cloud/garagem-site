@@ -44,7 +44,7 @@ export function RecentDeliveriesPageSection({
       className="mt-8 sm:mt-10"
     >
       <div className="mb-5 sm:mb-6">
-        <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-brand-light">
+        <p className="font-display text-sm font-semibold uppercase tracking-[0.14em] text-brand-light">
           Últimos meses
         </p>
         <h2
@@ -111,7 +111,7 @@ export function HomeRecentDeliveriesStrip({
     >
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-brand-light">
+          <p className="font-display text-sm font-semibold uppercase tracking-[0.14em] text-brand-light">
             Entregas recentes
           </p>
           <h3 className="mt-1 font-display text-lg font-bold tracking-tight text-cream sm:text-xl">
@@ -173,7 +173,7 @@ export function VehicleModelDeliveries({
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-brand-light">
+          <p className="font-display text-sm font-semibold uppercase tracking-[0.14em] text-brand-light">
             Entregas reais
           </p>
           <h2
@@ -186,10 +186,10 @@ export function VehicleModelDeliveries({
         <Link
           href="/vendidos"
           prefetch={false}
-          className="inline-flex min-h-11 items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wide text-brand-light transition hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
+          className="inline-flex min-h-11 items-center gap-1.5 font-display text-sm font-semibold uppercase tracking-wide text-brand-light transition hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cream"
         >
           Ver todas as entregas
-          <IconArrowRight className="h-3.5 w-3.5" />
+          <IconArrowRight className="h-4 w-4" />
         </Link>
       </div>
       {maybeWrapVideoScope(deliveries, list)}

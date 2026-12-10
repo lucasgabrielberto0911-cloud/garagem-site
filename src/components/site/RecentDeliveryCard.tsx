@@ -47,7 +47,7 @@ export function RecentDeliveryCard({
           <span
             aria-hidden="true"
             data-recent-sold-badge=""
-            className="pointer-events-none absolute left-2 top-2 z-[2] inline-block -rotate-2 rounded-sm bg-brand px-2 py-0.5 font-display text-[10px] font-bold uppercase leading-none tracking-[0.12em] text-white shadow-[0_6px_16px_rgba(0,0,0,0.48)] sm:left-3 sm:top-3 sm:px-3 sm:py-1.5 sm:text-xs"
+            className="pointer-events-none absolute left-2 top-2 z-[2] inline-block -rotate-2 rounded-sm bg-brand px-2 py-1 font-display text-sm font-semibold uppercase leading-none tracking-[0.06em] text-white shadow-[0_6px_16px_rgba(0,0,0,0.48)] sm:left-3 sm:top-3 sm:px-2.5 sm:py-1 sm:tracking-[0.08em]"
           >
             VENDIDO
           </span>
@@ -58,14 +58,14 @@ export function RecentDeliveryCard({
       <figcaption className="mt-2.5 px-0.5 sm:mt-3">
         <p
           data-recent-delivery-title=""
-          className="truncate font-display text-[15px] font-bold leading-snug tracking-tight text-cream transition-colors duration-200 motion-reduce:transition-none sm:text-base lg:group-hover:text-white"
+          className="line-clamp-2 font-display text-[15px] font-bold leading-snug tracking-tight text-cream transition-colors duration-200 motion-reduce:transition-none sm:text-base lg:group-hover:text-white"
         >
           {item.label}
         </p>
         {meta ? (
           <p
             data-recent-delivery-meta=""
-            className="mt-0.5 truncate text-xs leading-snug text-muted sm:text-[13px]"
+            className="mt-0.5 line-clamp-2 text-sm leading-snug text-muted"
           >
             {meta}
           </p>

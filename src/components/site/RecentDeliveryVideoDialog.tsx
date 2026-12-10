@@ -180,11 +180,11 @@ export function RecentDeliveryVideoScope({
               <div className="min-w-0">
                 <p
                   id={titleId}
-                  className="truncate font-display text-sm font-bold text-cream sm:text-base"
+                  className="truncate font-display text-[15px] font-bold leading-snug text-cream sm:text-base"
                 >
                   {active.label}
                 </p>
-                <p className="truncate text-xs text-muted">
+                <p className="truncate text-sm leading-snug text-muted">
                   {[active.monthLabel, active.city].filter(Boolean).join(" · ")}
                 </p>
               </div>
@@ -268,7 +268,7 @@ export function RecentDeliveryPlayButton({
       {duration ? (
         <span
           aria-hidden="true"
-          className="absolute bottom-2.5 right-2.5 rounded bg-black/75 px-2 py-0.5 font-display text-[11px] font-semibold tabular-nums text-cream"
+          className="absolute bottom-2 right-2 rounded bg-black/75 px-2 py-0.5 font-display text-sm font-semibold leading-tight tabular-nums text-cream sm:bottom-2.5 sm:right-2.5"
         >
           {duration}
         </span>
