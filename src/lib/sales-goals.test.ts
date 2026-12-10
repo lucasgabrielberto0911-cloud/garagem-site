@@ -10,12 +10,39 @@ import {
   extractSaleSeller,
   extractSaleSellerOrNull,
   formatSaleNotes,
+  getDaysRemainingInMonth,
   hasSaleCommission,
 } from "./sales-goals";
 
+test("getDaysRemainingInMonth usa o calendário de America/Sao_Paulo nas fronteiras de mês e ano", () => {
+  // 30/11/2026 22:00 BRT = 01/12/2026 01:00 UTC -> ainda é último dia de novembro (1 dia restante, não 31)
+  const nov30NightBrt = new Date("2026-11-30T22:00:00-03:00");
+  assert.equal(nov30NightBrt.getUTCMonth(), 11); // dezembro em UTC
+  assert.equal(getDaysRemainingInMonth(nov30NightBrt), 1);
+
+  // 31/12/2026 23:00 BRT = 01/01/2027 02:00 UTC -> último dia de dezembro (1 dia restante, não 31)
+  const dec31NightBrt = new Date("2026-12-31T23:00:00-03:00");
+  assert.equal(dec31NightBrt.getUTCFullYear(), 2027); // 2027 em UTC
+  assert.equal(getDaysRemainingInMonth(dec31NightBrt), 1);
+
+  // Ano bissexto: 28/02/2024 em BRT -> faltam 2 dias (28 e 29)
+  assert.equal(getDaysRemainingInMonth(new Date("2024-02-28T12:00:00-03:00")), 2);
+
+  // Ritmo diário acompanha a fronteira de BRT (4 carros faltando em 1 dia restante = 4/dia)
+  const goalAtBoundary = computeMonthlySalesGoal({
+    now: nov30NightBrt,
+    salesCount: 6,
+    salesRevenue: 300_000,
+    goalUnits: 10,
+    goalRevenue: 500_000,
+  });
+  assert.equal(goalAtBoundary.daysRemaining, 1);
+  assert.equal(goalAtBoundary.paceNeededPerDay, 4);
+});
+
 test("computeMonthlySalesGoal: calcula progresso, restantes e ritmo diário", () => {
-  // Dia 15 de um mês de 31 dias (ex: 15 de Outubro de 2026) -> 17 dias restantes (31 - 15 + 1)
-  const now = new Date(2026, 9, 15);
+  // Dia 15 de um mês de 31 dias (ex: 15 de Outubro de 2026 em BRT) -> 17 dias restantes (31 - 15 + 1)
+  const now = new Date("2026-10-15T12:00:00-03:00");
   const result = computeMonthlySalesGoal({
     now,
     salesCount: 6,
@@ -246,6 +273,47 @@ test("computeMonthlyGoalAndLeaderboard: lista vazia", () => {
     revenue: 0,
     commission: 0,
   });
+});
+
+test("computeMonthlyGoalAndLeaderboard: rejeita vendas sem saleDate válida", () => {
+  const now = new Date("2026-12-10T12:00:00-03:00");
+  const sales = [
+    {
+      id: "valid",
+      salePrice: 40_000,
+      saleDate: new Date("2026-12-05T12:00:00-03:00"),
+      notes: "[vendedor: Ana | comissao: 600]",
+    },
+    {
+      id: "missing-date",
+      salePrice: 99_000,
+      saleDate: undefined as unknown as Date,
+      notes: "[vendedor: Fantasma | comissao: 1500]",
+    },
+    {
+      id: "empty-date",
+      salePrice: 88_000,
+      saleDate: "",
+      notes: "[vendedor: Fantasma2 | comissao: 1200]",
+    },
+    {
+      id: "invalid-date",
+      salePrice: 77_000,
+      saleDate: new Date("invalid"),
+      notes: "[vendedor: Fantasma3 | comissao: 1000]",
+    },
+  ];
+
+  const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard(sales, {
+    now,
+  });
+
+  assert.equal(salesGoal.monthCount, 1);
+  assert.equal(salesGoal.monthRevenue, 40_000);
+  assert.equal(leaderboard.totalCount, 1);
+  assert.equal(leaderboard.totalCommission, 600);
+  assert.equal(leaderboard.leaderboard.length, 1);
+  assert.equal(leaderboard.leaderboard[0].seller, "Ana");
 });
 
 test("hasSaleCommission: sem vendedor nem valor não mostra comissão", () => {
