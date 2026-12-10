@@ -345,10 +345,19 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     );
 
     // 1 drawImage para o logo + 2 drawImages para a foto (fundo blur + frente sem filtro)
-    assert.equal(mock.draws.length, 3);
-    assert.equal(mock.draws[0].filter, "none"); // logo real sem filtro
-    assert.match(mock.draws[1].filter, /blur\(/); // fundo 4:3 desfocado
-    assert.equal(mock.draws[2].filter, "none"); // foto principal sem alterar cor!
+    // No Story V2 sem detailImg também desenha o logo na base limpa (total 4 drawImages).
+    if (kind === "story") {
+      assert.equal(mock.draws.length, 4);
+      assert.match(mock.draws[0].filter, /blur\(/); // fundo desfocado tela cheia
+      assert.equal(mock.draws[1].filter, "none"); // foto principal sem alterar cor
+      assert.equal(mock.draws[2].filter, "none"); // logo topo sem filtro
+      assert.equal(mock.draws[3].filter, "none"); // logo base limpa sem filtro
+    } else {
+      assert.equal(mock.draws.length, 3);
+      assert.equal(mock.draws[0].filter, "none"); // logo real sem filtro
+      assert.match(mock.draws[1].filter, /blur\(/); // fundo 4:3 desfocado
+      assert.equal(mock.draws[2].filter, "none"); // foto principal sem alterar cor!
+    }
 
     // Vermelho do logo usado como destaque principal e ZERO dourado/amarelo
     assert.ok(mock.fillsUsed.includes(PROMO_BRAND_RED));
@@ -356,12 +365,19 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
       assert.doesNotMatch(color, /#FFC72C|#FFD700|#FF8A00|gold/i);
     }
 
-    // Fontes: Barlow Condensed itálica nos títulos + Sora + Inter de apoio
-    assert.ok(
-      mock.fontsUsed.some((f) => /italic\s+800\s+\d+px\s+"Barlow Condensed"/.test(f)),
-    );
-    assert.ok(mock.fontsUsed.some((f) => f.includes('"Sora"')));
-    assert.ok(mock.fontsUsed.some((f) => f.includes('"Inter"')));
+    // Fontes: Feed e Capa seguem com Barlow/Sora/Inter; Story V2 usa só Archivo
+    if (kind === "story") {
+      assert.ok(
+        mock.fontsUsed.some((f) => /italic\s+900\s+extra-condensed\s+\d+px\s+"Archivo"/.test(f)),
+      );
+      assert.ok(mock.fontsUsed.every((f) => !/Barlow|Sora|Inter/.test(f)));
+    } else {
+      assert.ok(
+        mock.fontsUsed.some((f) => /italic\s+800\s+\d+px\s+"Barlow Condensed"/.test(f)),
+      );
+      assert.ok(mock.fontsUsed.some((f) => f.includes('"Sora"')));
+      assert.ok(mock.fontsUsed.some((f) => f.includes('"Inter"')));
+    }
 
     // Textos obrigatórios e segurança de dados
     const allText = mock.texts.map((t) => t.text).join("\n");
@@ -371,15 +387,29 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     assert.match(allText, /42\.000 km/);
     assert.match(allText, /Automático/);
     assert.doesNotMatch(allText, /\bCVT\b|\b177cv\b|RBA1E23|9BRBL3HE1M0123456|consignad/i);
-    assert.match(allText, /R\$\s*119\.900/);
-    assert.ok(allText.includes(PROMO_TRADE_FINANCE_TEXT));
-    assert.ok(allText.includes(PROMO_SERVICE_AREAS_TEXT));
-    assert.ok(allText.includes(PROMO_DOMAIN_TEXT));
     assert.ok(allText.includes(site.whatsappLabel));
-
-    // Safe zone vertical estrita no Story (240..1660)
     if (kind === "story") {
+      assert.match(allText, /R\$/);
+      assert.match(allText, /119\.900/);
+      assert.match(allText, /ACEITAMOS TROCA/);
+      assert.match(allText, /FINANCIAMOS EM/);
+      assert.match(allText, /ATÉ 60X/);
+      assert.ok(allText.includes(site.instagram));
+      assert.match(allText, /SUAGARAGEM\.NET/);
+    } else {
+      assert.match(allText, /R\$\s*119\.900/);
+      assert.ok(allText.includes(PROMO_TRADE_FINANCE_TEXT));
+      assert.ok(allText.includes(PROMO_SERVICE_AREAS_TEXT));
+      assert.ok(allText.includes(PROMO_DOMAIN_TEXT));
+    }
+
+    // Safe zone vertical estrita no Story V2 (270..1536 para textos essenciais;
+    // SUAGARAGEM.NET fica no rodapé visual abaixo da zona segura).
+    if (kind === "story") {
+      assert.equal(spec.safeArea.top, 270);
+      assert.equal(spec.safeArea.bottom, 1536);
       for (const item of mock.texts) {
+        if (item.text === "SUAGARAGEM.NET") continue;
         assert.ok(
           item.y >= spec.safeArea.top && item.y <= spec.safeArea.bottom,
           `Texto "${item.text}" fora da zona segura do Story (y=${item.y})`,
@@ -392,7 +422,7 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     renderPromoArt(soldMock.ctx, { ...mockVehicle, status: "vendido" }, kind);
     const soldText = soldMock.texts.map((t) => t.text).join("\n");
     assert.match(soldText, /VENDIDO/);
-    assert.doesNotMatch(soldText, /119\.900|PREÇO À VISTA/);
+    assert.doesNotMatch(soldText, /119\.900|PREÇO À VISTA|À VISTA|\bR\$/);
   }
 
   // Se o logo for quadrado 1:1 num box quadrado, usa selo circular perfeito (arc)
