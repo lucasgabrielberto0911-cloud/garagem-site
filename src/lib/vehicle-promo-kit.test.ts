@@ -334,6 +334,7 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
       {
         photoImg: { complete: true, naturalWidth: 720, naturalHeight: 1280 },
         logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+        ...(kind === "story" ? { storyFontFamily: '"Archivo"' } : {}),
       },
     );
 
@@ -380,7 +381,18 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     }
 
     // Textos obrigatórios e segurança de dados
-    const allText = mock.texts.map((t) => t.text).join("\n");
+    // Agrupa chamadas por linha Y para validar tanto desenho nativo quanto fallback caractere a caractere
+    const byLine = new Map<number, string[]>();
+    for (const item of mock.texts) {
+      const key = Math.round(item.y);
+      const list = byLine.get(key) ?? [];
+      list.push(item.text);
+      byLine.set(key, list);
+    }
+    const allText = [
+      ...mock.texts.map((t) => t.text),
+      ...[...byLine.values()].map((parts) => parts.join("")),
+    ].join("\n");
     assert.match(allText, /TOYOTA/);
     assert.match(allText, /COROLLA/);
     assert.match(allText, /2021\/2022/);
@@ -408,19 +420,34 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     if (kind === "story") {
       assert.equal(spec.safeArea.top, 270);
       assert.equal(spec.safeArea.bottom, 1536);
-      for (const item of mock.texts) {
-        if (item.text === "SUAGARAGEM.NET") continue;
+      for (const [lineY, parts] of byLine.entries()) {
+        if (parts.join("") === "SUAGARAGEM.NET") continue;
         assert.ok(
-          item.y >= spec.safeArea.top && item.y <= spec.safeArea.bottom,
-          `Texto "${item.text}" fora da zona segura do Story (y=${item.y})`,
+          lineY >= spec.safeArea.top && lineY <= spec.safeArea.bottom,
+          `Texto "${parts.join("")}" fora da zona segura do Story (y=${lineY})`,
         );
       }
     }
 
     // Carro vendido na arte nunca desenha preço
     const soldMock = createMockCanvasContext();
-    renderPromoArt(soldMock.ctx, { ...mockVehicle, status: "vendido" }, kind);
-    const soldText = soldMock.texts.map((t) => t.text).join("\n");
+    renderPromoArt(
+      soldMock.ctx,
+      { ...mockVehicle, status: "vendido" },
+      kind,
+      kind === "story" ? { storyFontFamily: '"Archivo"' } : undefined,
+    );
+    const soldLines = new Map<number, string[]>();
+    for (const item of soldMock.texts) {
+      const key = Math.round(item.y);
+      const list = soldLines.get(key) ?? [];
+      list.push(item.text);
+      soldLines.set(key, list);
+    }
+    const soldText = [
+      ...soldMock.texts.map((t) => t.text),
+      ...[...soldLines.values()].map((parts) => parts.join("")),
+    ].join("\n");
     assert.match(soldText, /VENDIDO/);
     assert.doesNotMatch(soldText, /119\.900|PREÇO À VISTA|À VISTA|\bR\$/);
   }
