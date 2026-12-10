@@ -21,6 +21,11 @@ import { computeMonthlyGoalAndLeaderboard } from "@/lib/sales-goals";
 
 export const dynamic = "force-dynamic";
 
+function formatKpiMoney(value: number): string {
+  const full = formatCurrencyBRL(value);
+  return full.endsWith(",00") ? full.slice(0, -3) : full;
+}
+
 export default async function VendasPage({
   searchParams,
 }: {
@@ -102,30 +107,20 @@ export default async function VendasPage({
           <StatCard label="Vendas registradas" value={count} />
           <StatCard
             label={`Faturamento (${label.toLowerCase()})`}
-            value={formatCurrencyBRL(revenue)}
+            value={formatKpiMoney(revenue)}
             tone={revenue > 0 ? "success" : "default"}
           />
           <StatCard
             label="Ticket médio"
-            value={count > 0 ? formatCurrencyBRL(revenue / count) : "—"}
+            value={count > 0 ? formatKpiMoney(revenue / count) : "—"}
           />
           <StatCard
             label="Lucro apurado"
-            value={knownProfitCount ? formatCurrencyBRL(knownProfit) : "—"}
+            value={knownProfitCount ? formatKpiMoney(knownProfit) : "—"}
             hint={`${knownProfitCount} com compra · ${totals.incomplete} sem compra`}
           />
         </div>
       </section>
-
-      {totals.reviewCount > 0 ? (
-        <p
-          role="status"
-          className="border border-brand/40 bg-brand/10 p-4 text-sm"
-        >
-          {totals.reviewCount} venda(s) abaixo de R$ 1.000 neste período.
-          Confira os lançamentos; nenhum valor foi alterado automaticamente.
-        </p>
-      ) : null}
 
       <DashboardSalesGoal
         salesGoal={salesGoal}
@@ -145,6 +140,7 @@ export default async function VendasPage({
         pageSize={list.pageSize}
         period={period}
         periodRevenue={revenue}
+        reviewCount={totals.reviewCount}
       />
     </div>
   );
