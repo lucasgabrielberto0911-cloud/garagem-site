@@ -6,7 +6,11 @@ import { SalePromissoryPayment } from "./SalePromissoryPayment";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { AdminPageHeader, btn, inputClass } from "@/components/admin/ui";
 import { formatAdminMoney, parseMoneyBR } from "@/lib/admin-money";
-import type { ContractPaymentItem, ContractPaymentMethod } from "@/lib/admin-commercial";
+import {
+  formatCartaCreditoPhrase,
+  type ContractPaymentItem,
+  type ContractPaymentMethod,
+} from "@/lib/admin-commercial";
 import { formatCpfBR, formatPhoneBR } from "@/lib/format";
 import {
   computeRemainingForPayment,
@@ -17,6 +21,7 @@ import {
   mergeCustomerCandidates,
   missingContractFields,
   resolveHeldDeposit,
+  SALE_STAGE,
   type MissingContractField,
 } from "@/lib/sale-flow-validation";
 
@@ -75,6 +80,8 @@ type ControlProps = {
   onBlur?: (event: React.FocusEvent<HTMLInputElement>) => void;
   type?: string;
   min?: string;
+  maxLength?: number;
+  placeholder?: string;
   inputMode?: "numeric" | "decimal" | "tel";
   hint?: string;
   fieldKey?: string;
@@ -89,6 +96,8 @@ function Control({
   onBlur,
   type = "text",
   min,
+  maxLength,
+  placeholder,
   inputMode,
   hint,
   fieldKey,
@@ -102,6 +111,8 @@ function Control({
         <input
           type={type}
           min={min}
+          maxLength={maxLength}
+          placeholder={placeholder}
           inputMode={inputMode}
           autoComplete="off"
           data-sale-field={fieldKey}
@@ -195,13 +206,22 @@ export async function searchCustomers(
 }
 
 function methodLabel(method: ContractPaymentMethod) {
-  return method === "pix"
-    ? "À vista/PIX"
-    : method === "cartao"
-      ? "Cartão"
-      : method === "promissoria"
-        ? "Promissória"
-        : method[0].toUpperCase() + method.slice(1);
+  switch (method) {
+    case "pix":
+      return "À vista/PIX";
+    case "cartao":
+      return "Cartão";
+    case "promissoria":
+      return "Promissória";
+    case "carta_credito":
+      return "Carta de crédito";
+    case "financiamento":
+      return "Financiamento";
+    case "troca":
+      return "Troca";
+    case "sinal":
+      return "Sinal";
+  }
 }
 
 function describePayment(p: ContractPaymentItem, hasReservedSignal: boolean) {
@@ -215,7 +235,20 @@ function describePayment(p: ContractPaymentItem, hasReservedSignal: boolean) {
   }
   if (p.method === "pix") return `À vista/PIX ${formatAdminMoney(p.amount)}`;
   if (p.method === "financiamento") {
-    return `Financiamento: entrada adicional ${formatAdminMoney(p.downPayment ?? 0)}, financiado ${formatAdminMoney(p.amount)}, ${p.installments ?? 0} parcelas`;
+    const parts = [
+      p.bank?.trim() ? `banco ${p.bank.trim()}` : "",
+      p.downPayment && p.downPayment > 0
+        ? `entrada adicional ${formatAdminMoney(p.downPayment)}`
+        : "",
+      `financiado ${formatAdminMoney(p.amount)}`,
+      p.installments
+        ? `${p.installments}x${p.installmentAmount ? ` de ${formatAdminMoney(p.installmentAmount)}` : ""}`
+        : "",
+    ].filter(Boolean);
+    return `Financiamento: ${parts.join(" · ")}`;
+  }
+  if (p.method === "carta_credito") {
+    return `Carta de crédito: ${formatCartaCreditoPhrase(p)}`;
   }
   if (p.method === "troca") {
     return `Troca: ${p.tradeVehicle ?? ""} · ${p.tradePlate ?? ""} · ${formatAdminMoney(p.amount)}`;
@@ -667,6 +700,15 @@ function PaymentCard({
       {p.method === "financiamento" && (
         <>
           <Control
+            label="Banco"
+            maxLength={120}
+            placeholder="Ex.: Santander, BV, Itaú"
+            value={p.bank ?? ""}
+            onChange={(e) =>
+              updatePayment(p.method, { bank: e.target.value })
+            }
+          />
+          <Control
             label="Entrada adicional"
             inputMode="decimal"
             {...moneyField("entrada", p.downPayment ?? 0, (amount) =>
@@ -681,6 +723,35 @@ function PaymentCard({
             )}
           />
           {installments("Número de parcelas")}
+          <Control
+            label="Valor da parcela"
+            inputMode="decimal"
+            {...moneyField("parcela", p.installmentAmount ?? 0, (installmentAmount) =>
+              updatePayment(p.method, { installmentAmount }),
+            )}
+          />
+        </>
+      )}
+      {p.method === "carta_credito" && (
+        <>
+          <Control
+            label="Administradora"
+            maxLength={120}
+            placeholder="Ex.: Porto Seguro Consórcios"
+            value={p.administrator ?? ""}
+            onChange={(e) =>
+              updatePayment(p.method, { administrator: e.target.value })
+            }
+          />
+          <Control
+            label="Data prevista de liberação"
+            type="date"
+            hint="Opcional. Valor a receber após liberação da administradora."
+            value={p.expectedDate ?? ""}
+            onChange={(e) =>
+              updatePayment(p.method, { expectedDate: e.target.value })
+            }
+          />
         </>
       )}
       {p.method === "troca" && (
@@ -717,8 +788,10 @@ export function PaymentStage({
   signal,
   paymentTotal,
   totalNumber,
+  conditions,
   moneyField,
   onTotalChange,
+  onConditionsChange,
   onToggle,
   updatePayment,
   onUseRemaining,
@@ -733,8 +806,10 @@ export function PaymentStage({
   signal: boolean;
   paymentTotal: number;
   totalNumber: number;
+  conditions: string;
   moneyField: MoneyFieldFactory;
   onTotalChange: (value: string) => void;
+  onConditionsChange: (value: string) => void;
   onToggle: (method: ContractPaymentMethod) => void;
   updatePayment: (
     method: ContractPaymentMethod,
@@ -742,6 +817,8 @@ export function PaymentStage({
   ) => void;
   onUseRemaining: (method: ContractPaymentMethod, amount: number) => void;
 }) {
+  const conditionsId = useId();
+  const conditionsHintId = useId();
   const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
   const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
   const editablePayments = payments.filter(
@@ -775,6 +852,7 @@ export function PaymentStage({
           [
             "pix",
             "financiamento",
+            "carta_credito",
             "troca",
             "cartao",
             "promissoria",
@@ -862,6 +940,34 @@ export function PaymentStage({
             ? " · fechou"
             : ""}
       </p>
+      <div
+        data-sale-section="conditions"
+        className="border-t border-white/10 pt-4"
+      >
+        <label
+          htmlFor={conditionsId}
+          className="block text-xs font-medium text-muted"
+        >
+          Condições da negociação
+        </label>
+        <p id={conditionsHintId} className="mt-1 text-xs text-muted">
+          Combinados que ficam no contrato: carta de crédito, prazos, o que o
+          cliente leva…
+        </p>
+        <textarea
+          id={conditionsId}
+          data-sale-field="conditions"
+          aria-describedby={conditionsHintId}
+          rows={4}
+          maxLength={3000}
+          className={`${inputClass} mt-1.5`}
+          value={conditions}
+          onChange={(e) => onConditionsChange(e.target.value)}
+        />
+        <p className="mt-1 text-right text-xs tabular-nums text-muted">
+          {conditions.length}/3000
+        </p>
+      </div>
     </>
   );
 }
@@ -880,7 +986,6 @@ export function ReviewStage({
   onSellerChange,
   onCommissionChange,
   onIncludeProposalChange,
-  onConditionsChange,
   onEditSection,
 }: {
   vehicle: Vehicle | null;
@@ -896,11 +1001,10 @@ export function ReviewStage({
   onSellerChange: (value: string) => void;
   onCommissionChange: (value: string) => void;
   onIncludeProposalChange: (value: boolean) => void;
-  onConditionsChange: (value: string) => void;
   onEditSection: (
     targetStage: number,
     section: "vehicle" | "customer" | "payment",
-    fieldKey?: MissingContractField["key"],
+    fieldKey?: MissingContractField["key"] | "conditions",
   ) => void;
 }) {
   const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
@@ -1029,6 +1133,30 @@ export function ReviewStage({
             Editar
           </button>
         </div>
+
+        <div className="flex flex-wrap items-start justify-between gap-2 border border-white/15 p-3">
+          <div className="min-w-0 space-y-1 text-sm">
+            <p className="font-display text-xs font-semibold uppercase tracking-wider text-cream/75">
+              Condições da negociação
+            </p>
+            {conditions.trim() ? (
+              <p className="whitespace-pre-line break-words text-sm text-cream/90">
+                {conditions}
+              </p>
+            ) : (
+              <p className="text-sm text-muted">Sem condições adicionais</p>
+            )}
+          </div>
+          <button
+            type="button"
+            className={btn.ghost}
+            onClick={() =>
+              onEditSection(SALE_STAGE.payment, "payment", "conditions")
+            }
+          >
+            Editar condições
+          </button>
+        </div>
       </div>
 
       <details
@@ -1072,15 +1200,6 @@ export function ReviewStage({
           onChange={(event) => onIncludeProposalChange(event.target.checked)}
         />
         Gerar proposta junto com o contrato
-      </label>
-      <label className="block text-xs font-medium text-muted">
-        Condições
-        <textarea
-          className={`${inputClass} mt-1.5`}
-          maxLength={3000}
-          value={conditions}
-          onChange={(e) => onConditionsChange(e.target.value)}
-        />
       </label>
     </>
   );

@@ -24,6 +24,7 @@ import {
 const CONTRACT_METHODS = [
   { id: "pix", label: "À vista/PIX" },
   { id: "financiamento", label: "Financiamento" },
+  { id: "carta_credito", label: "Carta de crédito" },
   { id: "troca", label: "Troca" },
   { id: "cartao", label: "Cartão" },
 ] as const;
@@ -34,12 +35,14 @@ function Field({
   value,
   type = "text",
   required = false,
+  maxLength,
 }: {
   label: string;
   name: string;
   value?: string | number;
   type?: string;
   required?: boolean;
+  maxLength?: number;
 }) {
   return (
     <label className="block space-y-1 text-sm">
@@ -49,7 +52,7 @@ function Field({
         type={type}
         defaultValue={value}
         required={required}
-        maxLength={type === "text" ? 200 : undefined}
+        maxLength={maxLength ?? (type === "text" ? 200 : undefined)}
         className={inputClass}
       />
     </label>
@@ -205,11 +208,20 @@ export function SaleContractReissue({
         : {}),
       ...(id === "financiamento"
         ? {
-            bank: String(form.get("legacyBank") ?? ""),
+            bank: String(form.get("legacyBank") ?? "").trim().slice(0, 120),
             downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
             installments: Number(form.get("legacyInstallments_financiamento")),
             installmentAmount:
               parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
+          }
+        : {}),
+      ...(id === "carta_credito"
+        ? {
+            administrator: String(form.get("legacyAdministrator") ?? "")
+              .trim()
+              .slice(0, 120),
+            expectedDate:
+              String(form.get("legacyExpectedDate") ?? "").trim() || undefined,
           }
         : {}),
     }));
@@ -491,6 +503,7 @@ export function SaleContractReissue({
                               label="Banco do financiamento"
                               name="legacyBank"
                               value={payment?.bank}
+                              maxLength={120}
                             />
                             <Field
                               label="Valor da parcela (R$)"
@@ -507,6 +520,22 @@ export function SaleContractReissue({
                               name="legacyInstallments_financiamento"
                               type="number"
                               value={payment?.installments}
+                            />
+                          </>
+                        ) : null}
+                        {id === "carta_credito" ? (
+                          <>
+                            <Field
+                              label="Administradora da carta de crédito"
+                              name="legacyAdministrator"
+                              value={payment?.administrator}
+                              maxLength={120}
+                            />
+                            <Field
+                              label="Data prevista de liberação"
+                              name="legacyExpectedDate"
+                              type="date"
+                              value={payment?.expectedDate}
                             />
                           </>
                         ) : null}

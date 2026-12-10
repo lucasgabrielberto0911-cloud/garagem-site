@@ -88,7 +88,7 @@ export function SaleFlow({
   >(null);
   const pendingFocus = useRef<{
     section?: "vehicle" | "customer" | "payment";
-    fieldKey?: MissingContractField["key"];
+    fieldKey?: MissingContractField["key"] | "conditions";
   } | null>(null);
   const [confirm, confirmDialog] = useConfirmDialog();
 
@@ -114,6 +114,7 @@ export function SaleFlow({
         setSellerOpenSignal((value) => value + 1);
       }
       setIncludeProposal(restored.includeProposal);
+      setConditions(restored.conditions);
     },
     [initialVehicle, initialCustomer],
   );
@@ -130,6 +131,7 @@ export function SaleFlow({
       seller,
       commission,
       includeProposal,
+      conditions,
     }),
     restoreDraft,
   );
@@ -201,7 +203,7 @@ export function SaleFlow({
   function editSection(
     targetStage: number,
     sectionName: "vehicle" | "customer" | "payment",
-    fieldKey?: MissingContractField["key"],
+    fieldKey?: MissingContractField["key"] | "conditions",
   ) {
     pendingFocus.current = { section: sectionName, fieldKey };
     goTo(targetStage);
@@ -254,8 +256,21 @@ export function SaleFlow({
               ? "Comissão"
               : "";
       let scope: HTMLElement | null | undefined = section.current;
-      if (message.startsWith("Financiamento:")) label = "Número de parcelas";
-      else if (message.startsWith("Cartão:")) label = "Parcelas";
+      if (message.startsWith("Financiamento:")) {
+        scope = section.current?.querySelector<HTMLElement>(
+          '[data-sale-payment="financiamento"]',
+        );
+        if (/banco/i.test(message)) label = "Banco";
+        else if (/valor da parcela/i.test(message)) label = "Valor da parcela";
+        else label = "Número de parcelas";
+      } else if (message.startsWith("Carta de crédito:")) {
+        scope = section.current?.querySelector<HTMLElement>(
+          '[data-sale-payment="carta_credito"]',
+        );
+        label = /data/i.test(message)
+          ? "Data prevista de liberação"
+          : "Administradora";
+      } else if (message.startsWith("Cartão:")) label = "Parcelas";
       else if (message.startsWith("Troca:")) {
         label = payments.find((p) => p.method === "troca")?.tradeVehicle?.trim()
           ? "Placa"
@@ -341,12 +356,33 @@ export function SaleFlow({
   function toggle(method: ContractPaymentMethod) {
     if (method === "sinal") {
       setSignal(!signal);
+      if (signal) {
+        setMoneyDrafts((drafts) => {
+          const next = { ...drafts };
+          delete next.signal;
+          return next;
+        });
+      }
       setPayments((rows) =>
         !signal
           ? [...rows.filter((p) => p.method !== "sinal"), { method, amount: 0 }]
           : rows.filter((p) => p.method !== "sinal"),
       );
       return;
+    }
+    const removing = payments.some((p) => p.method === method);
+    if (removing) {
+      setMoneyDrafts((drafts) => {
+        const next = { ...drafts };
+        if (method === "financiamento") {
+          delete next.financiado;
+          delete next.entrada;
+          delete next.parcela;
+        } else {
+          delete next[method];
+        }
+        return next;
+      });
     }
     setPayments((rows) =>
       rows.some((p) => p.method === method)
@@ -563,8 +599,8 @@ export function SaleFlow({
         </div>
       ) : null}
       <p className="text-sm text-muted">
-        Dados pessoais e textos livres digitados não ficam guardados no
-        rascunho.
+        Dados pessoais do comprador (CPF, RG, telefone e endereço) não ficam
+        guardados no rascunho.
       </p>
       <div className="flex flex-wrap gap-2">
         <button
@@ -645,8 +681,10 @@ export function SaleFlow({
               signal={signal}
               paymentTotal={paymentTotal}
               totalNumber={totalNumber}
+              conditions={conditions}
               moneyField={moneyField}
               onTotalChange={setTotal}
+              onConditionsChange={setConditions}
               onToggle={toggle}
               updatePayment={updatePayment}
               onUseRemaining={useRemainingForPayment}
@@ -667,7 +705,6 @@ export function SaleFlow({
               onSellerChange={setSeller}
               onCommissionChange={setCommission}
               onIncludeProposalChange={setIncludeProposal}
-              onConditionsChange={setConditions}
               onEditSection={editSection}
             />
           )}
