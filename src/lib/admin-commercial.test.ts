@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterSaleMessage, financingSimulationDown, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments } from "./admin-commercial";
+import { afterSaleMessage, financingSimulationDown, formatCartaCreditoPhrase, hasInvalidCartaCreditoDate, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments } from "./admin-commercial";
 import { rgAfterCustomerChange } from "./commercial-client";
 import { commercialPdf, expensesPdf, groupExpenseCosts, preparationPdf, PREPARATION_CELL_SIZE, PREPARATION_COLS } from "./commercial-pdf";
 import { parsePreparationForm } from "./preparation";
@@ -455,4 +455,90 @@ test("contrato: promissória é preservada no parser e comparada pelos IDs sem d
   assert.equal(matchesSaleDocumentSnapshot(snapshot, sale), true);
   assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ ...payment, noteIds: ["nota-3"] }] }, sale), false);
   assert.equal(sumContractPayments([payment, { method: "pix", amount: 0.01 }]), 1500.01);
+});
+
+test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limitado a 200 e snapshot", () => {
+  const withDate = {
+    method: "carta_credito" as const,
+    amount: 51000,
+    administrator: "Porto Seguro Consórcios",
+    expectedDate: "2026-12-24",
+  };
+  const withoutDate = {
+    method: "carta_credito" as const,
+    amount: 15000,
+    administrator: "Bradesco Consórcios",
+  };
+
+  assert.equal(
+    formatCartaCreditoPhrase(withDate),
+    "R$ 51.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 24/12/2026",
+  );
+  assert.equal(
+    formatCartaCreditoPhrase(withoutDate),
+    "R$ 15.000,00 mediante carta de crédito de consórcio contemplada, administradora Bradesco Consórcios",
+  );
+  assert.equal(
+    formatContractPaymentRow(withDate),
+    "(−) R$ 51.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 24/12/2026",
+  );
+  assert.equal(
+    formatContractPaymentRow(withoutDate),
+    "(−) R$ 15.000,00 mediante carta de crédito de consórcio contemplada, administradora Bradesco Consórcios",
+  );
+
+  // Soma com PIX + carta de crédito.
+  assert.equal(sumContractPayments([{ method: "pix", amount: 29000 }, withDate]), 80000);
+
+  // Resumo conciso e respeitando limite de 200 caracteres.
+  assert.match(summarizeContractPayments([withoutDate]), /^Carta de crédito \(R\$\s*15\.000,00\)$/);
+  const longSummary = summarizeContractPayments([
+    { method: "pix", amount: 29000 },
+    { method: "financiamento", amount: 40000, bank: "B".repeat(120), installments: 60, installmentAmount: 1234.56, downPayment: 10000 },
+    { method: "troca", amount: 20000, tradeVehicle: "V".repeat(120), tradePlate: "ABC1D23" },
+    withDate,
+  ]);
+  assert.ok(longSummary.length <= 200, `resumo excedeu 200 chars: ${longSummary.length}`);
+
+  // Parse aceita data válida, limita administradora/banco a 120 chars e descarta datas inválidas.
+  const parsed = parseContractPaymentsJson(JSON.stringify([
+    { method: "carta_credito", amount: 51000, administrator: ` ${"A".repeat(150)} `, expectedDate: "2026-12-24" },
+    { method: "carta_credito", amount: 10000, administrator: "Consórcio X", expectedDate: "2026-02-30" },
+    { method: "carta_credito", amount: 5000, administrator: "Consórcio Y", expectedDate: "24/12/2026" },
+    { method: "carta_credito", amount: 3000, administrator: "Consórcio Z", expectedDate: "invalida" },
+    { method: "financiamento", amount: 20000, bank: ` ${"S".repeat(150)} `, installments: 48, installmentAmount: 650.5 },
+  ]));
+  assert.ok(parsed);
+  assert.equal(parsed[0].administrator?.length, 120);
+  assert.equal(parsed[0].expectedDate, "2026-12-24");
+  assert.equal(parsed[1].expectedDate, undefined);
+  assert.equal(parsed[2].expectedDate, undefined);
+  assert.equal(parsed[3].expectedDate, undefined);
+  assert.equal(parsed[4].bank?.length, 120);
+
+  // Detector de data inválida para validação no servidor.
+  assert.equal(hasInvalidCartaCreditoDate([withDate, withoutDate, { method: "carta_credito", amount: 1000, expectedDate: "" }]), false);
+  assert.equal(hasInvalidCartaCreditoDate([{ method: "carta_credito", amount: 1000, expectedDate: "2026-02-30" }]), true);
+  assert.equal(hasInvalidCartaCreditoDate([{ method: "carta_credito", amount: 1000, expectedDate: "24/12/2026" }]), true);
+
+  // matchesSaleDocumentSnapshot compara administrator e expectedDate, sem quebrar vendas antigas.
+  const sale = {
+    customerId: "cliente-c",
+    cpf: "52998224725",
+    total: 80000,
+    payments: [{ method: "pix" as const, amount: 29000 }, withDate],
+  };
+  assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ expectedDate: "2026-12-24", administrator: "Porto Seguro Consórcios", amount: 51000, method: "carta_credito" }, { method: "pix", amount: 29000 }] }, sale), true);
+  assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ method: "pix", amount: 29000 }, { ...withDate, administrator: "Outra Administradora" }] }, sale), false);
+  assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ method: "pix", amount: 29000 }, { ...withDate, expectedDate: "2027-01-10" }] }, sale), false);
+  assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ method: "pix", amount: 29000 }, { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios" }] }, sale), false);
+
+  // Compatibilidade com venda antiga de financiamento sem banco/parcela.
+  const legacySale = {
+    customerId: "cliente-legado",
+    cpf: "52998224725",
+    total: 50000,
+    payments: [{ method: "financiamento" as const, amount: 40000, downPayment: 10000, installments: 24 }],
+  };
+  assert.equal(matchesSaleDocumentSnapshot(legacySale, legacySale), true);
 });

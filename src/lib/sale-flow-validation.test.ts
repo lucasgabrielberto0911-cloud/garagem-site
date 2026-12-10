@@ -77,10 +77,58 @@ test("etapa 1: pagamento — total, forma, campos da forma e soma com diferença
   );
 });
 
-test("financiamento soma entrada adicional ao valor financiado", () => {
+test("financiamento exige banco, parcelas e valor da parcela e soma entrada adicional ao financiado", () => {
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48, installmentAmount: 1150 }],
+    }) ?? "",
+    /banco/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installmentAmount: 1150 }],
+    }) ?? "",
+    /número de parcelas/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48 }],
+    }) ?? "",
+    /valor da parcela/i,
+  );
   assert.equal(
     stage(SALE_STAGE.payment, {
-      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48 }],
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48, installmentAmount: 1150 }],
+    }),
+    null,
+  );
+});
+
+test("carta de crédito exige administradora (mín. 2 chars), aceita sem data e rejeita data inválida", () => {
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "A" }],
+    }) ?? "",
+    /administradora/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro", expectedDate: "2026-02-30" }],
+    }) ?? "",
+    /data prevista/i,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro" }],
+    }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [
+        { method: "pix", amount: 20000 },
+        { method: "carta_credito", amount: 30000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+      ],
     }),
     null,
   );
@@ -255,6 +303,30 @@ test("lastMethodEligibleForRemaining e applyMoneyDraftsToPayments respeitam prom
     { troca: "15.000," },
   );
   assert.equal(computeRemainingForPayment(50000, withDrafts, "pix"), 35000);
+
+  // Carta de crédito é elegível para "Usar o restante" e respeita digitação sem blur.
+  assert.equal(
+    lastMethodEligibleForRemaining([
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 0, administrator: "Porto Seguro" },
+    ]),
+    "carta_credito",
+  );
+  const cartaWithDraft = applyMoneyDraftsToPayments(
+    [
+      { method: "pix", amount: 0 },
+      { method: "carta_credito", amount: 0, administrator: "Porto Seguro" },
+    ],
+    { pix: "29.000," },
+  );
+  assert.equal(computeRemainingForPayment(80000, cartaWithDraft, "carta_credito"), 51000);
+
+  // Valor da parcela em digitação sem blur é aplicado no financiamento.
+  const finWithDraft = applyMoneyDraftsToPayments(
+    [{ method: "financiamento", amount: 40000, bank: "Santander", installments: 48 }],
+    { parcela: "1.234,56" },
+  );
+  assert.equal(finWithDraft[0].installmentAmount, 1234.56);
 });
 
 test("resolveHeldDeposit e hasReservationCustomerMismatch só aplicam sinal ao titular da reserva", () => {

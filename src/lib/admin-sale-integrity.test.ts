@@ -178,6 +178,39 @@ test("recibo parcial ligado à venda não exige valor integral", async () => {
   addSale();
   assert.equal((await commercial.saveCommercial(vehicleId, documentForm("1.000,00", "recibo"))).ok, true);
 });
+test("reemissão valida carta de crédito (administradora obrigatória e data opcional válida) e mantém compatibilidade com financiamento antigo sem banco", async () => {
+  addSale(80000);
+  const badAdmin = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "pix", amount: 29000 }, { method: "carta_credito", amount: 51000, administrator: "A" }]),
+  });
+  const r1 = await commercial.saveCommercial(vehicleId, badAdmin);
+  assert.equal(r1.ok, false);
+  assert.match(r1.message, /administradora/i);
+
+  const badDate = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "pix", amount: 29000 }, { method: "carta_credito", amount: 51000, administrator: "Porto Seguro", expectedDate: "2026-02-30" }]),
+  });
+  const r2 = await commercial.saveCommercial(vehicleId, badDate);
+  assert.equal(r2.ok, false);
+  assert.match(r2.message, /data prevista/i);
+
+  const okCarta = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "pix", amount: 29000 }, { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" }]),
+  });
+  const r3 = await commercial.saveCommercial(vehicleId, okCarta);
+  assert.equal(r3.ok, true, r3.message);
+
+  // Financiamento legado sem banco nem valor da parcela continua podendo reemitir normalmente.
+  const okLegacyFin = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, installments: 48 }]),
+  });
+  const r4 = await commercial.saveCommercial(vehicleId, okLegacyFin);
+  assert.equal(r4.ok, true, r4.message);
+});
 
 async function patch(body: unknown = {}) {
   return sell.PATCH(new Request("http://localhost/api/admin/vehicles/teste/sell", {

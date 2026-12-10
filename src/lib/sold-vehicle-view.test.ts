@@ -8,6 +8,7 @@ import {
   extractSaleSellerSummary,
   findContractForSale,
   findPreviousContractForReissue,
+  formatSoldPaymentLine,
   isSoldVehicleView,
   mergeCommercialDocumentsWithSaleContract,
   normalizePromissoryNoteIds,
@@ -411,5 +412,75 @@ test("normalizePromissoryNoteIds filtra valores inválidos, vazios e duplicados"
   assert.deepEqual(
     normalizePromissoryNoteIds([" n1 ", "", 123, "n2", "n1", "   "]),
     ["n1", "n2"],
+  );
+});
+
+test("formatSoldPaymentLine e extractSalePaymentBreakdown exibem carta de crédito (com e sem data) e financiamento completo ou legado", () => {
+  assert.equal(
+    formatSoldPaymentLine({
+      method: "carta_credito",
+      amount: 51000,
+      administrator: "Porto Seguro Consórcios",
+      expectedDate: "2026-12-24",
+    }),
+    "Carta de crédito: R$ 51.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 24/12/2026",
+  );
+  assert.equal(
+    formatSoldPaymentLine({
+      method: "carta_credito",
+      amount: 15000,
+      administrator: "Bradesco Consórcios",
+    }),
+    "Carta de crédito: R$ 15.000,00 mediante carta de crédito de consórcio contemplada, administradora Bradesco Consórcios",
+  );
+  assert.match(
+    formatSoldPaymentLine({
+      method: "financiamento",
+      amount: 40000,
+      downPayment: 10000,
+      bank: "Santander",
+      installments: 48,
+      installmentAmount: 1234.56,
+    }),
+    /Financiamento: entrada R\$\s*10\.000,00 · financiado R\$\s*40\.000,00 · Santander · 48x de R\$\s*1\.234,56/,
+  );
+  assert.match(
+    formatSoldPaymentLine({
+      method: "financiamento",
+      amount: 40000,
+      installments: 24,
+    }),
+    /Financiamento: financiado R\$\s*40\.000,00 · 24x$/,
+  );
+
+  const docs: SoldCommercialDoc[] = [
+    {
+      id: "doc-carta",
+      kind: "contrato",
+      number: 20,
+      date: "10/12/2026",
+      saleId: "sale-carta",
+      customerId: "cust-carta",
+      payments: [
+        { method: "pix", amount: 29000 },
+        {
+          method: "carta_credito",
+          amount: 51000,
+          administrator: "Porto Seguro Consórcios",
+          expectedDate: "2026-12-24",
+        },
+      ],
+    },
+  ];
+  const breakdown = extractSalePaymentBreakdown(
+    { id: "sale-carta", customerId: "cust-carta", paymentMethod: "À vista/PIX (R$ 29.000,00) + Carta de crédito (R$ 51.000,00)" },
+    docs,
+  );
+  assert.equal(breakdown.fromContract, true);
+  assert.equal(breakdown.lines.length, 2);
+  assert.match(breakdown.lines[0], /À vista\/PIX: R\$\s*29\.000,00/);
+  assert.equal(
+    breakdown.lines[1],
+    "Carta de crédito: R$ 51.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 24/12/2026",
   );
 });
