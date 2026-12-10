@@ -1,18 +1,44 @@
-import { CONTRACT_PAYMENT_METHODS, isValidIsoCivilDate, type ContractPaymentItem } from "./admin-commercial";
+import {
+  CONTRACT_PAYMENT_METHODS,
+  isValidIsoCivilDate,
+  sanitizeContractPaymentText,
+  type ContractPaymentItem,
+} from "./admin-commercial";
 
-/** Lista fechada: nunca copia dados pessoais do cliente (CPF, RG, telefone, endereço). */
+const CPF_PUNCTUATED_RE = /(?<!\d)\d{3}\.\d{3}\.\d{3}[-.]\d{2}(?!\d)/g;
+const BR_PHONE_PARENS_RE = /(?:\+?55[\s-]*)?\(0?\d{2}\)\s*(?:9\s*)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_DDD_RE = /(?<!\d)(?:\+?55[\s-]+)?0?\d{2}[\s-]+(?:9\s*)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_LOCAL_RE = /(?<!\d)(?:9\s*)?\d{4}-\d{4}(?!\d)/g;
+const BR_PHONE_INTL_PLAIN_RE = /(?<!\d)\+55\d{10,11}(?!\d)/g;
+const LONG_DIGITS_RE = /(?<!\d)\d{9,}(?!\d)/g;
+
+/**
+ * Mascara padrões de CPF, telefone brasileiro e sequências longas de dígitos (≥ 9)
+ * apenas na cópia salva em rascunho; o contrato/snapshot guarda o texto original digitado.
+ */
+export function maskDraftConditions(value: string): string {
+  return value
+    .replace(CPF_PUNCTUATED_RE, "[removido]")
+    .replace(BR_PHONE_PARENS_RE, "[removido]")
+    .replace(BR_PHONE_DDD_RE, "[removido]")
+    .replace(BR_PHONE_LOCAL_RE, "[removido]")
+    .replace(BR_PHONE_INTL_PLAIN_RE, "[removido]")
+    .replace(LONG_DIGITS_RE, "[removido]");
+}
+
+/**
+ * Lista fechada: nunca copia dados pessoais do cliente (CPF, RG, telefone, endereço)
+ * e mascara padrões de CPF/telefone/sequências longas em `conditions`.
+ */
 export function saleDraftFields(value: unknown) {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const money = (value: unknown) => typeof value === "string" && /^[\d.,\s]*$/.test(value) ? value : "";
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
-  const shortText = (value: unknown, max: number) =>
-    typeof value === "string"
-      ? value.replace(/[\r\n]+/g, " ").trim().slice(0, max)
-      : "";
+  const shortText = (value: unknown, max: number) => sanitizeContractPaymentText(value, max);
   const seller = shortText(source.seller, 80);
   const conditions =
     typeof source.conditions === "string"
-      ? source.conditions.slice(0, 3000)
+      ? maskDraftConditions(source.conditions).slice(0, 3000)
       : "";
   const payments: ContractPaymentItem[] = [];
   if (Array.isArray(source.payments)) for (const item of source.payments) {

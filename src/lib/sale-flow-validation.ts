@@ -1,7 +1,12 @@
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import { formatAdminMoney, moneyDifference, parseMoneyBR } from "./admin-money";
 import type { ContractPaymentItem, ContractPaymentMethod } from "./admin-commercial";
-import { isValidIsoCivilDate, sumContractPayments } from "./admin-commercial";
+import {
+  isValidIsoCivilDate,
+  sanitizeContractPaymentText,
+  sumContractPayments,
+  validateNewFinancingPayment,
+} from "./admin-commercial";
 import { isValidCpf } from "./format";
 
 /** Etapas do assistente de venda, na ordem em que aparecem (3 etapas). */
@@ -230,12 +235,11 @@ function paymentProblem(total: number, payments: ContractPaymentItem[]): string 
   if (!payments.length) return "Escolha pelo menos uma forma de pagamento.";
   for (const payment of payments) {
     if (payment.method === "financiamento") {
-      if (!payment.bank?.trim()) return "Financiamento: informe o banco.";
-      if (!payment.installments || payment.installments <= 0) return "Financiamento: informe o número de parcelas.";
-      if (!payment.installmentAmount || payment.installmentAmount <= 0) return "Financiamento: informe o valor da parcela.";
+      const finError = validateNewFinancingPayment(payment);
+      if (finError) return finError;
     }
     if (payment.method === "carta_credito") {
-      if ((payment.administrator?.trim().length ?? 0) < 2) {
+      if (sanitizeContractPaymentText(payment.administrator, 120).length < 2) {
         return "Carta de crédito: informe a administradora (mínimo 2 caracteres).";
       }
       const expectedDate = payment.expectedDate?.trim() ?? "";

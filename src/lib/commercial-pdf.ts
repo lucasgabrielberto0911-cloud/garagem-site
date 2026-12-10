@@ -447,7 +447,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
     paragraph(`Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, CPF ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`, 11);
     const creditLetterPayments = (data.payments ?? []).filter((item) => item.method === "carta_credito");
     for (const item of creditLetterPayments) {
-      paragraph(`${formatCartaCreditoPhrase(item)}.`, 10);
+      paragraph(`Saldo da venda: ${formatCartaCreditoPhrase(item)}.`, 10);
     }
     section("Condições do recibo", RECEIPT_TERMS.reduce((sum, term) => sum + wrap(term, regular, 9.5, CONTENT_W - 14).length * LEAD, 0));
     RECEIPT_TERMS.forEach((term) => paragraph(term, 9.5, true));

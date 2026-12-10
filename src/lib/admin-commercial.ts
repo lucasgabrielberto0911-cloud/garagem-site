@@ -31,6 +31,141 @@ export type ContractPaymentItem = {
 };
 
 const ISO_CIVIL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const SUMMARY_MAX = 200;
+
+/** Colapsa espaços/quebras de linha em um espaço, remove caracteres de controle e aplica trim/limite. */
+export function sanitizeContractPaymentText(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(/[\r\n\t\u2028\u2029]+/g, " ")
+    .replace(/\p{Cc}+/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength);
+}
+
+/** Valida um item de financiamento no fluxo novo de venda (cliente e servidor). */
+export function validateNewFinancingPayment(
+  payment: Pick<ContractPaymentItem, "bank" | "installments" | "installmentAmount">,
+): string | null {
+  const bank = sanitizeContractPaymentText(payment.bank, 160);
+  if (bank.length < 2) {
+    return "Financiamento: informe o banco (mínimo 2 caracteres).";
+  }
+  if (bank.length > 120) {
+    return "Financiamento: informe o banco com até 120 caracteres.";
+  }
+  if (
+    typeof payment.installments !== "number" ||
+    !Number.isInteger(payment.installments) ||
+    payment.installments < 1 ||
+    payment.installments > 120
+  ) {
+    return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
+  }
+  if (
+    typeof payment.installmentAmount !== "number" ||
+    !Number.isFinite(payment.installmentAmount) ||
+    payment.installmentAmount <= 0
+  ) {
+    return "Financiamento: informe o valor da parcela.";
+  }
+  return null;
+}
+
+/** Indica se a lista de pagamentos possui financiamento com banco e/ou valor da parcela preenchidos. */
+export function hasFinancingDetails(payments: ContractPaymentItem[] | undefined): boolean {
+  return Boolean(
+    payments?.some(
+      (item) =>
+        item.method === "financiamento" &&
+        (Boolean(sanitizeContractPaymentText(item.bank, 160)) ||
+          (typeof item.installmentAmount === "number" &&
+            Number.isFinite(item.installmentAmount) &&
+            item.installmentAmount > 0)),
+    ),
+  );
+}
+
+/**
+ * Valida financiamento na reemissão de contrato:
+ * - Se o contrato anterior tinha banco e/ou valor da parcela, exige ambos preenchidos.
+ * - Se o legado não tinha nenhum dos dois, aceita ausência total mas rejeita preenchimento parcial.
+ */
+export function validateReissueFinancingPayment(
+  raw: {
+    bank?: unknown;
+    installments?: unknown;
+    installmentAmount?: unknown;
+    rawInstallmentAmount?: string;
+    rawInstallments?: string;
+  },
+  previousHadDetails: boolean,
+): string | null {
+  const bank = sanitizeContractPaymentText(raw.bank, 160);
+  const hasBank = bank.length > 0;
+  const rawInstallmentText = raw.rawInstallmentAmount?.trim();
+  const installmentAmountNum =
+    typeof raw.installmentAmount === "number"
+      ? raw.installmentAmount
+      : raw.installmentAmount === undefined || raw.installmentAmount === null || raw.installmentAmount === ""
+        ? 0
+        : Number(raw.installmentAmount);
+  const hasInstallmentAmount =
+    Number.isFinite(installmentAmountNum) && installmentAmountNum > 0;
+
+  if (rawInstallmentText && !hasInstallmentAmount) {
+    return "Financiamento: informe um valor da parcela válido maior que zero.";
+  }
+  if (
+    raw.installmentAmount !== undefined &&
+    raw.installmentAmount !== null &&
+    raw.installmentAmount !== "" &&
+    raw.installmentAmount !== 0 &&
+    !hasInstallmentAmount
+  ) {
+    return "Financiamento: informe um valor da parcela válido maior que zero.";
+  }
+
+  if (previousHadDetails) {
+    if (!hasBank) {
+      return "Financiamento: informe o banco (não é possível apagar os dados do financiamento na reemissão).";
+    }
+    if (bank.length < 2) {
+      return "Financiamento: informe o banco (mínimo 2 caracteres).";
+    }
+    if (!hasInstallmentAmount) {
+      return "Financiamento: informe o valor da parcela (não é possível apagar os dados do financiamento na reemissão).";
+    }
+  } else {
+    if (hasBank && !hasInstallmentAmount) {
+      return "Financiamento: informe também o valor da parcela ou deixe banco e valor da parcela em branco.";
+    }
+    if (!hasBank && hasInstallmentAmount) {
+      return "Financiamento: informe também o banco (mínimo 2 caracteres) ou deixe banco e valor da parcela em branco.";
+    }
+    if (hasBank && bank.length < 2) {
+      return "Financiamento: informe o banco (mínimo 2 caracteres).";
+    }
+  }
+
+  const rawInstText = raw.rawInstallments?.trim();
+  const hasRawInst =
+    rawInstText !== undefined
+      ? rawInstText !== ""
+      : raw.installments !== undefined &&
+        raw.installments !== null &&
+        raw.installments !== "" &&
+        raw.installments !== 0;
+  if (hasRawInst) {
+    const inst = Number(rawInstText ?? raw.installments);
+    if (!Number.isInteger(inst) || inst < 1 || inst > 120) {
+      return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
+    }
+  }
+
+  return null;
+}
 
 /** Valida data civil no formato AAAA-MM-DD (sem deslocamento de fuso). */
 export function isValidIsoCivilDate(value: string): boolean {
@@ -147,35 +282,87 @@ export function formatContractPaymentRow(item: ContractPaymentItem, receiptRef?:
   }
 }
 
+function truncateSummaryText(value: string, maxLength: number): string {
+  const clean = sanitizeContractPaymentText(value, 160);
+  if (!clean || maxLength <= 0) return "";
+  if (clean.length <= maxLength) return clean;
+  if (maxLength === 1) return "…";
+  return `${clean.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
 export function summarizeContractPayments(items: ContractPaymentItem[]): string {
-  const parts = items.filter((item) => item.amount > 0).map((item) => {
-    const val = formatAdminMoney(item.amount);
-    switch (item.method) {
-      case "pix":
-        return `À vista/PIX (${val})`;
-      case "financiamento": {
-        const extra = [
-          item.bank || "",
-          item.installments ? `${item.installments}x${item.installmentAmount ? ` de ${formatAdminMoney(item.installmentAmount)}` : ""}` : "",
-          item.downPayment && item.downPayment > 0 ? `entrada ${formatAdminMoney(item.downPayment)}` : "",
-        ].filter(Boolean).join(" ");
-        return `Financiamento${extra ? ` ${extra}` : ""} (${val})`;
+  const positive = items.filter((item) => item.amount > 0);
+  if (positive.length === 0) return "À vista/PIX";
+
+  const render = (freeLimit: number | null, includePlate: boolean, compact: boolean) =>
+    positive.map((item) => {
+      const val = formatAdminMoney(item.amount);
+      switch (item.method) {
+        case "pix":
+          return `À vista/PIX (${val})`;
+        case "financiamento": {
+          if (compact) return `Financiamento (${val})`;
+          const bank = item.bank
+            ? (freeLimit === null ? item.bank : truncateSummaryText(item.bank, freeLimit))
+            : "";
+          const extra = [
+            bank,
+            item.installments ? `${item.installments}x${item.installmentAmount ? ` de ${formatAdminMoney(item.installmentAmount)}` : ""}` : "",
+            item.downPayment && item.downPayment > 0 ? `entrada ${formatAdminMoney(item.downPayment)}` : "",
+          ].filter(Boolean).join(" ");
+          return `Financiamento${extra ? ` ${extra}` : ""} (${val})`;
+        }
+        case "troca": {
+          if (compact) return `Troca (${val})`;
+          const vehicle = item.tradeVehicle
+            ? (freeLimit === null ? item.tradeVehicle : truncateSummaryText(item.tradeVehicle, freeLimit))
+            : "";
+          const plate = includePlate && item.tradePlate
+            ? (freeLimit === null ? item.tradePlate : truncateSummaryText(item.tradePlate, Math.min(16, Math.max(8, freeLimit))))
+            : "";
+          const extra = [vehicle, plate].filter(Boolean).join(" ");
+          return `Troca${extra ? ` ${extra}` : ""} (${val})`;
+        }
+        case "cartao":
+          return `Cartão${!compact && item.installments ? ` ${item.installments}x` : ""} (${val})`;
+        case "sinal":
+          return `Sinal (${val})`;
+        case "promissoria":
+          return `Promissória (${val})`;
+        case "carta_credito":
+          return `Carta de crédito (${val})`;
       }
-      case "troca": {
-        const extra = [item.tradeVehicle || "", item.tradePlate || ""].filter(Boolean).join(" ");
-        return `Troca${extra ? ` ${extra}` : ""} (${val})`;
-      }
-      case "cartao":
-        return `Cartão${item.installments ? ` ${item.installments}x` : ""} (${val})`;
-      case "sinal":
-        return `Sinal (${val})`;
-      case "promissoria":
-        return `Promissória (${val})`;
-      case "carta_credito":
-        return `Carta de crédito (${val})`;
+    }).join(" + ");
+
+  const full = render(null, true, false);
+  if (full.length <= SUMMARY_MAX) return full;
+
+  // Trunca campos livres (banco, veículo/placa da troca) com "…" para preservar todos os métodos e valores.
+  let lo = 1;
+  let hi = 160;
+  let best: string | null = null;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = render(mid, true, false);
+    if (candidate.length <= SUMMARY_MAX) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
     }
-  });
-  return (parts.join(" + ") || "À vista/PIX").slice(0, 200);
+  }
+  if (best) return best;
+
+  const withoutFreeKeepPlate = render(0, true, false);
+  if (withoutFreeKeepPlate.length <= SUMMARY_MAX) return withoutFreeKeepPlate;
+
+  const withoutFree = render(0, false, false);
+  if (withoutFree.length <= SUMMARY_MAX) return withoutFree;
+
+  const compact = render(0, false, true);
+  if (compact.length <= SUMMARY_MAX) return compact;
+
+  return compact.slice(0, SUMMARY_MAX);
 }
 
 export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | undefined {
@@ -211,7 +398,8 @@ export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | 
       // Os detalhes são preenchidos pelo servidor; o parser conserva snapshots já emitidos.
       if (Array.isArray(obj.notes) && obj.notes.every((note) => note && typeof note === "object")) item.notes = obj.notes.map((note) => ({ id: String(note.id), number: Number(note.number), amount: Number(note.amount), dueDate: String(note.dueDate) }));
     }
-    if (typeof obj.bank === "string" && obj.bank.trim()) item.bank = obj.bank.trim().slice(0, 120);
+    const bank = sanitizeContractPaymentText(obj.bank, 160);
+    if (bank) item.bank = bank;
     if (typeof obj.downPayment === "number" && Number.isFinite(obj.downPayment) && obj.downPayment > 0) {
       item.downPayment = Math.round(obj.downPayment * 100) / 100;
     }
@@ -221,13 +409,14 @@ export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | 
     if (typeof obj.installmentAmount === "number" && Number.isFinite(obj.installmentAmount) && obj.installmentAmount > 0) {
       item.installmentAmount = Math.round(obj.installmentAmount * 100) / 100;
     }
-    if (typeof obj.tradeVehicle === "string" && obj.tradeVehicle.trim()) item.tradeVehicle = obj.tradeVehicle.trim().slice(0, 120);
-    if (typeof obj.tradePlate === "string" && obj.tradePlate.trim()) item.tradePlate = obj.tradePlate.trim().slice(0, 16);
+    const tradeVehicle = sanitizeContractPaymentText(obj.tradeVehicle, 120);
+    if (tradeVehicle) item.tradeVehicle = tradeVehicle;
+    const tradePlate = sanitizeContractPaymentText(obj.tradePlate, 16);
+    if (tradePlate) item.tradePlate = tradePlate;
     if (typeof obj.signalDate === "string" && obj.signalDate.trim()) item.signalDate = obj.signalDate.trim().slice(0, 32);
     if (method === "carta_credito") {
-      if (typeof obj.administrator === "string" && obj.administrator.trim()) {
-        item.administrator = obj.administrator.trim().slice(0, 120);
-      }
+      const administrator = sanitizeContractPaymentText(obj.administrator, 120);
+      if (administrator) item.administrator = administrator;
       if (typeof obj.expectedDate === "string") {
         const candidate = obj.expectedDate.trim();
         if (isValidIsoCivilDate(candidate)) item.expectedDate = candidate;

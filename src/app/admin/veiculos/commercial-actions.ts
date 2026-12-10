@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -151,17 +151,67 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
           throw new CommercialError("Carta de crédito: informe uma data prevista de liberação válida.");
         }
         if (isContract && Array.isArray(rawPaymentsList)) {
+          let previousHadFinancingDetails = false;
+          if (
+            vehicle.sale &&
+            rawPaymentsList.some(
+              (entry) =>
+                entry &&
+                typeof entry === "object" &&
+                (entry as Record<string, unknown>).method === "financiamento",
+            )
+          ) {
+            const previousContractDoc =
+              (await tx.commercialDocument.findFirst({
+                where: {
+                  vehicleId,
+                  kind: "contrato",
+                  snapshot: { path: ["saleId"], equals: vehicle.sale.id },
+                },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                select: { snapshot: true },
+              })) ??
+              (await tx.commercialDocument.findFirst({
+                where: {
+                  vehicleId,
+                  kind: "contrato",
+                  snapshot: { path: ["customerId"], equals: customer.id },
+                },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                select: { snapshot: true },
+              }));
+            const prevSnapshot = previousContractDoc?.snapshot as { payments?: unknown } | null;
+            const prevPayments = prevSnapshot?.payments
+              ? parseContractPaymentsJson(JSON.stringify(prevSnapshot.payments))
+              : undefined;
+            previousHadFinancingDetails = hasFinancingDetails(prevPayments);
+          }
+
           for (const entry of rawPaymentsList) {
             if (!entry || typeof entry !== "object") continue;
             const obj = entry as Record<string, unknown>;
-            if (obj.method !== "carta_credito") continue;
-            const amountNum = Number(obj.amount ?? 0);
-            if (!Number.isFinite(amountNum) || amountNum <= 0) {
-              throw new CommercialError("Carta de crédito: informe um valor maior que zero.");
+            if (obj.method === "carta_credito") {
+              const amountNum = Number(obj.amount ?? 0);
+              if (!Number.isFinite(amountNum) || amountNum <= 0) {
+                throw new CommercialError("Carta de crédito: informe um valor maior que zero.");
+              }
+              const adminText = sanitizeContractPaymentText(obj.administrator, 120);
+              if (adminText.length < 2) {
+                throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+              }
             }
-            const adminText = typeof obj.administrator === "string" ? obj.administrator.trim() : "";
-            if (adminText.length < 2) {
-              throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+            if (obj.method === "financiamento") {
+              const finError = validateReissueFinancingPayment(
+                {
+                  bank: obj.bank,
+                  installments: obj.installments,
+                  installmentAmount: obj.installmentAmount,
+                },
+                previousHadFinancingDetails,
+              );
+              if (finError) {
+                throw new CommercialError(finError);
+              }
             }
           }
         }

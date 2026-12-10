@@ -80,6 +80,8 @@ type ControlProps = {
   onBlur?: (event: React.FocusEvent<HTMLInputElement>) => void;
   type?: string;
   min?: string;
+  max?: string;
+  step?: string;
   maxLength?: number;
   placeholder?: string;
   inputMode?: "numeric" | "decimal" | "tel";
@@ -96,6 +98,8 @@ function Control({
   onBlur,
   type = "text",
   min,
+  max,
+  step,
   maxLength,
   placeholder,
   inputMode,
@@ -111,6 +115,8 @@ function Control({
         <input
           type={type}
           min={min}
+          max={max}
+          step={step}
           maxLength={maxLength}
           placeholder={placeholder}
           inputMode={inputMode}
@@ -662,6 +668,8 @@ function PaymentCard({
       type="number"
       inputMode="numeric"
       min="1"
+      max="120"
+      step="1"
       value={p.installments ?? ""}
       onChange={(e) =>
         updatePayment(p.method, { installments: Number(e.target.value) })
@@ -819,6 +827,7 @@ export function PaymentStage({
 }) {
   const conditionsId = useId();
   const conditionsHintId = useId();
+  const conditionsCountId = useId();
   const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
   const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
   const editablePayments = payments.filter(
@@ -952,19 +961,22 @@ export function PaymentStage({
         </label>
         <p id={conditionsHintId} className="mt-1 text-xs text-muted">
           Combinados que ficam no contrato: carta de crédito, prazos, o que o
-          cliente leva…
+          cliente leva. Não digite CPF, telefone ou endereço do cliente aqui.
         </p>
         <textarea
           id={conditionsId}
           data-sale-field="conditions"
-          aria-describedby={conditionsHintId}
+          aria-describedby={`${conditionsHintId} ${conditionsCountId}`}
           rows={4}
           maxLength={3000}
           className={`${inputClass} mt-1.5`}
           value={conditions}
           onChange={(e) => onConditionsChange(e.target.value)}
         />
-        <p className="mt-1 text-right text-xs tabular-nums text-muted">
+        <p
+          id={conditionsCountId}
+          className="mt-1 text-right text-xs tabular-nums text-muted"
+        >
           {conditions.length}/3000
         </p>
       </div>

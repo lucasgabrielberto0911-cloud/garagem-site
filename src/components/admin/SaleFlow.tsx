@@ -89,7 +89,9 @@ export function SaleFlow({
   const pendingFocus = useRef<{
     section?: "vehicle" | "customer" | "payment";
     fieldKey?: MissingContractField["key"] | "conditions";
+    problemMessage?: string;
   } | null>(null);
+  const focusProblemRef = useRef<(message: string) => void>(() => {});
   const [confirm, confirmDialog] = useConfirmDialog();
 
   const restoreDraft = useCallback(
@@ -140,6 +142,10 @@ export function SaleFlow({
     if (!recovery.ready) return;
     const target = pendingFocus.current;
     pendingFocus.current = null;
+    if (target?.problemMessage) {
+      focusProblemRef.current(target.problemMessage);
+      return;
+    }
     if (target?.fieldKey) {
       const input = section.current?.querySelector<HTMLElement>(
         `[data-sale-field="${target.fieldKey}"]`,
@@ -257,19 +263,22 @@ export function SaleFlow({
               : "";
       let scope: HTMLElement | null | undefined = section.current;
       if (message.startsWith("Financiamento:")) {
-        scope = section.current?.querySelector<HTMLElement>(
-          '[data-sale-payment="financiamento"]',
-        );
+        scope =
+          section.current?.querySelector<HTMLElement>(
+            '[data-sale-payment="financiamento"]',
+          ) ?? section.current;
         if (/banco/i.test(message)) label = "Banco";
         else if (/valor da parcela/i.test(message)) label = "Valor da parcela";
+        else if (/valor financiado/i.test(message)) label = "Valor financiado";
         else label = "Número de parcelas";
       } else if (message.startsWith("Carta de crédito:")) {
-        scope = section.current?.querySelector<HTMLElement>(
-          '[data-sale-payment="carta_credito"]',
-        );
-        label = /data/i.test(message)
-          ? "Data prevista de liberação"
-          : "Administradora";
+        scope =
+          section.current?.querySelector<HTMLElement>(
+            '[data-sale-payment="carta_credito"]',
+          ) ?? section.current;
+        if (/data/i.test(message)) label = "Data prevista de liberação";
+        else if (/valor/i.test(message)) label = "Valor";
+        else label = "Administradora";
       } else if (message.startsWith("Cartão:")) label = "Parcelas";
       else if (message.startsWith("Troca:")) {
         label = payments.find((p) => p.method === "troca")?.tradeVehicle?.trim()
@@ -279,9 +288,10 @@ export function SaleFlow({
         const payment = selectedPayments.find((p) => p.amount <= 0);
         if (payment?.method === "sinal") label = "Valor do sinal";
         else if (payment) {
-          scope = section.current?.querySelector<HTMLElement>(
-            `[data-sale-payment="${payment.method}"]`,
-          );
+          scope =
+            section.current?.querySelector<HTMLElement>(
+              `[data-sale-payment="${payment.method}"]`,
+            ) ?? section.current;
           label =
             payment.method === "financiamento" ? "Valor financiado" : "Valor";
         }
@@ -290,14 +300,41 @@ export function SaleFlow({
       }
       const field = Array.from(scope?.querySelectorAll("label") ?? [])
         .find((item) => label && item.textContent?.trim().startsWith(label))
-        ?.querySelector<HTMLElement>("input");
-      const fallback = section.current?.querySelector<HTMLElement>(
-        message.startsWith("Escolha pelo menos")
-          ? "button[aria-pressed]"
-          : "input:not([type=hidden]):not([type=checkbox]),button",
-      );
-      (field ?? fallback)?.focus();
+        ?.querySelector<HTMLElement>("input,textarea,select");
+      const fallback =
+        scope?.querySelector<HTMLElement>(
+          message.startsWith("Escolha pelo menos")
+            ? "button[aria-pressed]"
+            : "input:not([type=hidden]):not([type=checkbox]),textarea,button",
+        ) ??
+        section.current?.querySelector<HTMLElement>(
+          message.startsWith("Escolha pelo menos")
+            ? "button[aria-pressed]"
+            : "input:not([type=hidden]):not([type=checkbox]),textarea,button",
+        ) ??
+        section.current?.querySelector<HTMLElement>("h2");
+      if (typeof (field ?? fallback)?.focus === "function") {
+        (field ?? fallback)?.focus();
+      }
     });
+  }
+  focusProblemRef.current = focusProblem;
+
+  function isPaymentProblemMessage(message: string): boolean {
+    return /^(Financiamento:|Carta de crédito:|Cartão:|Troca:|Informe o valor|Escolha pelo menos|A soma dos pagamentos|Selecione cada forma|Complete os campos|Faltam |Os pagamentos passam)/i.test(
+      message,
+    );
+  }
+
+  function showStageProblem(targetStage: number, message: string) {
+    setError(message);
+    if (stage !== targetStage) {
+      pendingFocus.current = { problemMessage: message };
+      setStage(targetStage);
+    } else {
+      focusProblem(message);
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function advance() {
@@ -514,17 +551,11 @@ export function SaleFlow({
     const problem = firstSaleProblem(draft);
     const notes = notesProblem(SALE_STAGE.payment);
     if (!problem && notes) {
-      setStage(SALE_STAGE.payment);
-      setError(notes);
-      focusProblem(notes);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      showStageProblem(SALE_STAGE.payment, notes);
       return;
     }
     if (problem) {
-      setStage(problem.stage);
-      setError(problem.message);
-      focusProblem(problem.message);
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      showStageProblem(problem.stage, problem.message);
       return;
     }
     setBusy(true);
@@ -551,7 +582,11 @@ export function SaleFlow({
     );
     setBusy(false);
     if (!response.ok) {
-      setError(response.message);
+      if (isPaymentProblemMessage(response.message)) {
+        showStageProblem(SALE_STAGE.payment, response.message);
+      } else {
+        setError(response.message);
+      }
       return;
     }
     try {

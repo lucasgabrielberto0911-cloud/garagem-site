@@ -9,7 +9,12 @@ import {
 } from "@/app/admin/vendas/actions";
 import { CustomerSelect } from "@/components/admin/CommercialPanel";
 import { btn, inputClass } from "@/components/admin/ui";
-import type { ContractPaymentItem } from "@/lib/admin-commercial";
+import {
+  hasFinancingDetails,
+  sanitizeContractPaymentText,
+  validateReissueFinancingPayment,
+  type ContractPaymentItem,
+} from "@/lib/admin-commercial";
 import {
   formatAdminMoney as brl,
   moneyInput,
@@ -192,6 +197,25 @@ export function SaleContractReissue({
     const selectedMethods = new Set(
       form.getAll("legacyPaymentMethod").map(String),
     );
+    if (selectedMethods.has("financiamento")) {
+      const finError = validateReissueFinancingPayment(
+        {
+          bank: form.get("legacyBank"),
+          rawInstallmentAmount: String(form.get("legacyInstallmentAmount") ?? ""),
+          installmentAmount:
+            parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
+          rawInstallments: String(
+            form.get("legacyInstallments_financiamento") ?? "",
+          ),
+          installments: Number(form.get("legacyInstallments_financiamento")),
+        },
+        hasFinancingDetails(previousPayments),
+      );
+      if (finError) {
+        setMessage(finError);
+        return;
+      }
+    }
     const manualPayments: ContractPaymentItem[] = CONTRACT_METHODS.filter(
       ({ id }) => selectedMethods.has(id),
     ).map(({ id }) => ({
@@ -199,8 +223,14 @@ export function SaleContractReissue({
       amount: parseMoneyBR(form.get(`legacyPaymentAmount_${id}`)) ?? 0,
       ...(id === "troca"
         ? {
-            tradeVehicle: String(form.get("legacyTradeVehicle") ?? ""),
-            tradePlate: String(form.get("legacyTradePlate") ?? ""),
+            tradeVehicle: sanitizeContractPaymentText(
+              form.get("legacyTradeVehicle"),
+              120,
+            ),
+            tradePlate: sanitizeContractPaymentText(
+              form.get("legacyTradePlate"),
+              16,
+            ),
           }
         : {}),
       ...(id === "cartao"
@@ -208,7 +238,7 @@ export function SaleContractReissue({
         : {}),
       ...(id === "financiamento"
         ? {
-            bank: String(form.get("legacyBank") ?? "").trim().slice(0, 120),
+            bank: sanitizeContractPaymentText(form.get("legacyBank"), 160),
             downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
             installments: Number(form.get("legacyInstallments_financiamento")),
             installmentAmount:
@@ -217,9 +247,10 @@ export function SaleContractReissue({
         : {}),
       ...(id === "carta_credito"
         ? {
-            administrator: String(form.get("legacyAdministrator") ?? "")
-              .trim()
-              .slice(0, 120),
+            administrator: sanitizeContractPaymentText(
+              form.get("legacyAdministrator"),
+              120,
+            ),
             expectedDate:
               String(form.get("legacyExpectedDate") ?? "").trim() || undefined,
           }

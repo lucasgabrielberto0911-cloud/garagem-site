@@ -1,7 +1,7 @@
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import type { Customer, Prisma } from "@prisma/client";
 import { lockCustomerIdentity } from "@/lib/admin-customer-lock";
-import { hasInvalidCartaCreditoDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments } from "@/lib/admin-commercial";
+import { hasInvalidCartaCreditoDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments, validateNewFinancingPayment } from "@/lib/admin-commercial";
 import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { isValidCpf } from "@/lib/format";
 
@@ -64,11 +64,9 @@ function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInp
   const payments = parsedPayments;
   if (new Set(payments.map((payment) => payment.method)).size !== payments.length) return fail("Selecione cada forma de pagamento uma única vez.");
   for (const payment of payments) {
-    if (payment.amount <= 0) return fail("Complete os campos da forma de pagamento selecionada.");
     if (payment.method === "financiamento") {
-      if (!payment.bank?.trim()) return fail("Financiamento: informe o banco.");
-      if (!payment.installments || payment.installments <= 0) return fail("Financiamento: informe o número de parcelas.");
-      if (!payment.installmentAmount || payment.installmentAmount <= 0) return fail("Financiamento: informe o valor da parcela.");
+      const finError = validateNewFinancingPayment(payment);
+      if (finError) return fail(finError);
     }
     if (payment.method === "carta_credito" && (payment.administrator?.trim().length ?? 0) < 2) {
       return fail("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
@@ -79,6 +77,7 @@ function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInp
     if (payment.method === "cartao" && !payment.installments) {
       return fail("Complete os campos da forma de pagamento selecionada.");
     }
+    if (payment.amount <= 0) return fail("Complete os campos da forma de pagamento selecionada.");
   }
   return { ok: true, total, payments };
 }
