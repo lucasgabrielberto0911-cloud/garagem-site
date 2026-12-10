@@ -11,6 +11,7 @@ import {
   isR2StorageHost,
   R2_PHOTO_CACHE_CONTROL,
   r2KeyFromUrl,
+  uploadR2Object,
   uploadR2Photo,
 } from "./r2-photos";
 
@@ -130,6 +131,38 @@ test(
     assert.equal(capturedBody, buffer);
     assert.equal(result.url, "https://pub-abc123def456.r2.dev/1731170000000-uuid.webp");
     assert.equal(result.key, "1731170000000-uuid.webp");
+  }),
+);
+
+test(
+  "uploadR2Object suporta video/mp4 com Cache-Control imutável sem quebrar uploadR2Photo",
+  withEnv(TEST_ENV, async () => {
+    let capturedUrl = "";
+    let capturedHeaders: Record<string, string> = {};
+
+    const mockFetcher: typeof fetch = async (input, init) => {
+      capturedUrl = String(input);
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    };
+
+    const result = await uploadR2Object(
+      "vendidos-recentes/videos/2026-12-voyage-branco.mp4",
+      Buffer.from("fake-mp4"),
+      "video/mp4",
+      { fetcher: mockFetcher },
+    );
+
+    assert.equal(
+      capturedUrl,
+      "https://api.cloudflare.com/client/v4/accounts/account-test-123/r2/buckets/garagem-estoque/objects/vendidos-recentes/videos/2026-12-voyage-branco.mp4",
+    );
+    assert.equal(capturedHeaders["Content-Type"], "video/mp4");
+    assert.equal(capturedHeaders["Cache-Control"], "public, max-age=31536000, immutable");
+    assert.equal(
+      result.url,
+      "https://pub-abc123def456.r2.dev/vendidos-recentes/videos/2026-12-voyage-branco.mp4",
+    );
   }),
 );
 

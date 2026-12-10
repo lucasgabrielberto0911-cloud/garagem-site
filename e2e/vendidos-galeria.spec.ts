@@ -162,7 +162,9 @@ test("galeria /vendidos exibe título, subtítulo, fotos 4:5 com srcset/LQIP só
   }
   expect(tops[expectedCols]).toBeGreaterThan(tops[0] + 20);
 
-  const loadMoreBtn = page.getByRole("button", { name: "Ver mais" });
+  const loadMoreBtn = page
+    .locator("[data-insta-deliveries]")
+    .getByRole("button", { name: "Ver mais", exact: true });
   await expect(loadMoreBtn).toBeVisible();
   const btnHeight = await loadMoreBtn.evaluate(
     (el) => el.getBoundingClientRect().height,

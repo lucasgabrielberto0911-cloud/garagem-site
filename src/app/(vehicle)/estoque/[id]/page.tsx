@@ -7,6 +7,7 @@ import { Suspense } from "react";
 import { notFound, permanentRedirect } from "next/navigation";
 import { FichaSectionAnchors } from "@/components/site/FichaSectionAnchors";
 import { DeferredSimilarVehicles } from "@/components/site/DeferredSimilarVehicles";
+import { VehicleModelDeliveries } from "@/components/site/RecentDeliveries";
 import { VehicleGallery } from "@/components/site/VehicleGallery";
 import { VehicleMobileBar } from "@/components/site/VehicleMobileBar";
 import {
@@ -826,6 +827,12 @@ export default async function VehicleDetailPage({
                   hasVideo: !!vehicle.hasVideo,
                 }
           }
+        />
+
+        <VehicleModelDeliveries
+          brand={vehicle.brand}
+          model={vehicle.model}
+          displayLabel={title}
         />
 
         <Suspense

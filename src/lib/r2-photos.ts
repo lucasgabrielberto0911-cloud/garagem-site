@@ -148,15 +148,20 @@ export function r2KeyFromUrl(url: string | URL): string | null {
 
 export const R2_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
+export type UploadR2ObjectOptions = {
+  cacheControl?: string;
+  fetcher?: typeof fetch;
+};
+
 /**
- * Envia um objeto para o bucket do Cloudflare R2 via API REST.
+ * Envia um objeto público (foto, vídeo etc.) para o bucket do Cloudflare R2 via API REST.
  * Endpoint: PUT https://api.cloudflare.com/client/v4/accounts/${R2_ACCOUNT_ID}/r2/buckets/${R2_BUCKET}/objects/${objectKey}
  */
-export async function uploadR2Photo(
+export async function uploadR2Object(
   objectKey: string,
   body: Buffer | Uint8Array | ArrayBuffer,
   contentType: string,
-  fetcher: typeof fetch = fetch,
+  options?: UploadR2ObjectOptions,
 ): Promise<{ url: string; key: string }> {
   const config = getR2Config();
   const cleanKey = objectKey.replace(/^\/+/, "");
@@ -165,13 +170,15 @@ export async function uploadR2Photo(
   }
 
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/r2/buckets/${config.bucket}/objects/${encodeURI(cleanKey)}`;
+  const fetcher = options?.fetcher ?? fetch;
+  const cacheControl = options?.cacheControl ?? R2_PHOTO_CACHE_CONTROL;
 
   const response = await fetcher(endpoint, {
     method: "PUT",
     headers: {
       Authorization: `Bearer ${config.apiToken}`,
       "Content-Type": contentType || "application/octet-stream",
-      "Cache-Control": R2_PHOTO_CACHE_CONTROL,
+      "Cache-Control": cacheControl,
     },
     body: body as BodyInit,
   });
@@ -188,6 +195,18 @@ export async function uploadR2Photo(
 
   const url = `${config.publicUrl}/${cleanKey}`;
   return { url, key: cleanKey };
+}
+
+/**
+ * Envia uma foto para o bucket do Cloudflare R2 via API REST.
+ */
+export async function uploadR2Photo(
+  objectKey: string,
+  body: Buffer | Uint8Array | ArrayBuffer,
+  contentType: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ url: string; key: string }> {
+  return uploadR2Object(objectKey, body, contentType, { fetcher });
 }
 
 /**
