@@ -26,6 +26,13 @@ import {
   ensureStoryV2FontLoaded,
   resolveStoryFontFamilyFromDom,
 } from "@/lib/vehicle-promo-story-fonts";
+import {
+  PROMO_ART_LOADING_MESSAGE,
+  buildPromoNonStoryRenderKey,
+  buildPromoStoryRenderKey,
+  canDownloadPromoArt,
+  type PromoDownloadReadinessState,
+} from "@/lib/vehicle-promo-kit-state";
 import { IconCopy } from "@/components/admin/icons";
 
 let barlowFontLoadPromise: Promise<void> | null = null;
@@ -60,11 +67,22 @@ function loadSameOriginImage(
 ): Promise<HTMLImageElement | undefined> {
   if (!src || typeof Image === "undefined") return Promise.resolve(undefined);
   return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve(img);
-    img.onerror = () => resolve(undefined);
-    img.src = src;
+    try {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(undefined);
+      img.src = src;
+    } catch {
+      resolve(undefined);
+    }
   });
+}
+
+function clearCanvas(canvas: HTMLCanvasElement | null) {
+  if (!canvas) return;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
 }
 
 function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob | null> {
@@ -92,6 +110,7 @@ type ModalSelectionOverrides = {
 };
 
 const MAX_SELECTABLE_PHOTOS = 10;
+const STORY_REDRAW_DEBOUNCE_MS = 50;
 
 export function VehiclePromoKitModal({
   vehicle,
@@ -109,10 +128,18 @@ export function VehiclePromoKitModal({
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [storyFontError, setStoryFontError] = useState<string | null>(null);
+  const [storyFontFamily, setStoryFontFamily] = useState<string>("");
+  const [readyNonStoryKey, setReadyNonStoryKey] = useState<string | null>(null);
+  const [readyStoryKey, setReadyStoryKey] = useState<string | null>(null);
 
   const feedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const storyCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const coverCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  // Refs síncronas evitam corrida de clique antes de um re-render concluir
+  const readyNonStoryKeyRef = useRef<string | null>(null);
+  const readyStoryKeyRef = useRef<string | null>(null);
+  const storyFontFamilyRef = useRef<string>("");
 
   useEffect(() => {
     if (!open) return;
@@ -143,9 +170,13 @@ export function VehiclePromoKitModal({
     activeOverrides?.detailIdx !== undefined
       ? activeOverrides.detailIdx
       : defaultDetailIdx;
+
+  // Impede que o painel seja igual à foto principal (evita duplicar a mesma foto)
   const activeDetailIdx =
     rawDetailIdx !== null && photoCount > 1 && rawDetailIdx < photoCount
-      ? rawDetailIdx
+      ? rawDetailIdx === activePhotoIdx
+        ? defaultDetailIdx
+        : rawDetailIdx
       : null;
 
   const defaultArrivalTag = shouldDefaultArrivalTag(vehicle);
@@ -153,72 +184,214 @@ export function VehiclePromoKitModal({
     ? false
     : (activeOverrides?.arrivalTag ?? defaultArrivalTag);
 
+  const expectedNonStoryKey = buildPromoNonStoryRenderKey({
+    vehicleId: vehicleKey,
+    photoIdx: activePhotoIdx,
+  });
+  const expectedStoryKey = buildPromoStoryRenderKey({
+    vehicleId: vehicleKey,
+    photoIdx: activePhotoIdx,
+    detailIdx: activeDetailIdx,
+    arrivalTag: arrivalTagEnabled,
+    storyFontFamily,
+  });
+
+  // Limpa tudo ao fechar o modal para nunca manter arte antiga em memória
+  useEffect(() => {
+    if (open) return;
+    clearCanvas(feedCanvasRef.current);
+    clearCanvas(storyCanvasRef.current);
+    clearCanvas(coverCanvasRef.current);
+    readyNonStoryKeyRef.current = null;
+    readyStoryKeyRef.current = null;
+    setReadyNonStoryKey(null);
+    setReadyStoryKey(null);
+    setErrorMessage(null);
+    setStoryFontError(null);
+  }, [open]);
+
+  // Caminho 1 (independente): Feed e Capa — NUNCA dependem da Archivo nem da foto do painel
   useEffect(() => {
     if (!open || !vehicle) return;
     const currentVehicle: PromoVehicle = vehicle;
+    const targetKey = expectedNonStoryKey;
     let cancelled = false;
 
-    async function drawAllCanvases() {
-      const photoSrc = resolvePromoPhotoSrc(currentVehicle, activePhotoIdx);
-      const detailSrc =
-        activeDetailIdx !== null
-          ? resolvePromoPhotoSrc(currentVehicle, activeDetailIdx)
-          : "";
-      const storyFamilyFromDom = resolveStoryFontFamilyFromDom();
+    // Limpa imediatamente os canvases de Feed e Capa ao trocar veículo/foto
+    clearCanvas(feedCanvasRef.current);
+    clearCanvas(coverCanvasRef.current);
+    readyNonStoryKeyRef.current = null;
+    setReadyNonStoryKey(null);
 
-      const [, storyFontResult, photoImg, detailImg, logoImg] =
-        await Promise.all([
+    async function drawFeedAndCover() {
+      try {
+        const photoSrc = resolvePromoPhotoSrc(currentVehicle, activePhotoIdx);
+        const [, photoResult, logoResult] = await Promise.allSettled([
           ensurePromoCanvasFonts(),
-          ensureStoryV2FontLoaded(storyFamilyFromDom),
           loadSameOriginImage(photoSrc),
-          detailSrc ? loadSameOriginImage(detailSrc) : Promise.resolve(undefined),
           loadSameOriginImage(PROMO_LOGO_SRC),
         ]);
-      if (cancelled) return;
+        if (cancelled) return;
 
-      // Feed e Capa continuam com as fontes e layout atuais, sem depender da Archivo
-      const nonStoryRefs: Array<[Exclude<PromoArtKind, "story">, HTMLCanvasElement | null]> =
-        [
+        const photoImg =
+          photoResult.status === "fulfilled" ? photoResult.value : undefined;
+        const logoImg =
+          logoResult.status === "fulfilled" ? logoResult.value : undefined;
+
+        const nonStoryRefs: Array<
+          [Exclude<PromoArtKind, "story">, HTMLCanvasElement | null]
+        > = [
           ["feed", feedCanvasRef.current],
           ["cover", coverCanvasRef.current],
         ];
-      for (const [kind, canvas] of nonStoryRefs) {
-        if (!canvas) continue;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) continue;
-        renderPromoArt(ctx, currentVehicle, kind, {
-          photoImg: photoImg ?? null,
-          logoImg: logoImg ?? null,
-        });
+        for (const [kind, canvas] of nonStoryRefs) {
+          if (!canvas) continue;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) continue;
+          renderPromoArt(ctx, currentVehicle, kind, {
+            photoImg: photoImg ?? null,
+            logoImg: logoImg ?? null,
+          });
+        }
+
+        readyNonStoryKeyRef.current = targetKey;
+        setReadyNonStoryKey(targetKey);
+      } catch {
+        if (cancelled) return;
+        clearCanvas(feedCanvasRef.current);
+        clearCanvas(coverCanvasRef.current);
+        readyNonStoryKeyRef.current = null;
+        setReadyNonStoryKey(null);
+        setErrorMessage(
+          "Não foi possível gerar Feed e Capa agora. Tente trocar a foto ou reabrir o kit.",
+        );
       }
-
-      // Story V2: só desenha se a Archivo (normal + italic + extra-condensed) realmente carregou
-      const storyCanvas = storyCanvasRef.current;
-      if (!storyCanvas) return;
-      const storyCtx = storyCanvas.getContext("2d");
-      if (!storyCtx) return;
-
-      if (!storyFontResult.ok) {
-        storyCtx.clearRect(0, 0, storyCanvas.width, storyCanvas.height);
-        setStoryFontError(STORY_FONT_ERROR_MESSAGE);
-        return;
-      }
-
-      setStoryFontError(null);
-      renderPromoArt(storyCtx, currentVehicle, "story", {
-        photoImg: photoImg ?? null,
-        logoImg: logoImg ?? null,
-        detailImg: detailImg ?? null,
-        arrivalTag: arrivalTagEnabled,
-        storyFontFamily: storyFontResult.family,
-      });
     }
 
-    void drawAllCanvases();
+    void drawFeedAndCover();
     return () => {
       cancelled = true;
     };
-  }, [open, vehicle, activePhotoIdx, activeDetailIdx, arrivalTagEnabled]);
+  }, [open, vehicle, activePhotoIdx, expectedNonStoryKey]);
+
+  // Caminho 2 (independente): Story V2 — exige Archivo carregada; falha no painel vira "sem painel"
+  useEffect(() => {
+    if (!open || !vehicle) return;
+    const currentVehicle: PromoVehicle = vehicle;
+    const currentVehicleId = vehicleKey;
+    let cancelled = false;
+    let rafId = 0;
+
+    // Limpa imediatamente o canvas do Story ao trocar veículo ou seleção
+    clearCanvas(storyCanvasRef.current);
+    readyStoryKeyRef.current = null;
+    setReadyStoryKey(null);
+
+    async function drawStory() {
+      try {
+        const photoSrc = resolvePromoPhotoSrc(currentVehicle, activePhotoIdx);
+        const detailSrc =
+          activeDetailIdx !== null
+            ? resolvePromoPhotoSrc(currentVehicle, activeDetailIdx)
+            : "";
+        const storyFamilyFromDom = resolveStoryFontFamilyFromDom();
+
+        const [fontResult, photoResult, detailResult, logoResult] =
+          await Promise.allSettled([
+            ensureStoryV2FontLoaded(storyFamilyFromDom),
+            loadSameOriginImage(photoSrc),
+            detailSrc
+              ? loadSameOriginImage(detailSrc)
+              : Promise.resolve(undefined),
+            loadSameOriginImage(PROMO_LOGO_SRC),
+          ]);
+        if (cancelled) return;
+
+        const storyCanvas = storyCanvasRef.current;
+        if (!storyCanvas) return;
+        const storyCtx = storyCanvas.getContext("2d");
+        if (!storyCtx) return;
+
+        const fontLoaded =
+          fontResult.status === "fulfilled"
+            ? fontResult.value
+            : { ok: false, family: "", attempts: 2 };
+
+        if (!fontLoaded.ok || !fontLoaded.family) {
+          clearCanvas(storyCanvas);
+          storyFontFamilyRef.current = "";
+          readyStoryKeyRef.current = null;
+          setStoryFontFamily("");
+          setReadyStoryKey(null);
+          setStoryFontError(STORY_FONT_ERROR_MESSAGE);
+          return;
+        }
+
+        const photoImg =
+          photoResult.status === "fulfilled" ? photoResult.value : undefined;
+        // Falha ao carregar a foto do painel vira "sem painel", nunca erro global
+        const detailImg =
+          detailResult.status === "fulfilled" ? detailResult.value : undefined;
+        const logoImg =
+          logoResult.status === "fulfilled" ? logoResult.value : undefined;
+
+        renderPromoArt(storyCtx, currentVehicle, "story", {
+          photoImg: photoImg ?? null,
+          logoImg: logoImg ?? null,
+          detailImg: detailImg ?? null,
+          arrivalTag: arrivalTagEnabled,
+          storyFontFamily: fontLoaded.family,
+        });
+
+        const completedKey = buildPromoStoryRenderKey({
+          vehicleId: currentVehicleId,
+          photoIdx: activePhotoIdx,
+          detailIdx: activeDetailIdx,
+          arrivalTag: arrivalTagEnabled,
+          storyFontFamily: fontLoaded.family,
+        });
+
+        storyFontFamilyRef.current = fontLoaded.family;
+        readyStoryKeyRef.current = completedKey;
+        setStoryFontError(null);
+        setStoryFontFamily(fontLoaded.family);
+        setReadyStoryKey(completedKey);
+      } catch {
+        if (cancelled) return;
+        clearCanvas(storyCanvasRef.current);
+        readyStoryKeyRef.current = null;
+        setReadyStoryKey(null);
+        setErrorMessage(
+          "Não foi possível gerar o Story agora. Tente novamente.",
+        );
+      }
+    }
+
+    // Debounce + requestAnimationFrame evita redesenhos pesados em cliques rápidos
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      rafId = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          void drawStory();
+        }
+      });
+    }, STORY_REDRAW_DEBOUNCE_MS);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (rafId) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [
+    open,
+    vehicle,
+    vehicleKey,
+    activePhotoIdx,
+    activeDetailIdx,
+    arrivalTagEnabled,
+  ]);
 
   if (!open || !vehicle) return null;
 
@@ -232,10 +405,45 @@ export function VehiclePromoKitModal({
 
   const instagramText = buildInstagramPromo(vehicle);
   const whatsappText = buildWhatsAppPromo(vehicle);
-  const selectablePhotos = vehicle.photos?.slice(0, MAX_SELECTABLE_PHOTOS) ?? [];
+  const selectablePhotos =
+    vehicle.photos?.slice(0, MAX_SELECTABLE_PHOTOS) ?? [];
   const storyBlocked = storyFontError !== null;
 
-  function updateOverrides(patch: Partial<Omit<ModalSelectionOverrides, "vehicleId">>) {
+  const readinessState: PromoDownloadReadinessState = {
+    open,
+    busyAction,
+    expectedNonStoryKey,
+    readyNonStoryKey,
+    expectedStoryKey,
+    readyStoryKey,
+    storyFontFamily,
+    storyFontError,
+  };
+
+  function getLiveReadinessState(): PromoDownloadReadinessState {
+    const liveFontFamily = storyFontFamilyRef.current || storyFontFamily;
+    return {
+      open,
+      busyAction,
+      expectedNonStoryKey,
+      readyNonStoryKey: readyNonStoryKeyRef.current,
+      expectedStoryKey: buildPromoStoryRenderKey({
+        vehicleId: vehicleKey,
+        photoIdx: activePhotoIdx,
+        detailIdx: activeDetailIdx,
+        arrivalTag: arrivalTagEnabled,
+        storyFontFamily: liveFontFamily,
+      }),
+      readyStoryKey: readyStoryKeyRef.current,
+      storyFontFamily: liveFontFamily,
+      storyFontError,
+    };
+  }
+
+  function updateOverrides(
+    patch: Partial<Omit<ModalSelectionOverrides, "vehicleId">>,
+  ) {
+    setErrorMessage(null);
     setOverrides((prev) => ({
       ...(prev.vehicleId === vehicleKey ? prev : { vehicleId: vehicleKey }),
       vehicleId: vehicleKey,
@@ -249,19 +457,45 @@ export function VehiclePromoKitModal({
     return coverCanvasRef.current;
   }
 
-  async function handleDownloadSingle(kind: PromoArtKind) {
-    if (!vehicle) return;
-    if (kind === "story" && storyBlocked) {
+  async function revalidateStoryFontBeforeExport(): Promise<boolean> {
+    const family =
+      storyFontFamilyRef.current || resolveStoryFontFamilyFromDom();
+    const check = await ensureStoryV2FontLoaded(family);
+    if (!check.ok || !check.family) {
+      clearCanvas(storyCanvasRef.current);
+      readyStoryKeyRef.current = null;
+      storyFontFamilyRef.current = "";
+      setReadyStoryKey(null);
+      setStoryFontFamily("");
+      setStoryFontError(STORY_FONT_ERROR_MESSAGE);
       setErrorMessage(STORY_FONT_ERROR_MESSAGE);
       toast.error(STORY_FONT_ERROR_MESSAGE);
+      return false;
+    }
+    return true;
+  }
+
+  async function handleDownloadSingle(kind: PromoArtKind) {
+    if (!vehicle) return;
+    const decision = canDownloadPromoArt(kind, getLiveReadinessState());
+    if (!decision.allowed) {
+      const msg = decision.reason ?? PROMO_ART_LOADING_MESSAGE;
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
+
     setErrorMessage(null);
     setBusyAction(kind);
     try {
+      if (kind === "story") {
+        const fontOk = await revalidateStoryFontBeforeExport();
+        if (!fontOk) return;
+      }
+
       const canvas = getCanvasByKind(kind);
       if (!canvas) {
-        throw new Error("Arte ainda não está pronta.");
+        throw new Error(PROMO_ART_LOADING_MESSAGE);
       }
       const blob = await canvasToPngBlob(canvas);
       if (!blob) {
@@ -281,14 +515,20 @@ export function VehiclePromoKitModal({
 
   async function handleDownloadAllZip() {
     if (!vehicle) return;
-    if (storyBlocked) {
-      setErrorMessage(STORY_FONT_ERROR_MESSAGE);
-      toast.error(STORY_FONT_ERROR_MESSAGE);
+    const decision = canDownloadPromoArt("zip", getLiveReadinessState());
+    if (!decision.allowed) {
+      const msg = decision.reason ?? PROMO_ART_LOADING_MESSAGE;
+      setErrorMessage(msg);
+      toast.error(msg);
       return;
     }
+
     setErrorMessage(null);
     setBusyAction("zip");
     try {
+      const fontOk = await revalidateStoryFontBeforeExport();
+      if (!fontOk) return;
+
       const entries = [];
       for (const kind of PROMO_ART_ORDER) {
         const canvas = getCanvasByKind(kind);
@@ -335,6 +575,8 @@ export function VehiclePromoKitModal({
       toast.error(msg);
     }
   }
+
+  const zipAllowed = canDownloadPromoArt("zip", readinessState).allowed;
 
   return (
     <div
@@ -395,8 +637,15 @@ export function VehiclePromoKitModal({
           <div className="space-y-4 border border-white/15 bg-asphalt/60 p-4">
             {photoCount > 1 ? (
               <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <div className="space-y-2">
-                  <p className="font-display text-base font-semibold text-cream">
+                <div
+                  role="group"
+                  aria-labelledby="promo-main-photo-label"
+                  className="space-y-2"
+                >
+                  <p
+                    id="promo-main-photo-label"
+                    className="font-display text-base font-semibold text-cream"
+                  >
                     Foto usada nas artes:
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -406,6 +655,8 @@ export function VehiclePromoKitModal({
                         <button
                           key={idx}
                           type="button"
+                          aria-pressed={active}
+                          aria-label={`Foto ${idx + 1}`}
                           onClick={() => updateOverrides({ photoIdx: idx })}
                           className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
                             active
@@ -420,13 +671,21 @@ export function VehiclePromoKitModal({
                   </div>
                 </div>
 
-                <div className="space-y-2">
-                  <p className="font-display text-base font-semibold text-cream">
+                <div
+                  role="group"
+                  aria-labelledby="promo-detail-photo-label"
+                  className="space-y-2"
+                >
+                  <p
+                    id="promo-detail-photo-label"
+                    className="font-display text-base font-semibold text-cream"
+                  >
                     Foto do painel (interior):
                   </p>
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      aria-pressed={activeDetailIdx === null}
                       onClick={() => updateOverrides({ detailIdx: null })}
                       className={`min-h-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
                         activeDetailIdx === null
@@ -438,12 +697,21 @@ export function VehiclePromoKitModal({
                     </button>
                     {selectablePhotos.map((_, idx) => {
                       const active = idx === activeDetailIdx;
+                      const isMainPhoto = idx === activePhotoIdx;
                       return (
                         <button
                           key={idx}
                           type="button"
+                          disabled={isMainPhoto}
+                          aria-pressed={active}
+                          aria-label={`Foto do painel ${idx + 1}`}
+                          title={
+                            isMainPhoto
+                              ? "Já usada como foto principal"
+                              : undefined
+                          }
                           onClick={() => updateOverrides({ detailIdx: idx })}
-                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation ${
                             active
                               ? "border-brand bg-brand text-white"
                               : "border-white/20 bg-asphalt text-cream hover:border-white/40"
@@ -464,6 +732,9 @@ export function VehiclePromoKitModal({
                   type="checkbox"
                   checked={arrivalTagEnabled}
                   disabled={isSold}
+                  aria-describedby={
+                    isSold ? "promo-arrival-sold-hint" : undefined
+                  }
                   onChange={(e) =>
                     updateOverrides({ arrivalTag: e.target.checked })
                   }
@@ -471,6 +742,14 @@ export function VehiclePromoKitModal({
                 />
                 <span>Selo Acabou de chegar</span>
               </label>
+              {isSold ? (
+                <p
+                  id="promo-arrival-sold-hint"
+                  className="font-body text-base text-cream/75"
+                >
+                  Indisponível para veículos vendidos.
+                </p>
+              ) : null}
             </div>
           </div>
 
@@ -487,7 +766,7 @@ export function VehiclePromoKitModal({
               </div>
               <button
                 type="button"
-                disabled={busyAction !== null || storyBlocked}
+                disabled={!zipAllowed}
                 onClick={() => void handleDownloadAllZip()}
                 className="inline-flex min-h-[52px] items-center justify-center bg-brand px-6 font-display text-base font-bold text-white transition hover:brightness-110 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
               >
@@ -512,8 +791,8 @@ export function VehiclePromoKitModal({
                     : kind === "story"
                       ? "Baixar Story"
                       : "Baixar Capa";
-                const isDisabled =
-                  busyAction !== null || (kind === "story" && storyBlocked);
+                const isDisabled = !canDownloadPromoArt(kind, readinessState)
+                  .allowed;
 
                 return (
                   <div
