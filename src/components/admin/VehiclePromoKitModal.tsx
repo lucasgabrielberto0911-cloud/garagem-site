@@ -17,6 +17,15 @@ import {
   type PromoArtKind,
   type PromoVehicle,
 } from "@/lib/vehicle-promo-kit";
+import {
+  resolveDefaultDetailPhotoIndex,
+  shouldDefaultArrivalTag,
+} from "@/lib/vehicle-promo-story-v2";
+import {
+  STORY_FONT_ERROR_MESSAGE,
+  ensureStoryV2FontLoaded,
+  resolveStoryFontFamilyFromDom,
+} from "@/lib/vehicle-promo-story-fonts";
 import { IconCopy } from "@/components/admin/icons";
 
 let barlowFontLoadPromise: Promise<void> | null = null;
@@ -39,7 +48,7 @@ function ensurePromoCanvasFonts(): Promise<void> {
         }
         await document.fonts?.ready;
       } catch {
-        // Segue com fallback seguro se a fonte falhar
+        // Segue com fallback seguro para Feed/Capa se a Barlow falhar
       }
     })();
   }
@@ -75,6 +84,15 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+type ModalSelectionOverrides = {
+  vehicleId: string;
+  photoIdx?: number;
+  detailIdx?: number | null;
+  arrivalTag?: boolean;
+};
+
+const MAX_SELECTABLE_PHOTOS = 10;
+
 export function VehiclePromoKitModal({
   vehicle,
   open,
@@ -84,10 +102,13 @@ export function VehiclePromoKitModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const [selectedPhotoIdx, setSelectedPhotoIdx] = useState(0);
+  const [overrides, setOverrides] = useState<ModalSelectionOverrides>({
+    vehicleId: "",
+  });
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [storyFontError, setStoryFontError] = useState<string | null>(null);
 
   const feedCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const storyCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -104,9 +125,33 @@ export function VehiclePromoKitModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  const vehicleKey = vehicle?.id ?? "";
+  const isSold = vehicle?.status === "vendido";
   const photoCount = vehicle?.photos?.length ?? 0;
+  const activeOverrides =
+    overrides.vehicleId === vehicleKey ? overrides : undefined;
+
+  const rawPhotoIdx = activeOverrides?.photoIdx ?? 0;
   const activePhotoIdx =
-    photoCount > 0 ? Math.min(selectedPhotoIdx, photoCount - 1) : 0;
+    photoCount > 0 ? Math.min(rawPhotoIdx, photoCount - 1) : 0;
+
+  const defaultDetailIdx = resolveDefaultDetailPhotoIndex(
+    photoCount,
+    activePhotoIdx,
+  );
+  const rawDetailIdx =
+    activeOverrides?.detailIdx !== undefined
+      ? activeOverrides.detailIdx
+      : defaultDetailIdx;
+  const activeDetailIdx =
+    rawDetailIdx !== null && photoCount > 1 && rawDetailIdx < photoCount
+      ? rawDetailIdx
+      : null;
+
+  const defaultArrivalTag = shouldDefaultArrivalTag(vehicle);
+  const arrivalTagEnabled = isSold
+    ? false
+    : (activeOverrides?.arrivalTag ?? defaultArrivalTag);
 
   useEffect(() => {
     if (!open || !vehicle) return;
@@ -115,21 +160,29 @@ export function VehiclePromoKitModal({
 
     async function drawAllCanvases() {
       const photoSrc = resolvePromoPhotoSrc(currentVehicle, activePhotoIdx);
-      const [, photoImg, logoImg] = await Promise.all([
-        ensurePromoCanvasFonts(),
-        loadSameOriginImage(photoSrc),
-        loadSameOriginImage(PROMO_LOGO_SRC),
-      ]);
+      const detailSrc =
+        activeDetailIdx !== null
+          ? resolvePromoPhotoSrc(currentVehicle, activeDetailIdx)
+          : "";
+      const storyFamilyFromDom = resolveStoryFontFamilyFromDom();
+
+      const [, storyFontResult, photoImg, detailImg, logoImg] =
+        await Promise.all([
+          ensurePromoCanvasFonts(),
+          ensureStoryV2FontLoaded(storyFamilyFromDom),
+          loadSameOriginImage(photoSrc),
+          detailSrc ? loadSameOriginImage(detailSrc) : Promise.resolve(undefined),
+          loadSameOriginImage(PROMO_LOGO_SRC),
+        ]);
       if (cancelled) return;
 
-      const refs: Record<PromoArtKind, HTMLCanvasElement | null> = {
-        feed: feedCanvasRef.current,
-        story: storyCanvasRef.current,
-        cover: coverCanvasRef.current,
-      };
-
-      for (const kind of PROMO_ART_ORDER) {
-        const canvas = refs[kind];
+      // Feed e Capa continuam com as fontes e layout atuais, sem depender da Archivo
+      const nonStoryRefs: Array<[Exclude<PromoArtKind, "story">, HTMLCanvasElement | null]> =
+        [
+          ["feed", feedCanvasRef.current],
+          ["cover", coverCanvasRef.current],
+        ];
+      for (const [kind, canvas] of nonStoryRefs) {
         if (!canvas) continue;
         const ctx = canvas.getContext("2d");
         if (!ctx) continue;
@@ -138,13 +191,34 @@ export function VehiclePromoKitModal({
           logoImg: logoImg ?? null,
         });
       }
+
+      // Story V2: só desenha se a Archivo (normal + italic + extra-condensed) realmente carregou
+      const storyCanvas = storyCanvasRef.current;
+      if (!storyCanvas) return;
+      const storyCtx = storyCanvas.getContext("2d");
+      if (!storyCtx) return;
+
+      if (!storyFontResult.ok) {
+        storyCtx.clearRect(0, 0, storyCanvas.width, storyCanvas.height);
+        setStoryFontError(STORY_FONT_ERROR_MESSAGE);
+        return;
+      }
+
+      setStoryFontError(null);
+      renderPromoArt(storyCtx, currentVehicle, "story", {
+        photoImg: photoImg ?? null,
+        logoImg: logoImg ?? null,
+        detailImg: detailImg ?? null,
+        arrivalTag: arrivalTagEnabled,
+        storyFontFamily: storyFontResult.family,
+      });
     }
 
     void drawAllCanvases();
     return () => {
       cancelled = true;
     };
-  }, [open, vehicle, activePhotoIdx]);
+  }, [open, vehicle, activePhotoIdx, activeDetailIdx, arrivalTagEnabled]);
 
   if (!open || !vehicle) return null;
 
@@ -158,6 +232,16 @@ export function VehiclePromoKitModal({
 
   const instagramText = buildInstagramPromo(vehicle);
   const whatsappText = buildWhatsAppPromo(vehicle);
+  const selectablePhotos = vehicle.photos?.slice(0, MAX_SELECTABLE_PHOTOS) ?? [];
+  const storyBlocked = storyFontError !== null;
+
+  function updateOverrides(patch: Partial<Omit<ModalSelectionOverrides, "vehicleId">>) {
+    setOverrides((prev) => ({
+      ...(prev.vehicleId === vehicleKey ? prev : { vehicleId: vehicleKey }),
+      vehicleId: vehicleKey,
+      ...patch,
+    }));
+  }
 
   function getCanvasByKind(kind: PromoArtKind): HTMLCanvasElement | null {
     if (kind === "feed") return feedCanvasRef.current;
@@ -167,6 +251,11 @@ export function VehiclePromoKitModal({
 
   async function handleDownloadSingle(kind: PromoArtKind) {
     if (!vehicle) return;
+    if (kind === "story" && storyBlocked) {
+      setErrorMessage(STORY_FONT_ERROR_MESSAGE);
+      toast.error(STORY_FONT_ERROR_MESSAGE);
+      return;
+    }
     setErrorMessage(null);
     setBusyAction(kind);
     try {
@@ -192,6 +281,11 @@ export function VehiclePromoKitModal({
 
   async function handleDownloadAllZip() {
     if (!vehicle) return;
+    if (storyBlocked) {
+      setErrorMessage(STORY_FONT_ERROR_MESSAGE);
+      toast.error(STORY_FONT_ERROR_MESSAGE);
+      return;
+    }
     setErrorMessage(null);
     setBusyAction("zip");
     try {
@@ -288,33 +382,97 @@ export function VehiclePromoKitModal({
             </div>
           ) : null}
 
-          {/* Seletor simples de foto quando o veículo tem mais de uma */}
-          {photoCount > 1 ? (
-            <div className="space-y-2">
-              <p className="font-display text-base font-semibold text-cream">
-                Foto usada nas artes:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {vehicle.photos?.slice(0, 8).map((_, idx) => {
-                  const active = idx === activePhotoIdx;
-                  return (
+          {storyFontError ? (
+            <div
+              role="alert"
+              className="border border-brand bg-asphalt p-4 font-body text-base text-cream"
+            >
+              {storyFontError}
+            </div>
+          ) : null}
+
+          {/* Controles das artes: foto principal, foto do painel (interior) e selo do Story */}
+          <div className="space-y-4 border border-white/15 bg-asphalt/60 p-4">
+            {photoCount > 1 ? (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                <div className="space-y-2">
+                  <p className="font-display text-base font-semibold text-cream">
+                    Foto usada nas artes:
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {selectablePhotos.map((_, idx) => {
+                      const active = idx === activePhotoIdx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => updateOverrides({ photoIdx: idx })}
+                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                            active
+                              ? "border-brand bg-brand text-white"
+                              : "border-white/20 bg-asphalt text-cream hover:border-white/40"
+                          }`}
+                        >
+                          Foto {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <p className="font-display text-base font-semibold text-cream">
+                    Foto do painel (interior):
+                  </p>
+                  <div className="flex flex-wrap gap-2">
                     <button
-                      key={idx}
                       type="button"
-                      onClick={() => setSelectedPhotoIdx(idx)}
-                      className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
-                        active
+                      onClick={() => updateOverrides({ detailIdx: null })}
+                      className={`min-h-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                        activeDetailIdx === null
                           ? "border-brand bg-brand text-white"
                           : "border-white/20 bg-asphalt text-cream hover:border-white/40"
                       }`}
                     >
-                      Foto {idx + 1}
+                      Sem painel
                     </button>
-                  );
-                })}
+                    {selectablePhotos.map((_, idx) => {
+                      const active = idx === activeDetailIdx;
+                      return (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => updateOverrides({ detailIdx: idx })}
+                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                            active
+                              ? "border-brand bg-brand text-white"
+                              : "border-white/20 bg-asphalt text-cream hover:border-white/40"
+                          }`}
+                        >
+                          Foto {idx + 1}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
+            ) : null}
+
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex min-h-[48px] cursor-pointer items-center gap-3 border border-white/20 bg-asphalt px-4 font-display text-base font-semibold text-cream transition hover:border-white/40 touch-manipulation">
+                <input
+                  type="checkbox"
+                  checked={arrivalTagEnabled}
+                  disabled={isSold}
+                  onChange={(e) =>
+                    updateOverrides({ arrivalTag: e.target.checked })
+                  }
+                  className="h-5 w-5 accent-brand"
+                />
+                <span>Selo Acabou de chegar</span>
+              </label>
             </div>
-          ) : null}
+          </div>
 
           {/* Bloco 1: Imagens e download */}
           <section className="space-y-4" aria-label="Artes prontas para baixar">
@@ -329,7 +487,7 @@ export function VehiclePromoKitModal({
               </div>
               <button
                 type="button"
-                disabled={busyAction !== null}
+                disabled={busyAction !== null || storyBlocked}
                 onClick={() => void handleDownloadAllZip()}
                 className="inline-flex min-h-[52px] items-center justify-center bg-brand px-6 font-display text-base font-bold text-white transition hover:brightness-110 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
               >
@@ -354,6 +512,8 @@ export function VehiclePromoKitModal({
                     : kind === "story"
                       ? "Baixar Story"
                       : "Baixar Capa";
+                const isDisabled =
+                  busyAction !== null || (kind === "story" && storyBlocked);
 
                 return (
                   <div
@@ -375,17 +535,26 @@ export function VehiclePromoKitModal({
                     </div>
 
                     <div className="flex items-center justify-center bg-ink/80 p-2 border border-white/10">
+                      {kind === "story" && storyBlocked ? (
+                        <div className="flex min-h-[16rem] items-center justify-center p-4 text-center font-body text-base text-cream">
+                          {storyFontError}
+                        </div>
+                      ) : null}
                       <canvas
                         ref={canvasRef}
                         width={spec.width}
                         height={spec.height}
-                        className="max-h-64 w-auto max-w-full object-contain"
+                        className={
+                          kind === "story" && storyBlocked
+                            ? "hidden"
+                            : "max-h-64 w-auto max-w-full object-contain"
+                        }
                       />
                     </div>
 
                     <button
                       type="button"
-                      disabled={busyAction !== null}
+                      disabled={isDisabled}
                       onClick={() => void handleDownloadSingle(kind)}
                       className="inline-flex min-h-[48px] w-full items-center justify-center border border-brand bg-brand/95 px-4 font-display text-base font-bold text-white transition hover:bg-brand disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white touch-manipulation"
                     >
