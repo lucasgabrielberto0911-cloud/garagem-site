@@ -660,7 +660,7 @@
    "month": "2026-10",
    "brand": "Hyundai",
    "model": "HB20S",
-   "year": null,
+   "year": "2024",
    "color": null,
    "city": null,
    "art": false,
@@ -675,22 +675,7 @@
     "base": "/vendidos-recentes/2026-10-hb20s",
     "lqip": "data:image/webp;base64,UklGRoYAAABXRUJQVlA4IHoAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQDA3CKPO4f86nmtLJRWAAD+ZMipkXFo0eZiLMLHFxrbvVSRg7C5XEoyNbAweVWgVG1iZVGNptYP201tItIazgFCuFGR9KUUQxdSV3UaxsHlKXyw/T4Jka8s+GAl1IAAAA=="
    },
-   "video": {
-    "file": "2026-10-hb20s.mp4",
-    "width": 720,
-    "height": 1280,
-    "durationSec": 43.3,
-    "poster": {
-     "width": 720,
-     "height": 1280,
-     "widths": [
-      400,
-      720
-     ],
-     "base": "/vendidos-recentes/posters/2026-10-hb20s",
-     "lqip": "data:image/webp;base64,UklGRmgAAABXRUJQVlA4IFwAAADQAwCdASoQABwAPu1kqk4ppaQiMAgBMB2JaQAAW37zYAkJMaXnwAAA/ujSEKhtKrq5q76YBlUlgVLC8+Jg1lr6mEvsZj9UZrLETPHaaUZbI5RyScm5Ot4DjgAAAA=="
-    }
-   }
+   "video": null
   },
   {
    "id": "2026-10-gol-city-2004",

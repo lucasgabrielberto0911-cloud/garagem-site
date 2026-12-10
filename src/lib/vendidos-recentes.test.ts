@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   truncateSync,
@@ -358,14 +359,30 @@ test("casamento por modelo distingue HB20/HB20S/HB20X, Onix/Onix Plus, Gol/Golf,
   assert.equal(normalizeDeliveryModel("Ford EcoSport", "Ford"), "ecosport");
 });
 
-test("manifesto vendidos-recentes.json é íntegro e todos os arquivos citados existem em public/", () => {
+function listWebpFilesUnder(dir: string, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listWebpFilesUnder(full, rel));
+    } else if (entry.name.endsWith(".webp")) {
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+test("manifesto vendidos-recentes.json é íntegro, sincronizado com public/ e sem arquivos órfãos", () => {
   const manifest = getRecentDeliveriesManifest();
   assert.equal(manifest.videoKeyPrefix, "vendidos-recentes/videos/");
   assert.equal(manifest.videosLive, false);
-  assert.ok(manifest.items.length >= 20, "manifesto deve conter as entregas recentes");
+  assert.ok(manifest.items.length > RECENT_DELIVERIES_PAGE_SIZE, "manifesto deve conter mais entregas que uma página");
 
   const seenIds = new Set<string>();
-  let checkedFiles = 0;
+  const referencedFiles = new Set<string>();
+  let photoCount = 0;
+  let videoCount = 0;
 
   for (let i = 0; i < manifest.items.length; i++) {
     const item = manifest.items[i];
@@ -383,6 +400,7 @@ test("manifesto vendidos-recentes.json é íntegro e todos os arquivos citados e
     }
 
     if (item.photo) {
+      photoCount += 1;
       assert.ok(item.photo.widths.length > 0, `photo.widths vazio em ${item.id}`);
       assert.equal(
         isValidRecentDeliveryLqip(item.photo.lqip),
@@ -393,11 +411,12 @@ test("manifesto vendidos-recentes.json é íntegro e todos os arquivos citados e
         const rel = `${item.photo.base}-${w}.webp`.replace(/^\/+/, "");
         const fullPath = join(repoRoot, "public", rel);
         assert.ok(existsSync(fullPath), `arquivo ausente: public/${rel}`);
-        checkedFiles += 1;
+        referencedFiles.add(rel);
       }
     }
 
     if (item.video) {
+      videoCount += 1;
       assert.match(item.video.file, /\.mp4$/, `video.file inválido em ${item.id}`);
       assert.ok(item.video.poster.widths.length > 0, `poster.widths vazio em ${item.id}`);
       assert.equal(
@@ -409,7 +428,7 @@ test("manifesto vendidos-recentes.json é íntegro e todos os arquivos citados e
         const rel = `${item.video.poster.base}-${w}.webp`.replace(/^\/+/, "");
         const fullPath = join(repoRoot, "public", rel);
         assert.ok(existsSync(fullPath), `arquivo ausente: public/${rel}`);
-        checkedFiles += 1;
+        referencedFiles.add(rel);
       }
     }
 
@@ -417,7 +436,24 @@ test("manifesto vendidos-recentes.json é íntegro e todos os arquivos citados e
     assert.doesNotMatch(caption, /Sua Garagem|R\$\s*\d|parcela/i);
   }
 
-  assert.ok(checkedFiles >= 100, `esperado >= 100 arquivos checados, achou ${checkedFiles}`);
+  assert.ok(photoCount > 0, "manifesto deve conter fotos");
+  assert.ok(videoCount > 0, "manifesto deve conter vídeos");
+
+  // Todo WebP em public/vendidos-recentes/ precisa estar referenciado no manifesto (sem órfãos).
+  const diskFiles = listWebpFilesUnder(
+    join(repoRoot, "public/vendidos-recentes"),
+    "vendidos-recentes",
+  );
+  const orphanFiles = diskFiles.filter((rel) => !referencedFiles.has(rel));
+  assert.deepEqual(orphanFiles, [], `arquivos órfãos em public/vendidos-recentes/: ${orphanFiles.join(", ")}`);
+  assert.equal(diskFiles.length, referencedFiles.size);
+
+  // HB20S de outubro: foto mantida com ano 2024; vídeo removido (regra sem valor de parcela).
+  const hb20sOct = manifest.items.find((it) => it.id === "2026-10-hb20s");
+  assert.ok(hb20sOct, "manifesto deve manter a foto do HB20S de outubro");
+  assert.equal(hb20sOct.year, "2024");
+  assert.ok(hb20sOct.photo !== null);
+  assert.equal(hb20sOct.video, null);
 
   // Confere que o item sem modelo do manifesto nunca entra no casamento de ficha.
   const noModelItem = manifest.items.find((it) => it.model === null);
