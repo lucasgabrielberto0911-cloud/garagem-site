@@ -17,7 +17,7 @@ const test = base.extend<{ vehicle: { id: string; model: string } }>({
       name: "Teste de recuperação", email, passwordHash: await bcrypt.hash(password, 4),
     } });
     const vehicle = await db.vehicle.create({ data: {
-      brand: "Volkswagen", model: `Recuperação ${suffix}`, year: 2022, yearModel: 2023,
+      brand: "Jeep", model: `Recuperação ${suffix}`, year: 2022, yearModel: 2023,
       km: 20000, price: 80000, fuel: "Flex", transmission: "Automático", featured: true,
       costs: { create: { kind: "mecanica", amount: 250, description: "Revisão de teste" } },
     } });
@@ -86,7 +86,7 @@ test("listagem abre anúncio e operação sem erro", async ({ page, vehicle }) =
   await page.goto(`/admin/veiculos?q=${encodeURIComponent(vehicle.model)}`);
   await page.getByRole("link", { name: "Editar", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/veiculos/${vehicle.id}$`));
-  await expect(page.getByRole("heading", { name: `Volkswagen ${vehicle.model}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: `Jeep ${vehicle.model}`, exact: true })).toBeVisible();
   await expect(page.locator('[name="model"]')).toHaveValue(vehicle.model);
   await page.getByRole("link", { name: /^Custos e docs/ }).click();
   await expect(page.getByText("Mecânica / revisão · Revisão de teste", { exact: true })).toBeVisible();
@@ -254,7 +254,7 @@ test("vendido abre pela listagem de Vendas, exibe lucro, omite barra Reservar no
   });
 
   await page.goto(`/admin/vendas?q=${encodeURIComponent(vehicle.model)}`);
-  await page.getByRole("link", { name: new RegExp(`Volkswagen ${vehicle.model}`) }).click();
+  await page.getByRole("link", { name: new RegExp(`Jeep ${vehicle.model}`) }).click();
   await expect(page).toHaveURL(new RegExp(`/admin/veiculos/${vehicle.id}\\?view=operacao`));
   await expect(page.getByTestId("sold-vehicle-view")).toBeVisible();
   await expect(page.getByText("VENDIDO", { exact: true })).toBeVisible();
@@ -314,7 +314,7 @@ test("rascunho do assistente restaura veículo, cliente e vendedor após recarre
     await page.reload();
     await expect(page.getByRole("status").filter({ hasText: "Rascunho recuperado" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Revisar e gerar contrato", exact: true })).toBeVisible();
-    await expect(page.getByText(new RegExp(`Volkswagen ${vehicle.model}`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`Jeep ${vehicle.model}`))).toBeVisible();
     await expect(page.getByText(new RegExp(customer.name))).toBeVisible();
     await expect(page.getByLabel("Responsável comercial")).toHaveValue("Lucas Rascunho");
   } finally {
