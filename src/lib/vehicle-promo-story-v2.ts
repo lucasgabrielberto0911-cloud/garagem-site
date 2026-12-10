@@ -1,0 +1,1471 @@
+import { site } from "@/lib/site";
+import {
+  drawStoryBrandIcon,
+  drawStorySpecIcon,
+  type StoryIconDrawContext,
+} from "@/lib/vehicle-promo-story-icons";
+import {
+  formatPromoKm,
+  formatPromoYear,
+  resolvePromoTransmission,
+  sanitizePromoText,
+  type PromoCanvasContext2D,
+  type PromoImageSource,
+  type PromoRenderOptions,
+  type PromoVehicle,
+} from "@/lib/vehicle-promo-kit";
+
+export const STORY_V2_WIDTH = 1080;
+export const STORY_V2_HEIGHT = 1920;
+
+/**
+ * Zona segura de texto do Story V2 (Meta Stories / WhatsApp Status):
+ * todo texto essencial (logo, selo, marca/versão, modelo, ficha, ingresso e
+ * contatos) fica estritamente dentro de y = 270..1536 e x >= 40..1040.
+ * O painel de interior (ou base limpa com logo) e o domínio no rodapé ficam
+ * abaixo de y = 1536 como elementos puramente visuais.
+ */
+export const STORY_V2_SAFE_TOP = 270;
+export const STORY_V2_SAFE_BOTTOM = 1536;
+export const STORY_V2_EDGE_MARGIN = 40;
+export const STORY_V2_MARGIN_X = 60;
+export const STORY_V2_CONTENT_WIDTH = STORY_V2_WIDTH - STORY_V2_MARGIN_X * 2;
+
+export const STORY_V2_CAR_MAX_WIDTH = 1050;
+export const STORY_V2_CAR_TOP_LIMIT = 346;
+export const STORY_V2_CAR_BOTTOM = 1068;
+
+export const STORY_V2_RED = "#F80000";
+export const STORY_V2_INK = "#0B0B0D";
+export const STORY_V2_ACCENT_RED_TEXT = "#FF4D4D";
+export const STORY_V2_ICON_RED = "#FF5A5A";
+export const STORY_V2_DOMAIN = "SUAGARAGEM.NET";
+export const STORY_V2_DEFAULT_ARRIVAL_TAG = "ACABOU DE CHEGAR";
+export const STORY_V2_ARRIVAL_MAX_DAYS = 14;
+export const STORY_V2_DEFAULT_FONT_FAMILY = '"Archivo", sans-serif';
+
+export const STORY_V2_TICKET = {
+  x: STORY_V2_MARGIN_X,
+  y: 1276,
+  width: STORY_V2_CONTENT_WIDTH,
+  height: 178,
+  stubWidth: 372,
+  radius: 18,
+  notchRadius: 16,
+} as const;
+
+export const STORY_V2_DETAIL_BOX = {
+  x: STORY_V2_MARGIN_X,
+  y: 1596,
+  width: STORY_V2_CONTENT_WIDTH,
+  height: 210,
+  radius: 26,
+} as const;
+
+/** Caixa normalizada (0..1) do veículo na foto principal: [x, y, w, h]. */
+export type NormalizedCarBox = readonly [number, number, number, number];
+
+export type StoryV2Rect = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+};
+
+export type StoryV2CarPlacement = {
+  scale: number;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  car: StoryV2Rect;
+  usedCarBox: boolean;
+};
+
+export type StoryV2CoverCrop = {
+  dx: number;
+  dy: number;
+  dw: number;
+  dh: number;
+};
+
+export type StoryV2TicketGeometry = {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  bodyWidth: number;
+  stubX: number;
+  stubWidth: number;
+  radius: number;
+  notchRadius: number;
+  perforationY1: number;
+  perforationY2: number;
+};
+
+export type StoryV2DiagnosticBox = {
+  kind: "car" | "text" | "visual";
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  label: string;
+};
+
+export type StoryV2DiagnosticsSink = {
+  boxes: StoryV2DiagnosticBox[];
+};
+
+export type StoryV2SelfCheckResult = {
+  ok: boolean;
+  issues: string[];
+  car: StoryV2Rect | null;
+  maxTextBottom: number;
+};
+
+export type StoryV2CanvasContext = PromoCanvasContext2D &
+  StoryIconDrawContext & {
+    letterSpacing?: string;
+    globalCompositeOperation?: GlobalCompositeOperation;
+    shadowColor?: string;
+    shadowBlur?: number;
+    shadowOffsetX?: number;
+    shadowOffsetY?: number;
+    imageSmoothingQuality?: ImageSmoothingQuality;
+    arcTo?(x1: number, y1: number, x2: number, y2: number, radius: number): void;
+    setLineDash?(segments: number[]): void;
+    createLinearGradient?(
+      x0: number,
+      y0: number,
+      x1: number,
+      y1: number,
+    ): CanvasGradient;
+    measureText?(text: string): {
+      width: number;
+      actualBoundingBoxAscent?: number;
+      actualBoundingBoxDescent?: number;
+    };
+    drawImage(
+      image: HTMLImageElement | HTMLCanvasElement,
+      dx: number,
+      dy: number,
+      dw: number,
+      dh: number,
+    ): void;
+  };
+
+export type StoryV2RenderOptions = Pick<
+  PromoRenderOptions,
+  | "photoImg"
+  | "logoImg"
+  | "detailImg"
+  | "detailFocus"
+  | "carBox"
+  | "arrivalTag"
+  | "storyFontFamily"
+  | "storyDisplayFontFamily"
+  | "storyBodyFontFamily"
+  | "diagnostics"
+>;
+
+function isUsableImage(
+  img: PromoImageSource | null | undefined,
+): img is PromoImageSource {
+  return Boolean(
+    img &&
+      img.complete !== false &&
+      Number.isFinite(img.naturalWidth) &&
+      Number.isFinite(img.naturalHeight) &&
+      img.naturalWidth > 0 &&
+      img.naturalHeight > 0,
+  );
+}
+
+/**
+ * Converte uma caixa normalizada (0..1) [x, y, w, h] para pixels da foto.
+ * Retorna null se a caixa for inválida ou degenerada.
+ */
+export function normalizeCarBoxToPixels(
+  imgWidth: number,
+  imgHeight: number,
+  carBox?: NormalizedCarBox | null,
+): readonly [number, number, number, number] | null {
+  if (!carBox || carBox.length !== 4) return null;
+  const [nx, ny, nw, nh] = carBox;
+  if (
+    !Number.isFinite(nx) ||
+    !Number.isFinite(ny) ||
+    !Number.isFinite(nw) ||
+    !Number.isFinite(nh) ||
+    nw <= 0.02 ||
+    nh <= 0.02
+  ) {
+    return null;
+  }
+  const safeW = Math.max(1, imgWidth);
+  const safeH = Math.max(1, imgHeight);
+  const x0 = Math.max(0, Math.min(1, nx)) * safeW;
+  const y0 = Math.max(0, Math.min(1, ny)) * safeH;
+  const x1 = Math.max(0, Math.min(1, nx + nw)) * safeW;
+  const y1 = Math.max(0, Math.min(1, ny + nh)) * safeH;
+  const bw = x1 - x0;
+  const bh = y1 - y0;
+  if (bw < 2 || bh < 2) return null;
+  return [x0, y0, bw, bh] as const;
+}
+
+/**
+ * Calcula posição e escala da foto principal no Story V2:
+ * - Com `carBox` normalizada (0..1): centraliza o carro com largura máx. 1050 px
+ *   e base fixa em y = 1068, mantendo topo >= 346 (fiel ao protótipo V2).
+ * - Sem `carBox`: usa a foto inteira (com pequena margem de segurança) em modo
+ *   `contain` ancorado em y = 1068, sem cortar nem distorcer fotos 4:3, 16:9 ou
+ *   verticais (o restante vira fundo desfocado).
+ */
+export function computeStoryV2CarPlacement(
+  imgWidth: number,
+  imgHeight: number,
+  carBox?: NormalizedCarBox | null,
+): StoryV2CarPlacement {
+  const safeW = Math.max(1, imgWidth);
+  const safeH = Math.max(1, imgHeight);
+  const maxCarH = STORY_V2_CAR_BOTTOM - STORY_V2_CAR_TOP_LIMIT;
+  const pixelBox = normalizeCarBoxToPixels(safeW, safeH, carBox);
+
+  const usedCarBox = pixelBox !== null;
+  const box: readonly [number, number, number, number] = pixelBox ?? [
+    0,
+    0,
+    safeW,
+    safeH,
+  ];
+
+  const [bx, by, bw, bh] = box;
+  const ar = bw / bh;
+  const carW = Math.min(STORY_V2_CAR_MAX_WIDTH, maxCarH * ar);
+  const carH = carW / ar;
+  const cx = STORY_V2_WIDTH / 2;
+  const cy = STORY_V2_CAR_BOTTOM - carH / 2;
+  const scale = carW / bw;
+  const bcx = bx + bw / 2;
+  const bcy = by + bh / 2;
+
+  return {
+    scale,
+    x: cx - bcx * scale,
+    y: cy - bcy * scale,
+    w: safeW * scale,
+    h: safeH * scale,
+    car: {
+      x: cx - carW / 2,
+      y: cy - carH / 2,
+      w: carW,
+      h: carH,
+    },
+    usedCarBox,
+  };
+}
+
+/** Calcula recorte proporcional `cover` sem distorcer (fundo desfocado e painel). */
+export function computeStoryV2CoverCrop(
+  imgWidth: number,
+  imgHeight: number,
+  targetX: number,
+  targetY: number,
+  targetW: number,
+  targetH: number,
+  focus: readonly [number, number] = [0.5, 0.5],
+  overscan = 1,
+): StoryV2CoverCrop {
+  const safeW = Math.max(1, imgWidth);
+  const safeH = Math.max(1, imgHeight);
+  const scale = Math.max(targetW / safeW, targetH / safeH) * overscan;
+  const dw = safeW * scale;
+  const dh = safeH * scale;
+  const fx = Math.max(0, Math.min(1, focus[0]));
+  const fy = Math.max(0, Math.min(1, focus[1]));
+  return {
+    dx: targetX + (targetW - dw) * fx,
+    dy: targetY + (targetH - dh) * fy,
+    dw,
+    dh,
+  };
+}
+
+/** Geometria pura do ingresso (corpo branco + canhoto vermelho + picote). */
+export function computeStoryV2TicketLayout(): StoryV2TicketGeometry {
+  const { x, y, width, height, stubWidth, radius, notchRadius } =
+    STORY_V2_TICKET;
+  const bodyWidth = width - stubWidth;
+  const stubX = x + bodyWidth;
+  return {
+    x,
+    y,
+    w: width,
+    h: height,
+    bodyWidth,
+    stubX,
+    stubWidth,
+    radius,
+    notchRadius,
+    perforationY1: y + 22,
+    perforationY2: y + height - 22,
+  };
+}
+
+/** Divide o preço em moeda e número formatado em pt-BR (sem centavos). */
+export function formatStoryV2PriceParts(price: number): {
+  currency: string;
+  numberText: string;
+  valid: boolean;
+} {
+  if (!Number.isFinite(price) || price <= 0) {
+    return { currency: "", numberText: "CONSULTE", valid: false };
+  }
+  return {
+    currency: "R$",
+    numberText: Math.round(price).toLocaleString("pt-BR"),
+    valid: true,
+  };
+}
+
+/**
+ * Padrão da foto do painel (interior) no modal:
+ * índice 5 se existir (e diferente da principal), senão índice 2,
+ * senão a última foto diferente da principal; null se houver <= 1 foto.
+ */
+export function resolveDefaultDetailPhotoIndex(
+  photoCount: number,
+  mainPhotoIndex = 0,
+): number | null {
+  if (!Number.isFinite(photoCount) || photoCount <= 1) return null;
+  const total = Math.floor(photoCount);
+  const main = Math.max(0, Math.min(total - 1, Math.floor(mainPhotoIndex)));
+  if (total > 5 && main !== 5) return 5;
+  if (total > 2 && main !== 2) return 2;
+  const last = total - 1;
+  if (last !== main) return last;
+  return last - 1 >= 0 ? last - 1 : null;
+}
+
+/**
+ * Selo "ACABOU DE CHEGAR" começa ligado apenas se o veículo não estiver
+ * vendido e tiver data de entrada/criação <= 14 dias. Sem data, começa desligado.
+ */
+export function shouldDefaultArrivalTag(
+  vehicle: Pick<PromoVehicle, "createdAt" | "stockEnteredAt" | "status"> | null | undefined,
+  now: Date = new Date(),
+): boolean {
+  if (!vehicle || vehicle.status === "vendido") return false;
+  const rawDate = vehicle.stockEnteredAt ?? vehicle.createdAt;
+  if (!rawDate) return false;
+  const entered = rawDate instanceof Date ? rawDate : new Date(rawDate);
+  if (Number.isNaN(entered.getTime()) || Number.isNaN(now.getTime())) {
+    return false;
+  }
+  const diffMs = now.getTime() - entered.getTime();
+  const maxMs = STORY_V2_ARRIVAL_MAX_DAYS * 24 * 60 * 60 * 1000;
+  // Tolera pequena diferença de relógio (-1h) sem ativar para datas futuras reais.
+  return diffMs >= -3_600_000 && diffMs <= maxMs;
+}
+
+function setLetterSpacing(ctx: StoryV2CanvasContext, px: number) {
+  if ("letterSpacing" in ctx || typeof ctx.letterSpacing === "string") {
+    try {
+      ctx.letterSpacing = `${px}px`;
+    } catch {
+      // Ambientes sem suporte a CanvasTextDrawingStyles.letterSpacing
+    }
+  }
+}
+
+function measureWidth(
+  ctx: StoryV2CanvasContext,
+  str: string,
+  font: string,
+  letterSpacingPx = 0,
+): number {
+  ctx.font = font;
+  setLetterSpacing(ctx, letterSpacingPx);
+  const measured = ctx.measureText?.(str);
+  setLetterSpacing(ctx, 0);
+  if (!measured) {
+    const px = parseFontSizePx(font, 28);
+    return str.length * (px * 0.52 + letterSpacingPx);
+  }
+  // Em mocks sem suporte a letterSpacing nativo, some o espaçamento extra manualmente.
+  const hasNativeSpacing =
+    typeof ctx.letterSpacing === "string" &&
+    ctx.letterSpacing.endsWith("px") &&
+    typeof window !== "undefined";
+  const extra =
+    !hasNativeSpacing && letterSpacingPx > 0 && str.length > 1
+      ? (str.length - 1) * letterSpacingPx
+      : 0;
+  return measured.width + extra;
+}
+
+function parseFontSizePx(font: string, fallback: number): number {
+  const match = /(\d+(?:\.\d+)?)px/.exec(font);
+  return match ? Number(match[1]) : fallback;
+}
+
+/**
+ * Reduz o tamanho da fonte em passos de 2 px até o texto caber em `maxWidth`,
+ * considerando `letterSpacingPx` na medição.
+ */
+export function fitStoryV2FontSize(
+  ctx: StoryV2CanvasContext,
+  text: string,
+  maxWidth: number,
+  startPx: number,
+  minPx: number,
+  buildFont: (px: number) => string,
+  letterSpacingPx = 0,
+): { font: string; sizePx: number; width: number } {
+  let size = startPx;
+  let font = buildFont(size);
+  let width = measureWidth(ctx, text, font, letterSpacingPx);
+  while (size > minPx && width > maxWidth) {
+    size = Math.max(minPx, size - 2);
+    font = buildFont(size);
+    width = measureWidth(ctx, text, font, letterSpacingPx);
+  }
+  return { font, sizePx: size, width };
+}
+
+function truncateToWidth(
+  ctx: StoryV2CanvasContext,
+  text: string,
+  maxWidth: number,
+  font: string,
+  letterSpacingPx = 0,
+): string {
+  if (measureWidth(ctx, text, font, letterSpacingPx) <= maxWidth) return text;
+  let end = text.length;
+  while (end > 1) {
+    end -= 1;
+    const candidate = `${text.slice(0, end).trimEnd()}…`;
+    if (measureWidth(ctx, candidate, font, letterSpacingPx) <= maxWidth) {
+      return candidate;
+    }
+  }
+  return text.slice(0, 1);
+}
+
+/**
+ * Auto-checagem do Story V2 (mesmas regras do protótipo v4):
+ * - Nenhum texto sobre o carro
+ * - Nenhum texto a menos de 40 px das bordas laterais
+ * - Todo texto essencial dentro da zona segura y = 270..1536
+ * - Nenhum par de textos se sobrepondo
+ * - Carro nunca cortado fora de 1080×1920
+ */
+export function evaluateStoryV2SelfCheck(
+  boxes: readonly StoryV2DiagnosticBox[],
+): StoryV2SelfCheckResult {
+  const carEntry = boxes.find((b) => b.kind === "car") ?? null;
+  const car: StoryV2Rect | null = carEntry
+    ? {
+        x: Math.round(carEntry.x),
+        y: Math.round(carEntry.y),
+        w: Math.round(carEntry.w),
+        h: Math.round(carEntry.h),
+      }
+    : null;
+
+  const issues: string[] = [];
+  const textBoxes = boxes.filter((b) => b.kind === "text");
+
+  for (const r of textBoxes) {
+    if (
+      carEntry &&
+      r.x < carEntry.x + carEntry.w &&
+      r.x + r.w > carEntry.x &&
+      r.y < carEntry.y + carEntry.h &&
+      r.y + r.h > carEntry.y
+    ) {
+      issues.push(`TEXTO SOBRE O CARRO: ${r.label}`);
+    }
+    if (
+      r.x < STORY_V2_EDGE_MARGIN ||
+      r.x + r.w > STORY_V2_WIDTH - STORY_V2_EDGE_MARGIN
+    ) {
+      issues.push(
+        `texto perto da borda: ${r.label} (${Math.round(r.x)}–${Math.round(r.x + r.w)})`,
+      );
+    }
+    if (r.y < STORY_V2_SAFE_TOP || r.y + r.h > STORY_V2_SAFE_BOTTOM) {
+      issues.push(
+        `texto fora da zona segura: ${r.label} (${Math.round(r.y)}–${Math.round(r.y + r.h)})`,
+      );
+    }
+  }
+
+  for (let i = 0; i < textBoxes.length; i++) {
+    for (let j = i + 1; j < textBoxes.length; j++) {
+      const a = textBoxes[i];
+      const b = textBoxes[j];
+      if (
+        a.x < b.x + b.w &&
+        a.x + a.w > b.x &&
+        a.y < b.y + b.h &&
+        a.y + a.h > b.y
+      ) {
+        issues.push(`textos se tocam: ${a.label} × ${b.label}`);
+      }
+    }
+  }
+
+  if (
+    carEntry &&
+    (carEntry.x < 0 ||
+      carEntry.x + carEntry.w > STORY_V2_WIDTH ||
+      carEntry.y < 0 ||
+      carEntry.y + carEntry.h > STORY_V2_HEIGHT)
+  ) {
+    issues.push("CARRO CORTADO");
+  }
+
+  const maxTextBottom =
+    textBoxes.length > 0
+      ? Math.max(...textBoxes.map((b) => Math.round(b.y + b.h)))
+      : 0;
+
+  return {
+    ok: issues.length === 0,
+    issues,
+    car,
+    maxTextBottom,
+  };
+}
+
+function traceRoundedRect(
+  ctx: StoryV2CanvasContext,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, w, h, r);
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+}
+
+/**
+ * Traça o contorno do ingresso com entalhes semicirculares no picote,
+ * mantendo o PNG 100% opaco (sem usar destination-out no canvas principal).
+ */
+function traceTicketPath(
+  ctx: StoryV2CanvasContext,
+  t: StoryV2TicketGeometry,
+) {
+  if (
+    typeof ctx.moveTo !== "function" ||
+    typeof ctx.lineTo !== "function" ||
+    typeof ctx.arc !== "function" ||
+    typeof ctx.arcTo !== "function" ||
+    typeof ctx.closePath !== "function"
+  ) {
+    traceRoundedRect(ctx, t.x, t.y, t.w, t.h, t.radius);
+    return;
+  }
+
+  const { x, y, w, h, radius: r, stubX: bx, notchRadius: nr } = t;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(bx - nr, y);
+  ctx.arc(bx, y, nr, Math.PI, 0, true);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(bx + nr, y + h);
+  ctx.arc(bx, y + h, nr, 0, Math.PI, true);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
+}
+
+function fillVerticalGradient(
+  ctx: StoryV2CanvasContext,
+  y0: number,
+  y1: number,
+  stops: ReadonlyArray<readonly [number, string]>,
+) {
+  if (typeof ctx.createLinearGradient === "function") {
+    const grad = ctx.createLinearGradient(0, y0, 0, y1);
+    for (const [offset, color] of stops) {
+      grad.addColorStop(offset, color);
+    }
+    ctx.fillStyle = grad;
+  } else {
+    ctx.fillStyle = stops[stops.length - 1]?.[1] ?? "rgba(8,8,10,0.85)";
+  }
+  ctx.fillRect(0, y0, STORY_V2_WIDTH, y1 - y0);
+}
+
+function drawBlurredCover(
+  ctx: StoryV2CanvasContext,
+  img: PromoImageSource,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  blurPx = 46,
+  brightness = 0.5,
+) {
+  const crop = computeStoryV2CoverCrop(
+    img.naturalWidth,
+    img.naturalHeight,
+    x,
+    y,
+    w,
+    h,
+    [0.5, 0.5],
+    1.1,
+  );
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, h);
+  ctx.clip();
+  ctx.filter = `blur(${blurPx}px) brightness(${brightness}) saturate(1.1)`;
+  ctx.drawImage(
+    img as HTMLImageElement,
+    crop.dx,
+    crop.dy,
+    crop.dw,
+    crop.dh,
+  );
+  ctx.filter = "none";
+  ctx.restore();
+}
+
+function drawFeatheredHero(
+  ctx: StoryV2CanvasContext,
+  img: PromoImageSource,
+  p: StoryV2CarPlacement,
+) {
+  const canUseOffscreen =
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function";
+
+  if (!canUseOffscreen) {
+    ctx.save();
+    ctx.filter = "none";
+    ctx.drawImage(img as HTMLImageElement, p.x, p.y, p.w, p.h);
+    ctx.restore();
+    return;
+  }
+
+  const oc = document.createElement("canvas");
+  oc.width = STORY_V2_WIDTH;
+  oc.height = STORY_V2_HEIGHT;
+  const octx = oc.getContext("2d");
+  if (!octx) {
+    ctx.save();
+    ctx.filter = "none";
+    ctx.drawImage(img as HTMLImageElement, p.x, p.y, p.w, p.h);
+    ctx.restore();
+    return;
+  }
+
+  octx.imageSmoothingQuality = "high";
+  octx.drawImage(img as HTMLImageElement, p.x, p.y, p.w, p.h);
+
+  // Esfumado vertical (240 px com carBox igual ao V2; suave sem carBox para não apagar teto/rodas).
+  const top = Math.max(0, p.y);
+  const bot = Math.min(STORY_V2_HEIGHT, p.y + p.h);
+  const spanY = Math.max(1, bot - top);
+  const featherY = p.usedCarBox
+    ? 240
+    : Math.min(64, Math.round(spanY * 0.1));
+
+  octx.globalCompositeOperation = "destination-in";
+  const gradY = octx.createLinearGradient(0, top, 0, bot);
+  const fy = Math.min(0.45, featherY / spanY);
+  gradY.addColorStop(0, "rgba(0,0,0,0)");
+  gradY.addColorStop(fy, "rgba(0,0,0,1)");
+  gradY.addColorStop(1 - fy, "rgba(0,0,0,1)");
+  gradY.addColorStop(1, "rgba(0,0,0,0)");
+  octx.fillStyle = gradY;
+  octx.fillRect(0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
+
+  // Em fotos sem carBox que não encostam nas laterais (4:3 ou vertical),
+  // esfuma suavemente as bordas laterais para evitar costura reta contra o blur.
+  if (p.x > 2 || p.x + p.w < STORY_V2_WIDTH - 2) {
+    const left = Math.max(0, p.x);
+    const right = Math.min(STORY_V2_WIDTH, p.x + p.w);
+    const spanX = Math.max(1, right - left);
+    const featherX = Math.min(44, Math.round(spanX * 0.08));
+    const fx = Math.min(0.45, featherX / spanX);
+    const gradX = octx.createLinearGradient(left, 0, right, 0);
+    gradX.addColorStop(0, p.x > 2 ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)");
+    gradX.addColorStop(fx, "rgba(0,0,0,1)");
+    gradX.addColorStop(1 - fx, "rgba(0,0,0,1)");
+    gradX.addColorStop(
+      1,
+      p.x + p.w < STORY_V2_WIDTH - 2 ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)",
+    );
+    octx.fillStyle = gradX;
+    octx.fillRect(0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
+  }
+
+  ctx.save();
+  ctx.filter = "none";
+  ctx.drawImage(oc, 0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
+  ctx.restore();
+}
+
+function drawCoverPanel(
+  ctx: StoryV2CanvasContext,
+  img: PromoImageSource,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  radius: number,
+  focus: readonly [number, number] = [0.5, 0.5],
+) {
+  // Sombra suave sob a moldura
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 20;
+  ctx.shadowOffsetY = 8;
+  ctx.fillStyle = "#000000";
+  traceRoundedRect(ctx, x, y, w, h, radius);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.restore();
+
+  // Foto em recorte cover proporcional com cantos arredondados
+  const crop = computeStoryV2CoverCrop(
+    img.naturalWidth,
+    img.naturalHeight,
+    x,
+    y,
+    w,
+    h,
+    focus,
+    1,
+  );
+  ctx.save();
+  traceRoundedRect(ctx, x, y, w, h, radius);
+  ctx.clip();
+  ctx.imageSmoothingQuality = "high";
+  ctx.filter = "none";
+  ctx.drawImage(img as HTMLImageElement, crop.dx, crop.dy, crop.dw, crop.dh);
+  ctx.restore();
+
+  // Moldura fina
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.55)";
+  ctx.lineWidth = 2.5;
+  traceRoundedRect(ctx, x, y, w, h, radius);
+  ctx.stroke?.();
+  ctx.restore();
+}
+
+function resolveStoryFamilies(options?: StoryV2RenderOptions): {
+  displayFamily: string;
+  bodyFamily: string;
+} {
+  const base = options?.storyFontFamily?.trim() || STORY_V2_DEFAULT_FONT_FAMILY;
+  return {
+    displayFamily: options?.storyDisplayFontFamily?.trim() || base,
+    bodyFamily: options?.storyBodyFontFamily?.trim() || base,
+  };
+}
+
+function resolveArrivalTagText(
+  arrivalTag: boolean | string | null | undefined,
+  isSold: boolean,
+): string {
+  if (isSold || !arrivalTag) return "";
+  if (arrivalTag === true) return STORY_V2_DEFAULT_ARRIVAL_TAG;
+  return sanitizePromoText(arrivalTag).toLocaleUpperCase("pt-BR");
+}
+
+/**
+ * Renderiza o Story/Status (1080×1920) no visual V2 ("Ingresso + panorama").
+ * Fiel ao protótipo v4 escolhido pelo Lucas.
+ */
+export function renderStoryV2Art(
+  ctx: StoryV2CanvasContext,
+  vehicle: PromoVehicle,
+  options?: StoryV2RenderOptions,
+): void {
+  const W = STORY_V2_WIDTH;
+  const H = STORY_V2_HEIGHT;
+  const MX = STORY_V2_MARGIN_X;
+  const isSold = vehicle.status === "vendido";
+  const { displayFamily, bodyFamily } = resolveStoryFamilies(options);
+  const sink = options?.diagnostics;
+
+  const dispFont = (px: number, weight = 900) =>
+    `italic ${weight} extra-condensed ${px}px ${displayFamily}`;
+  const sansFont = (px: number, weight = 600) =>
+    `${weight} ${px}px ${bodyFamily}`;
+
+  const record = (
+    kind: StoryV2DiagnosticBox["kind"],
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    label: string,
+  ) => {
+    sink?.boxes.push({ kind, x, y, w, h, label });
+  };
+
+  const drawTrackedText = (
+    str: string,
+    x: number,
+    y: number,
+    font: string,
+    color: string,
+    align: CanvasTextAlign = "left",
+    label?: string,
+    letterSpacingPx = 0,
+  ): number => {
+    ctx.font = font;
+    ctx.fillStyle = color;
+    ctx.textAlign = align;
+    ctx.textBaseline = "alphabetic";
+    setLetterSpacing(ctx, letterSpacingPx);
+    ctx.fillText(str, x, y);
+    const m = ctx.measureText?.(str);
+    setLetterSpacing(ctx, 0);
+
+    const fontPx = parseFontSizePx(font, 28);
+    const width = m ? m.width : str.length * (fontPx * 0.52 + letterSpacingPx);
+    const asc =
+      m && typeof m.actualBoundingBoxAscent === "number" && m.actualBoundingBoxAscent > 0
+        ? m.actualBoundingBoxAscent
+        : fontPx * 0.72;
+    const desc =
+      m && typeof m.actualBoundingBoxDescent === "number"
+        ? m.actualBoundingBoxDescent
+        : fontPx * 0.14;
+    const x0 = align === "center" ? x - width / 2 : align === "right" ? x - width : x;
+    record("text", x0, y - asc, width, asc + desc, label ?? str);
+    return width;
+  };
+
+  ctx.imageSmoothingQuality = "high";
+  ctx.filter = "none";
+  ctx.fillStyle = STORY_V2_INK;
+  ctx.fillRect(0, 0, W, H);
+
+  // 1. Foto principal: fundo desfocado + carro em destaque (base fixa em y=1068)
+  if (isUsableImage(options?.photoImg)) {
+    drawBlurredCover(ctx, options.photoImg, 0, 0, W, H, 46, 0.5);
+    const placement = computeStoryV2CarPlacement(
+      options.photoImg.naturalWidth,
+      options.photoImg.naturalHeight,
+      options.carBox,
+    );
+    drawFeatheredHero(ctx, options.photoImg, placement);
+    record(
+      "car",
+      placement.car.x,
+      placement.car.y,
+      placement.car.w,
+      placement.car.h,
+      "carro",
+    );
+  } else {
+    ctx.fillStyle = "#16161A";
+    ctx.fillRect(MX, 360, STORY_V2_CONTENT_WIDTH, 690);
+    ctx.fillStyle = "#A1A1AA";
+    ctx.font = sansFont(28, 600);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText("Foto do veículo", W / 2, 705);
+  }
+
+  // 2. Vinhetas superior e inferior (escurecimento suave abaixo do carro)
+  fillVerticalGradient(ctx, 0, 420, [
+    [0, "rgba(8,8,10,0.72)"],
+    [0.6, "rgba(8,8,10,0.26)"],
+    [1, "rgba(8,8,10,0)"],
+  ]);
+  fillVerticalGradient(ctx, 1000, H, [
+    [0, "rgba(8,8,10,0)"],
+    [0.12, "rgba(8,8,10,0.5)"],
+    [0.28, "rgba(8,8,10,0.86)"],
+    [0.55, "rgba(8,8,10,0.95)"],
+    [1, "rgba(8,8,10,0.92)"],
+  ]);
+
+  // 3. Topo da zona segura: logo "Garagem" (y=282) + selo opcional à direita (y=284)
+  let logoWidth = 0;
+  if (isUsableImage(options?.logoImg)) {
+    const logoH = 54;
+    logoWidth = Math.min(
+      420,
+      (options.logoImg.naturalWidth * logoH) / options.logoImg.naturalHeight,
+    );
+    ctx.save();
+    ctx.filter = "none";
+    ctx.drawImage(
+      options.logoImg as HTMLImageElement,
+      MX,
+      282,
+      logoWidth,
+      logoH,
+    );
+    ctx.restore();
+    record("text", MX, 282, logoWidth, logoH, "logo");
+  }
+
+  const tagText = resolveArrivalTagText(options?.arrivalTag, isSold);
+  if (tagText) {
+    const chipH = 50;
+    const chipY = 284;
+    const maxChipWidth = STORY_V2_CONTENT_WIDTH - (logoWidth > 0 ? logoWidth + 24 : 0);
+    const padX = chipH * 0.9;
+    const fittedTag = fitStoryV2FontSize(
+      ctx,
+      tagText,
+      Math.max(120, maxChipWidth - padX),
+      Math.round(chipH * 0.78),
+      24,
+      (px) => dispFont(px, 800),
+      1.5,
+    );
+    const finalTag = truncateToWidth(
+      ctx,
+      tagText,
+      Math.max(120, maxChipWidth - padX),
+      fittedTag.font,
+      1.5,
+    );
+    const tw = measureWidth(ctx, finalTag, fittedTag.font, 1.5);
+    const chipW = tw + padX;
+    const chipX = W - MX - chipW;
+
+    ctx.fillStyle = STORY_V2_RED;
+    traceRoundedRect(ctx, chipX, chipY, chipW, chipH, 6);
+    if (typeof ctx.fill === "function") {
+      ctx.fill();
+    } else {
+      ctx.fillRect(chipX, chipY, chipW, chipH);
+    }
+
+    ctx.font = fittedTag.font;
+    ctx.fillStyle = "#FFFFFF";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    setLetterSpacing(ctx, 1.5);
+    ctx.fillText(finalTag, chipX + chipW / 2, chipY + chipH * 0.76);
+    setLetterSpacing(ctx, 0);
+    record("text", chipX, chipY, chipW, chipH, finalTag);
+  }
+
+  // 4. Hierarquia textual (margem 60 px): marca · versão, modelo, ficha com ícones
+  const cleanBrand = sanitizePromoText(vehicle.brand).toLocaleUpperCase("pt-BR");
+  const cleanModel = sanitizePromoText(vehicle.model).toLocaleUpperCase("pt-BR");
+  const cleanVersion = sanitizePromoText(vehicle.version).toLocaleUpperCase("pt-BR");
+
+  const kickerRaw = [cleanBrand, cleanVersion].filter(Boolean).join("  ·  ");
+  if (kickerRaw) {
+    // Tenta letterSpacing 4 px (fiel ao V2); se a versão for muito longa, reduz espaçamento antes de encolher demais.
+    let kickerSpacing = 4;
+    let fittedKicker = fitStoryV2FontSize(
+      ctx,
+      kickerRaw,
+      STORY_V2_CONTENT_WIDTH,
+      28,
+      20,
+      (px) => sansFont(px, 800),
+      kickerSpacing,
+    );
+    if (fittedKicker.width > STORY_V2_CONTENT_WIDTH) {
+      kickerSpacing = 2;
+      fittedKicker = fitStoryV2FontSize(
+        ctx,
+        kickerRaw,
+        STORY_V2_CONTENT_WIDTH,
+        24,
+        16,
+        (px) => sansFont(px, 800),
+        kickerSpacing,
+      );
+    }
+    const kickerText = truncateToWidth(
+      ctx,
+      kickerRaw,
+      STORY_V2_CONTENT_WIDTH,
+      fittedKicker.font,
+      kickerSpacing,
+    );
+    drawTrackedText(
+      kickerText,
+      MX,
+      1112,
+      fittedKicker.font,
+      STORY_V2_ACCENT_RED_TEXT,
+      "left",
+      "marca-versao",
+      kickerSpacing,
+    );
+  }
+
+  const modelRaw = cleanModel || cleanBrand;
+  if (modelRaw) {
+    const maxModelW = STORY_V2_CONTENT_WIDTH - 8;
+    const fittedModel = fitStoryV2FontSize(
+      ctx,
+      modelRaw,
+      maxModelW,
+      108,
+      50,
+      (px) => dispFont(px, 900),
+    );
+    const modelText = truncateToWidth(ctx, modelRaw, maxModelW, fittedModel.font);
+    drawTrackedText(
+      modelText,
+      MX - 4,
+      1200,
+      fittedModel.font,
+      "#FFFFFF",
+      "left",
+      "modelo",
+    );
+  }
+
+  // Linha de ficha (ano | km | câmbio)
+  const yearText = formatPromoYear(vehicle);
+  const kmText = formatPromoKm(vehicle.km);
+  const transmission = resolvePromoTransmission(
+    vehicle.version,
+    vehicle.transmission,
+  );
+  const specItems: Array<{ icon: "cal" | "gauge" | "gear"; text: string }> = [
+    { icon: "cal", text: yearText },
+    { icon: "gauge", text: kmText },
+    ...(transmission ? [{ icon: "gear" as const, text: transmission }] : []),
+  ];
+
+  let specFontSize = 30;
+  let specIconSize = 34;
+  let specGap = 30;
+  const computeSpecWidths = (fontPx: number, ip: number, gap: number) => {
+    const f = sansFont(fontPx, 700);
+    const ws = specItems.map((it) => ip + 12 + measureWidth(ctx, it.text, f));
+    const total =
+      ws.reduce((acc, v) => acc + v, 0) +
+      (gap * 2 + 2) * Math.max(0, specItems.length - 1);
+    return { f, ws, total };
+  };
+  let specLayout = computeSpecWidths(specFontSize, specIconSize, specGap);
+  while (specLayout.total > STORY_V2_CONTENT_WIDTH && specFontSize > 22) {
+    specFontSize -= 2;
+    specIconSize = Math.max(26, specIconSize - 2);
+    specGap = Math.max(16, specGap - 3);
+    specLayout = computeSpecWidths(specFontSize, specIconSize, specGap);
+  }
+
+  let specX = MX;
+  const specY = 1252;
+  specItems.forEach((item, index) => {
+    drawStorySpecIcon(
+      ctx,
+      item.icon,
+      specX,
+      specY - specIconSize + 6,
+      specIconSize,
+      STORY_V2_ICON_RED,
+      item.icon === "gear" ? item.text.slice(0, 1) : "",
+      displayFamily,
+    );
+    drawTrackedText(
+      item.text,
+      specX + specIconSize + 12,
+      specY,
+      specLayout.f,
+      "#FFFFFF",
+      "left",
+      `ficha-${item.icon}`,
+    );
+    specX += specLayout.ws[index];
+    if (index < specItems.length - 1) {
+      specX += specGap;
+      ctx.fillStyle = "rgba(255,255,255,0.3)";
+      ctx.fillRect(specX, specY - 28, 2, 36);
+      specX += specGap + 2;
+    }
+  });
+
+  // 5. Ingresso (960×178 em y=1276): corpo branco (ou escuro se vendido) + canhoto vermelho
+  const ticket = computeStoryV2TicketLayout();
+
+  // Sombra externa do ingresso
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.5)";
+  ctx.shadowBlur = 30;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  traceTicketPath(ctx, ticket);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(ticket.x, ticket.y, ticket.w, ticket.h);
+  }
+  ctx.restore();
+
+  // Preenchimento do corpo e do canhoto dentro do recorte do ingresso com entalhes
+  ctx.save();
+  traceTicketPath(ctx, ticket);
+  ctx.clip();
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const bodyGrad = ctx.createLinearGradient(
+      0,
+      ticket.y,
+      0,
+      ticket.y + ticket.h,
+    );
+    if (isSold) {
+      bodyGrad.addColorStop(0, "#27272A");
+      bodyGrad.addColorStop(1, "#18181B");
+    } else {
+      bodyGrad.addColorStop(0, "#FFFFFF");
+      bodyGrad.addColorStop(1, "#E9E9EC");
+    }
+    ctx.fillStyle = bodyGrad;
+  } else {
+    ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  }
+  ctx.fillRect(ticket.x, ticket.y, ticket.bodyWidth, ticket.h);
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const stubGrad = ctx.createLinearGradient(
+      0,
+      ticket.y,
+      0,
+      ticket.y + ticket.h,
+    );
+    stubGrad.addColorStop(0, "#FF1F1F");
+    stubGrad.addColorStop(1, "#C80000");
+    ctx.fillStyle = stubGrad;
+  } else {
+    ctx.fillStyle = STORY_V2_RED;
+  }
+  ctx.fillRect(ticket.stubX, ticket.y, ticket.stubWidth, ticket.h);
+  ctx.restore();
+
+  // Picote tracejado vertical
+  ctx.save();
+  ctx.strokeStyle = isSold ? "rgba(255,255,255,0.28)" : "rgba(11,11,13,0.35)";
+  ctx.setLineDash?.([8, 8]);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo?.(ticket.stubX, ticket.perforationY1);
+  ctx.lineTo?.(ticket.stubX, ticket.perforationY2);
+  ctx.stroke?.();
+  ctx.setLineDash?.([]);
+  ctx.restore();
+
+  // Conteúdo do corpo do ingresso (Preço à vista ou VENDIDO sem preço)
+  if (isSold) {
+    drawTrackedText(
+      "VEÍCULO",
+      ticket.x + 34,
+      ticket.y + 44,
+      sansFont(26, 800),
+      STORY_V2_ACCENT_RED_TEXT,
+      "left",
+      "status-rotulo",
+      6,
+    );
+    const soldFitted = fitStoryV2FontSize(
+      ctx,
+      "VENDIDO",
+      ticket.bodyWidth - 68,
+      118,
+      72,
+      (px) => dispFont(px, 900),
+    );
+    drawTrackedText(
+      "VENDIDO",
+      ticket.x + 34,
+      ticket.y + ticket.h - 26,
+      soldFitted.font,
+      "#FFFFFF",
+      "left",
+      "vendido",
+    );
+  } else {
+    const price = formatStoryV2PriceParts(vehicle.price);
+    if (price.valid) {
+      drawTrackedText(
+        "À VISTA",
+        ticket.x + 34,
+        ticket.y + 44,
+        sansFont(27, 800),
+        STORY_V2_RED,
+        "left",
+        "a-vista",
+        7,
+      );
+      const curFont = dispFont(56, 900);
+      const curW = measureWidth(ctx, price.currency, curFont);
+      const availNumW = ticket.bodyWidth - 34 - 34 - curW - 12;
+      const fittedNum = fitStoryV2FontSize(
+        ctx,
+        price.numberText,
+        availNumW,
+        138,
+        60,
+        (px) => dispFont(px, 900),
+      );
+      const baseY =
+        ticket.y +
+        ticket.h -
+        24 -
+        Math.max(0, (116 - fittedNum.sizePx) * 0.3);
+      const curY = baseY - fittedNum.sizePx * 0.72 + 56 * 0.72;
+
+      drawTrackedText(
+        price.currency,
+        ticket.x + 34,
+        curY,
+        curFont,
+        STORY_V2_RED,
+        "left",
+        "R$",
+      );
+      drawTrackedText(
+        price.numberText,
+        ticket.x + 34 + curW + 12,
+        baseY,
+        fittedNum.font,
+        STORY_V2_INK,
+        "left",
+        "preço",
+      );
+    } else {
+      drawTrackedText(
+        "VALOR",
+        ticket.x + 34,
+        ticket.y + 44,
+        sansFont(27, 800),
+        STORY_V2_RED,
+        "left",
+        "valor-rotulo",
+        7,
+      );
+      const consultFitted = fitStoryV2FontSize(
+        ctx,
+        "CONSULTE",
+        ticket.bodyWidth - 68,
+        112,
+        68,
+        (px) => dispFont(px, 900),
+      );
+      drawTrackedText(
+        "CONSULTE",
+        ticket.x + 34,
+        ticket.y + ticket.h - 26,
+        consultFitted.font,
+        STORY_V2_INK,
+        "left",
+        "consulte",
+      );
+    }
+  }
+
+  // Conteúdo do canhoto vermelho (troca + financiamento em até 60x, sem parcela)
+  const stubContentX = ticket.stubX + 30;
+  const stubInnerW = ticket.stubWidth - 60;
+  drawStorySpecIcon(ctx, "swap", stubContentX, ticket.y + 28, 32, "#FFFFFF");
+  const swapText = "ACEITAMOS TROCA";
+  const fittedSwap = fitStoryV2FontSize(
+    ctx,
+    swapText,
+    stubInnerW - 44,
+    28,
+    21,
+    (px) => sansFont(px, 800),
+  );
+  drawTrackedText(
+    swapText,
+    stubContentX + 46,
+    ticket.y + 54,
+    fittedSwap.font,
+    "#FFFFFF",
+    "left",
+    "troca",
+  );
+
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.fillRect(stubContentX, ticket.y + 78, stubInnerW, 2);
+
+  const finLabel = "FINANCIAMOS EM";
+  const fittedFinLabel = fitStoryV2FontSize(
+    ctx,
+    finLabel,
+    stubInnerW,
+    25,
+    20,
+    (px) => sansFont(px, 800),
+  );
+  drawTrackedText(
+    finLabel,
+    stubContentX,
+    ticket.y + 110,
+    fittedFinLabel.font,
+    "#FFFFFF",
+    "left",
+    "financiamento-rotulo",
+  );
+  drawTrackedText(
+    "ATÉ 60X",
+    stubContentX,
+    ticket.y + 166,
+    dispFont(50, 900),
+    "#FFFFFF",
+    "left",
+    "financiamento-prazo",
+  );
+
+  // 6. Contatos (y=1518, dentro da zona segura <= 1536): @suagaragem1 e WhatsApp
+  const instaText = site.instagram;
+  const whatsText = site.whatsappLabel;
+  let contactFontPx = 34;
+  let badgeSize = 42;
+  let contactGap = 64;
+  const computeContacts = (fontPx: number, s: number, gap: number) => {
+    const f = sansFont(fontPx, 700);
+    const wa = measureWidth(ctx, instaText, f);
+    const wb = measureWidth(ctx, whatsText, f);
+    const total = s + 14 + wa + gap + s + 14 + wb;
+    return { f, wa, wb, total };
+  };
+  let contactLayout = computeContacts(contactFontPx, badgeSize, contactGap);
+  while (contactLayout.total > STORY_V2_CONTENT_WIDTH && contactFontPx > 24) {
+    contactFontPx -= 2;
+    badgeSize = Math.max(34, badgeSize - 2);
+    contactGap = Math.max(28, contactGap - 8);
+    contactLayout = computeContacts(contactFontPx, badgeSize, contactGap);
+  }
+
+  const contactY = 1518;
+  let contactX = (W - contactLayout.total) / 2;
+  const drawContactDot = (cx: number) => {
+    ctx.fillStyle = STORY_V2_RED;
+    ctx.beginPath();
+    ctx.arc?.(cx + badgeSize / 2, contactY - 12, badgeSize / 2 + 2, 0, Math.PI * 2);
+    ctx.fill?.();
+  };
+
+  drawContactDot(contactX);
+  drawStoryBrandIcon(
+    ctx,
+    "instagram",
+    contactX + badgeSize * 0.2,
+    contactY - 12 - badgeSize * 0.3,
+    badgeSize * 0.6,
+    "#FFFFFF",
+  );
+  drawTrackedText(
+    instaText,
+    contactX + badgeSize + 14,
+    contactY,
+    contactLayout.f,
+    "#FFFFFF",
+    "left",
+    "instagram",
+  );
+
+  contactX += badgeSize + 14 + contactLayout.wa + contactGap;
+  drawContactDot(contactX);
+  drawStoryBrandIcon(
+    ctx,
+    "whatsapp",
+    contactX + badgeSize * 0.2,
+    contactY - 12 - badgeSize * 0.3,
+    badgeSize * 0.6,
+    "#FFFFFF",
+  );
+  drawTrackedText(
+    whatsText,
+    contactX + badgeSize + 14,
+    contactY,
+    contactLayout.f,
+    "#FFFFFF",
+    "left",
+    "whatsapp",
+  );
+
+  // 7. Base visual abaixo da zona segura (> 1536):
+  //    Com foto de painel: filete vermelho + panorama 960×210 + site.
+  //    Sem foto de painel: base limpa V3 (filete centralizado + logo + site).
+  const drawFooterDomain = (y: number) => {
+    ctx.save();
+    setLetterSpacing(ctx, 8);
+    ctx.font = sansFont(26, 700);
+    ctx.fillStyle = "rgba(255,255,255,0.55)";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "alphabetic";
+    ctx.fillText(STORY_V2_DOMAIN, W / 2 + 4, y);
+    setLetterSpacing(ctx, 0);
+    ctx.restore();
+    record("visual", MX, y - 24, STORY_V2_CONTENT_WIDTH, 30, "site");
+  };
+
+  if (isUsableImage(options?.detailImg)) {
+    const panel = STORY_V2_DETAIL_BOX;
+    ctx.fillStyle = STORY_V2_RED;
+    ctx.fillRect(MX, 1580, 120, 5);
+    drawCoverPanel(
+      ctx,
+      options.detailImg,
+      panel.x,
+      panel.y,
+      panel.width,
+      panel.height,
+      panel.radius,
+      options.detailFocus ?? [0.5, 0.5],
+    );
+    record("visual", panel.x, panel.y, panel.width, panel.height, "painel");
+    drawFooterDomain(1866);
+  } else {
+    ctx.fillStyle = STORY_V2_RED;
+    ctx.fillRect((W - 120) / 2, 1590, 120, 5);
+    if (isUsableImage(options?.logoImg)) {
+      const baseLogoH = 84;
+      const baseLogoW = Math.min(
+        STORY_V2_CONTENT_WIDTH,
+        (options.logoImg.naturalWidth * baseLogoH) / options.logoImg.naturalHeight,
+      );
+      const actualH =
+        (baseLogoW * options.logoImg.naturalHeight) / options.logoImg.naturalWidth;
+      const bx = (W - baseLogoW) / 2;
+      const by = 1640 + (baseLogoH - actualH) / 2;
+      ctx.save();
+      ctx.filter = "none";
+      ctx.drawImage(
+        options.logoImg as HTMLImageElement,
+        bx,
+        by,
+        baseLogoW,
+        actualH,
+      );
+      ctx.restore();
+      record("visual", bx, by, baseLogoW, actualH, "logo-base");
+    }
+    drawFooterDomain(1790);
+  }
+}
