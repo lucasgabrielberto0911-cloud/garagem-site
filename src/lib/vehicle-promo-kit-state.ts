@@ -62,6 +62,8 @@ export type PromoDownloadAbortDecision = {
 export const PROMO_ART_LOADING_MESSAGE =
   "Aguarde a arte terminar de carregar antes de baixar.";
 
+export const STORY_FONT_LOADING_MESSAGE = "Preparando o Story…";
+
 export const PROMO_DOWNLOAD_ABORTED_MESSAGE =
   "A seleção mudou durante o download. Aguarde a atualização e tente novamente.";
 
@@ -118,11 +120,14 @@ export function canDownloadPromoArt(
   }
 
   if (target === "story") {
-    if (state.storyFontError) {
-      return { allowed: false, reason: state.storyFontError };
+    if (state.storyFontError !== null) {
+      return {
+        allowed: false,
+        reason: state.storyFontError.trim() || STORY_FONT_ERROR_MESSAGE,
+      };
     }
     if (!state.storyFontFamily.trim()) {
-      return { allowed: false, reason: STORY_FONT_ERROR_MESSAGE };
+      return { allowed: false, reason: STORY_FONT_LOADING_MESSAGE };
     }
     return storyReady
       ? { allowed: true }
@@ -130,10 +135,19 @@ export function canDownloadPromoArt(
   }
 
   // target === "zip"
-  if (state.storyFontError) {
-    return { allowed: false, reason: state.storyFontError };
+  if (state.storyFontError !== null) {
+    return {
+      allowed: false,
+      reason: state.storyFontError.trim() || STORY_FONT_ERROR_MESSAGE,
+    };
   }
-  if (!nonStoryReady || !storyReady) {
+  if (!nonStoryReady) {
+    return { allowed: false, reason: PROMO_ART_LOADING_MESSAGE };
+  }
+  if (!state.storyFontFamily.trim()) {
+    return { allowed: false, reason: STORY_FONT_LOADING_MESSAGE };
+  }
+  if (!storyReady) {
     return { allowed: false, reason: PROMO_ART_LOADING_MESSAGE };
   }
   return { allowed: true };

@@ -55,6 +55,7 @@ import {
 import {
   PROMO_ART_LOADING_MESSAGE,
   PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  STORY_FONT_LOADING_MESSAGE,
   buildPromoNonStoryRenderKey,
   buildPromoStoryRenderKey,
   canDownloadPromoArt,
@@ -813,7 +814,32 @@ test("canDownloadPromoArt (função pura): isola Feed/Capa do Story, bloqueia en
     PROMO_ART_LOADING_MESSAGE,
   );
 
-  // 2. Feed e Capa prontos enquanto Story falhou por fonte: Feed/Capa LIBERADOS, Story/ZIP BLOQUEADOS
+  // 1b. Fonte do Story ainda carregando (storyFontFamily === "" e storyFontError === null):
+  // devolve mensagem neutra ("Preparando o Story…"), NÃO mensagem de falha de fonte
+  const fontLoadingState = {
+    ...loadingState,
+    readyNonStoryKey: nonStoryKeyA,
+    expectedStoryKey: "",
+    readyStoryKey: null,
+    storyFontFamily: "",
+    storyFontError: null,
+  };
+  assert.equal(canDownloadPromoArt("feed", fontLoadingState).allowed, true);
+  assert.equal(canDownloadPromoArt("cover", fontLoadingState).allowed, true);
+  assert.deepEqual(canDownloadPromoArt("story", fontLoadingState), {
+    allowed: false,
+    reason: STORY_FONT_LOADING_MESSAGE,
+  });
+  assert.notEqual(
+    canDownloadPromoArt("story", fontLoadingState).reason,
+    STORY_FONT_ERROR_MESSAGE,
+  );
+  assert.deepEqual(canDownloadPromoArt("zip", fontLoadingState), {
+    allowed: false,
+    reason: STORY_FONT_LOADING_MESSAGE,
+  });
+
+  // 2. Feed e Capa prontos enquanto Story falhou por fonte: Feed/Capa LIBERADOS, Story/ZIP BLOQUEADOS com erro explícito
   const storyFailedState = {
     ...loadingState,
     readyNonStoryKey: nonStoryKeyA,
@@ -828,6 +854,10 @@ test("canDownloadPromoArt (função pura): isola Feed/Capa do Story, bloqueia en
     STORY_FONT_ERROR_MESSAGE,
   );
   assert.equal(canDownloadPromoArt("zip", storyFailedState).allowed, false);
+  assert.equal(
+    canDownloadPromoArt("zip", storyFailedState).reason,
+    STORY_FONT_ERROR_MESSAGE,
+  );
 
   // 3. Tudo pronto para v1: todos liberados
   const readyState = {
