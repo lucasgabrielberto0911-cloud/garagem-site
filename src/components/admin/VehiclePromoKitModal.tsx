@@ -697,7 +697,6 @@ export function VehiclePromoKitModal({
                           type="button"
                           disabled={isBusy}
                           aria-pressed={active}
-                          aria-label={`Foto ${idx + 1}`}
                           onClick={() => updateOverrides({ photoIdx: idx })}
                           className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation ${
                             active
@@ -746,7 +745,11 @@ export function VehiclePromoKitModal({
                           type="button"
                           disabled={isBusy || isMainPhoto}
                           aria-pressed={active}
-                          aria-label={`Foto do painel ${idx + 1}`}
+                          aria-describedby={
+                            isMainPhoto
+                              ? "promo-detail-main-photo-hint"
+                              : undefined
+                          }
                           title={
                             isMainPhoto
                               ? "Já usada como foto principal"
@@ -759,11 +762,14 @@ export function VehiclePromoKitModal({
                               : "border-white/20 bg-asphalt text-cream hover:border-white/40"
                           }`}
                         >
-                          Foto {idx + 1}
+                          Painel {idx + 1}
                         </button>
                       );
                     })}
                   </div>
+                  <p id="promo-detail-main-photo-hint" className="sr-only">
+                    Já usada como foto principal.
+                  </p>
                 </div>
               </div>
             ) : null}

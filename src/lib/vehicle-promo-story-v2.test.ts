@@ -1002,11 +1002,19 @@ test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bl
   // Grupos com role="group" + aria-labelledby
   assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-main-photo-label"/);
   assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-detail-photo-label"/);
-  // Botões com aria-pressed e rótulos distintos ("Foto 1" vs "Foto do painel 3")
-  assert.match(htmlAvailable, /aria-pressed="true"[^>]*aria-label="Foto 1"/);
-  assert.match(htmlAvailable, /aria-label="Foto do painel 3"/);
-  // Foto principal (1) fica desabilitada no seletor de painel para evitar duplicar a mesma foto
-  assert.match(htmlAvailable, /disabled=""[^>]*aria-label="Foto do painel 1"/);
+  // Label in Name: texto visível coincide com o nome acessível (sem aria-label divergente)
+  assert.doesNotMatch(htmlAvailable, /aria-label="Foto do painel/);
+  assert.match(htmlAvailable, /<button[^>]*aria-pressed="true"[^>]*>Foto 1<\/button>/);
+  assert.match(htmlAvailable, /<button[^>]*>Painel 3<\/button>/);
+  // Foto principal (1) fica desabilitada no seletor de painel com aria-describedby + texto sr-only
+  assert.match(
+    htmlAvailable,
+    /<button[^>]*disabled=""[^>]*aria-describedby="promo-detail-main-photo-hint"[^>]*>Painel 1<\/button>/,
+  );
+  assert.match(
+    htmlAvailable,
+    /id="promo-detail-main-photo-hint"[^>]*class="sr-only"[^>]*>Já usada como foto principal\./,
+  );
   // Todos os botões de download começam desabilitados até os canvases ficarem prontos
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar tudo \(ZIP\)<\/button>/);
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar Story<\/button>/);
