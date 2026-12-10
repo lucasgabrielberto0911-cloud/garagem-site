@@ -23,7 +23,8 @@ export const STORY_V2_HEIGHT = 1920;
  * todo texto essencial (logo, selo, marca/versão, modelo, ficha, ingresso e
  * contatos) fica estritamente dentro de y = 270..1536 e x >= 40..1040.
  * O painel de interior (ou base limpa com logo) e o domínio no rodapé ficam
- * abaixo de y = 1536 como elementos puramente visuais.
+ * abaixo de y = 1536 como elementos puramente visuais (com margem lateral
+ * também verificada na auto-checagem).
  */
 export const STORY_V2_SAFE_TOP = 270;
 export const STORY_V2_SAFE_BOTTOM = 1536;
@@ -34,6 +35,11 @@ export const STORY_V2_CONTENT_WIDTH = STORY_V2_WIDTH - STORY_V2_MARGIN_X * 2;
 export const STORY_V2_CAR_MAX_WIDTH = 1050;
 export const STORY_V2_CAR_TOP_LIMIT = 346;
 export const STORY_V2_CAR_BOTTOM = 1068;
+export const STORY_V2_CARD_RADIUS = 26;
+export const STORY_V2_HORIZONTAL_MIN_AR = 1.1;
+
+export const STORY_V2_KICKER_MIN_PX = 22;
+export const STORY_V2_MODEL_MIN_PX = 70;
 
 export const STORY_V2_RED = "#F80000";
 export const STORY_V2_INK = "#0B0B0D";
@@ -42,7 +48,6 @@ export const STORY_V2_ICON_RED = "#FF5A5A";
 export const STORY_V2_DOMAIN = "SUAGARAGEM.NET";
 export const STORY_V2_DEFAULT_ARRIVAL_TAG = "ACABOU DE CHEGAR";
 export const STORY_V2_ARRIVAL_MAX_DAYS = 14;
-export const STORY_V2_DEFAULT_FONT_FAMILY = '"Archivo", sans-serif';
 
 export const STORY_V2_TICKET = {
   x: STORY_V2_MARGIN_X,
@@ -72,7 +77,13 @@ export type StoryV2Rect = {
   h: number;
 };
 
+export type StoryV2HeroMode =
+  | "carbox"
+  | "fullbleed-horizontal"
+  | "framed-card";
+
 export type StoryV2CarPlacement = {
+  mode: StoryV2HeroMode;
   scale: number;
   x: number;
   y: number;
@@ -218,9 +229,14 @@ export function normalizeCarBoxToPixels(
  * Calcula posição e escala da foto principal no Story V2:
  * - Com `carBox` normalizada (0..1): centraliza o carro com largura máx. 1050 px
  *   e base fixa em y = 1068, mantendo topo >= 346 (fiel ao protótipo V2).
- * - Sem `carBox`: usa a foto inteira (com pequena margem de segurança) em modo
- *   `contain` ancorado em y = 1068, sem cortar nem distorcer fotos 4:3, 16:9 ou
- *   verticais (o restante vira fundo desfocado).
+ * - Sem `carBox`, foto horizontal (4:3, 3:2, 16:9 — ar > 1.1): sangra em largura
+ *   total de 1080 px (sem esfumado lateral), com altura proporcional `1080 / ar`,
+ *   topo útil sempre >= 346 (abaixo do logo/selo) e base em 1068 (em 4:3, a
+ *   máscara vertical dissolve o excedente inferior antes dos textos).
+ * - Sem `carBox`, foto vertical ou quadrada (3:4, 9:16, 1:1 — ar <= 1.1):
+ *   desenha a foto inteira em modo `contain` entre y = 346 e 1068 como cartão
+ *   nítido com cantos arredondados de 26 px, moldura fina e sombra sobre o
+ *   fundo desfocado.
  */
 export function computeStoryV2CarPlacement(
   imgWidth: number,
@@ -232,37 +248,82 @@ export function computeStoryV2CarPlacement(
   const maxCarH = STORY_V2_CAR_BOTTOM - STORY_V2_CAR_TOP_LIMIT;
   const pixelBox = normalizeCarBoxToPixels(safeW, safeH, carBox);
 
-  const usedCarBox = pixelBox !== null;
-  const box: readonly [number, number, number, number] = pixelBox ?? [
-    0,
-    0,
-    safeW,
-    safeH,
-  ];
+  if (pixelBox !== null) {
+    const [bx, by, bw, bh] = pixelBox;
+    const ar = bw / bh;
+    const carW = Math.min(STORY_V2_CAR_MAX_WIDTH, maxCarH * ar);
+    const carH = carW / ar;
+    const cx = STORY_V2_WIDTH / 2;
+    const cy = STORY_V2_CAR_BOTTOM - carH / 2;
+    const scale = carW / bw;
+    const bcx = bx + bw / 2;
+    const bcy = by + bh / 2;
 
-  const [bx, by, bw, bh] = box;
-  const ar = bw / bh;
-  const carW = Math.min(STORY_V2_CAR_MAX_WIDTH, maxCarH * ar);
-  const carH = carW / ar;
-  const cx = STORY_V2_WIDTH / 2;
-  const cy = STORY_V2_CAR_BOTTOM - carH / 2;
-  const scale = carW / bw;
-  const bcx = bx + bw / 2;
-  const bcy = by + bh / 2;
+    return {
+      mode: "carbox",
+      scale,
+      x: cx - bcx * scale,
+      y: cy - bcy * scale,
+      w: safeW * scale,
+      h: safeH * scale,
+      car: {
+        x: cx - carW / 2,
+        y: cy - carH / 2,
+        w: carW,
+        h: carH,
+      },
+      usedCarBox: true,
+    };
+  }
+
+  const ar = safeW / safeH;
+
+  if (ar > STORY_V2_HORIZONTAL_MIN_AR) {
+    const w = STORY_V2_WIDTH;
+    const h = w / ar;
+    const scale = w / safeW;
+    // Garante que o topo útil da foto horizontal comece sempre em y >= 346
+    // (abaixo do logo e do selo em y ≈ 282–336). Em 16:9 e 3:2 a base encosta
+    // em y = 1068; em 4:3 (h = 810) começa em y = 346 e a máscara inferior
+    // dissolve suavemente a borda de chão antes da área de textos.
+    const y = Math.max(STORY_V2_CAR_TOP_LIMIT, STORY_V2_CAR_BOTTOM - h);
+    const visibleBottom = Math.min(y + h, STORY_V2_CAR_BOTTOM);
+
+    return {
+      mode: "fullbleed-horizontal",
+      scale,
+      x: 0,
+      y,
+      w,
+      h,
+      car: {
+        x: 0,
+        y,
+        w,
+        h: Math.max(1, visibleBottom - y),
+      },
+      usedCarBox: false,
+    };
+  }
+
+  // Foto vertical (3:4, 9:16) ou quadrada (1:1): cartão nítido centralizado
+  // em modo contain dentro de y = 346..1068 e margens laterais de 60 px.
+  const maxCardW = STORY_V2_CONTENT_WIDTH;
+  const scale = Math.min(maxCardW / safeW, maxCarH / safeH);
+  const w = safeW * scale;
+  const h = safeH * scale;
+  const x = (STORY_V2_WIDTH - w) / 2;
+  const y = STORY_V2_CAR_TOP_LIMIT + (maxCarH - h) / 2;
 
   return {
+    mode: "framed-card",
     scale,
-    x: cx - bcx * scale,
-    y: cy - bcy * scale,
-    w: safeW * scale,
-    h: safeH * scale,
-    car: {
-      x: cx - carW / 2,
-      y: cy - carH / 2,
-      w: carW,
-      h: carH,
-    },
-    usedCarBox,
+    x,
+    y,
+    w,
+    h,
+    car: { x, y, w, h },
+    usedCarBox: false,
   };
 }
 
@@ -353,7 +414,10 @@ export function resolveDefaultDetailPhotoIndex(
  * vendido e tiver data de entrada/criação <= 14 dias. Sem data, começa desligado.
  */
 export function shouldDefaultArrivalTag(
-  vehicle: Pick<PromoVehicle, "createdAt" | "stockEnteredAt" | "status"> | null | undefined,
+  vehicle:
+    | Pick<PromoVehicle, "createdAt" | "stockEnteredAt" | "status">
+    | null
+    | undefined,
   now: Date = new Date(),
 ): boolean {
   if (!vehicle || vehicle.status === "vendido") return false;
@@ -369,45 +433,208 @@ export function shouldDefaultArrivalTag(
   return diffMs >= -3_600_000 && diffMs <= maxMs;
 }
 
-function setLetterSpacing(ctx: StoryV2CanvasContext, px: number) {
-  if ("letterSpacing" in ctx || typeof ctx.letterSpacing === "string") {
+// ============================================================================
+// Detecção real de `ctx.letterSpacing` + medição e desenho consistentes
+// ============================================================================
+
+let cachedBrowserCanvasLetterSpacing: boolean | null = null;
+const mockCtxLetterSpacingCache = new WeakMap<object, boolean>();
+
+export function resetLetterSpacingSupportCacheForTests(): void {
+  cachedBrowserCanvasLetterSpacing = null;
+}
+
+function probeLetterSpacingOnContext(ctx: StoryV2CanvasContext): boolean {
+  if (typeof ctx.measureText !== "function") return false;
+  if (!("letterSpacing" in ctx)) return false;
+
+  const prevFont = ctx.font;
+  const prevSpacing = ctx.letterSpacing;
+  try {
+    ctx.font = "700 28px sans-serif";
+    ctx.letterSpacing = "0px";
+    const w0 = ctx.measureText("AAAA").width;
+    ctx.letterSpacing = "2px";
+    const readBack = ctx.letterSpacing;
+    const w2 = ctx.measureText("AAAA").width;
+    return (
+      readBack === "2px" &&
+      Number.isFinite(w0) &&
+      Number.isFinite(w2) &&
+      w2 - w0 > 3
+    );
+  } catch {
+    return false;
+  } finally {
+    ctx.font = prevFont;
     try {
-      ctx.letterSpacing = `${px}px`;
+      ctx.letterSpacing = prevSpacing ?? "0px";
     } catch {
-      // Ambientes sem suporte a CanvasTextDrawingStyles.letterSpacing
+      // Ignora em contextos que rejeitam restauração
     }
   }
 }
 
-function measureWidth(
+/**
+ * Detecta suporte nativo a `CanvasRenderingContext2D.letterSpacing` uma única
+ * vez no navegador criando um canvas temporário e comprovando que setar `"2px"`
+ * lê de volta `"2px"` e aumenta `measureText("AAAA").width`.
+ * Em contextos simulados (testes em Node), testa o próprio contexto uma vez.
+ */
+export function supportsNativeCanvasLetterSpacing(
   ctx: StoryV2CanvasContext,
-  str: string,
-  font: string,
-  letterSpacingPx = 0,
-): number {
-  ctx.font = font;
-  setLetterSpacing(ctx, letterSpacingPx);
-  const measured = ctx.measureText?.(str);
-  setLetterSpacing(ctx, 0);
-  if (!measured) {
-    const px = parseFontSizePx(font, 28);
-    return str.length * (px * 0.52 + letterSpacingPx);
+): boolean {
+  const isRealCanvas2d =
+    typeof CanvasRenderingContext2D !== "undefined" &&
+    ctx instanceof CanvasRenderingContext2D;
+
+  if (isRealCanvas2d) {
+    if (cachedBrowserCanvasLetterSpacing !== null) {
+      return cachedBrowserCanvasLetterSpacing;
+    }
+    if (
+      typeof document !== "undefined" &&
+      typeof document.createElement === "function"
+    ) {
+      const probeCanvas = document.createElement("canvas");
+      const probeCtx = probeCanvas.getContext("2d");
+      if (probeCtx) {
+        cachedBrowserCanvasLetterSpacing = probeLetterSpacingOnContext(
+          probeCtx as unknown as StoryV2CanvasContext,
+        );
+        return cachedBrowserCanvasLetterSpacing;
+      }
+    }
+    cachedBrowserCanvasLetterSpacing = probeLetterSpacingOnContext(ctx);
+    return cachedBrowserCanvasLetterSpacing;
   }
-  // Em mocks sem suporte a letterSpacing nativo, some o espaçamento extra manualmente.
-  const hasNativeSpacing =
-    typeof ctx.letterSpacing === "string" &&
-    ctx.letterSpacing.endsWith("px") &&
-    typeof window !== "undefined";
-  const extra =
-    !hasNativeSpacing && letterSpacingPx > 0 && str.length > 1
-      ? (str.length - 1) * letterSpacingPx
-      : 0;
-  return measured.width + extra;
+
+  const cached = mockCtxLetterSpacingCache.get(ctx);
+  if (cached !== undefined) return cached;
+  const supported = probeLetterSpacingOnContext(ctx);
+  mockCtxLetterSpacingCache.set(ctx, supported);
+  return supported;
 }
 
 function parseFontSizePx(font: string, fallback: number): number {
   const match = /(\d+(?:\.\d+)?)px/.exec(font);
   return match ? Number(match[1]) : fallback;
+}
+
+/**
+ * Mede a largura de `str` com `letterSpacingPx` usando exatamente a mesma
+ * estratégia de desenho: `ctx.letterSpacing` quando nativamente suportado, ou
+ * soma caractere a caractere (`Array.from(str)`) quando não houver suporte.
+ */
+export function measureStoryV2TextWidth(
+  ctx: StoryV2CanvasContext,
+  str: string,
+  font: string,
+  letterSpacingPx = 0,
+): number {
+  if (!str) return 0;
+  ctx.font = font;
+
+  const chars = Array.from(str);
+  if (typeof ctx.measureText !== "function") {
+    const px = parseFontSizePx(font, 28);
+    return (
+      chars.length * px * 0.52 +
+      Math.max(0, chars.length - 1) * Math.max(0, letterSpacingPx)
+    );
+  }
+
+  const hasNative = supportsNativeCanvasLetterSpacing(ctx);
+  if (letterSpacingPx <= 0 || chars.length <= 1) {
+    if (hasNative) {
+      ctx.letterSpacing = "0px";
+    }
+    return ctx.measureText(str).width;
+  }
+
+  if (hasNative) {
+    ctx.letterSpacing = `${letterSpacingPx}px`;
+    const width = ctx.measureText(str).width;
+    ctx.letterSpacing = "0px";
+    return width;
+  }
+
+  // Fallback sem suporte nativo: mesma soma caractere a caractere usada no desenho.
+  let total = 0;
+  for (let i = 0; i < chars.length; i++) {
+    total += ctx.measureText(chars[i]).width;
+    if (i < chars.length - 1) {
+      total += letterSpacingPx;
+    }
+  }
+  return total;
+}
+
+/**
+ * Desenha `str` com `letterSpacingPx` respeitando `align` e garantindo total
+ * paridade entre medição e desenho (usa `ctx.letterSpacing` quando suportado
+ * nativamente ou fallback caractere a caractere quando não suportado).
+ */
+function renderTextWithSpacing(
+  ctx: StoryV2CanvasContext,
+  str: string,
+  x: number,
+  y: number,
+  font: string,
+  color: string,
+  align: CanvasTextAlign,
+  letterSpacingPx = 0,
+): { width: number; ascent: number; descent: number } {
+  const width = measureStoryV2TextWidth(ctx, str, font, letterSpacingPx);
+  const chars = Array.from(str);
+  const hasNative = supportsNativeCanvasLetterSpacing(ctx);
+
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "alphabetic";
+
+  const metrics = ctx.measureText?.(str);
+  const fontPx = parseFontSizePx(font, 28);
+  const ascent =
+    metrics &&
+    typeof metrics.actualBoundingBoxAscent === "number" &&
+    metrics.actualBoundingBoxAscent > 0
+      ? metrics.actualBoundingBoxAscent
+      : fontPx * 0.72;
+  const descent =
+    metrics && typeof metrics.actualBoundingBoxDescent === "number"
+      ? metrics.actualBoundingBoxDescent
+      : fontPx * 0.14;
+
+  if (letterSpacingPx <= 0 || chars.length <= 1) {
+    ctx.textAlign = align;
+    if (hasNative) ctx.letterSpacing = "0px";
+    ctx.fillText(str, x, y);
+    return { width, ascent, descent };
+  }
+
+  if (hasNative) {
+    ctx.textAlign = align;
+    ctx.letterSpacing = `${letterSpacingPx}px`;
+    ctx.fillText(str, x, y);
+    ctx.letterSpacing = "0px";
+    return { width, ascent, descent };
+  }
+
+  // Fallback caractere a caractere mantendo o mesmo alinhamento e largura medida.
+  let cursorX =
+    align === "center" ? x - width / 2 : align === "right" ? x - width : x;
+  ctx.textAlign = "left";
+  for (let i = 0; i < chars.length; i++) {
+    const ch = chars[i];
+    ctx.fillText(ch, cursorX, y);
+    const cw =
+      typeof ctx.measureText === "function"
+        ? ctx.measureText(ch).width
+        : fontPx * 0.52;
+    cursorX += cw + letterSpacingPx;
+  }
+  return { width, ascent, descent };
 }
 
 /**
@@ -425,41 +652,73 @@ export function fitStoryV2FontSize(
 ): { font: string; sizePx: number; width: number } {
   let size = startPx;
   let font = buildFont(size);
-  let width = measureWidth(ctx, text, font, letterSpacingPx);
+  let width = measureStoryV2TextWidth(ctx, text, font, letterSpacingPx);
   while (size > minPx && width > maxWidth) {
     size = Math.max(minPx, size - 2);
     font = buildFont(size);
-    width = measureWidth(ctx, text, font, letterSpacingPx);
+    width = measureStoryV2TextWidth(ctx, text, font, letterSpacingPx);
   }
   return { font, sizePx: size, width };
 }
 
-function truncateToWidth(
+/**
+ * Trunca `text` para caber em `maxWidth` adicionando `"…"`, preservando
+ * fronteiras de palavra (nunca corta palavra no meio enquanto houver mais de
+ * uma palavra; só cai em corte por caractere se a primeira palavra sozinha
+ * exceder `maxWidth`).
+ */
+export function truncateStoryV2TextByWords(
   ctx: StoryV2CanvasContext,
   text: string,
   maxWidth: number,
   font: string,
   letterSpacingPx = 0,
 ): string {
-  if (measureWidth(ctx, text, font, letterSpacingPx) <= maxWidth) return text;
-  let end = text.length;
-  while (end > 1) {
-    end -= 1;
-    const candidate = `${text.slice(0, end).trimEnd()}…`;
-    if (measureWidth(ctx, candidate, font, letterSpacingPx) <= maxWidth) {
+  const normalized = text.trim();
+  if (!normalized) return "";
+  if (
+    measureStoryV2TextWidth(ctx, normalized, font, letterSpacingPx) <= maxWidth
+  ) {
+    return normalized;
+  }
+
+  const words = normalized.split(/\s+/).filter(Boolean);
+  for (let count = words.length - 1; count >= 1; count--) {
+    const base = words
+      .slice(0, count)
+      .join(" ")
+      .replace(/[\s·\-–—,;/]+$/u, "")
+      .trimEnd();
+    if (!base) continue;
+    const candidate = `${base}…`;
+    if (
+      measureStoryV2TextWidth(ctx, candidate, font, letterSpacingPx) <= maxWidth
+    ) {
       return candidate;
     }
   }
-  return text.slice(0, 1);
+
+  // Fallback apenas quando uma única palavra gigante ultrapassa maxWidth
+  const chars = Array.from(normalized);
+  for (let end = chars.length - 1; end >= 1; end--) {
+    const candidate = `${chars.slice(0, end).join("").trimEnd()}…`;
+    if (
+      measureStoryV2TextWidth(ctx, candidate, font, letterSpacingPx) <= maxWidth
+    ) {
+      return candidate;
+    }
+  }
+  return chars[0] ?? "";
 }
 
 /**
- * Auto-checagem do Story V2 (mesmas regras do protótipo v4):
+ * Auto-checagem do Story V2 (mesmas regras do protótipo v4 + margens de rodapé):
  * - Nenhum texto sobre o carro
  * - Nenhum texto a menos de 40 px das bordas laterais
  * - Todo texto essencial dentro da zona segura y = 270..1536
  * - Nenhum par de textos se sobrepondo
  * - Carro nunca cortado fora de 1080×1920
+ * - Domínio visual no rodapé também respeita as margens laterais (>= 40 px)
  */
 export function evaluateStoryV2SelfCheck(
   boxes: readonly StoryV2DiagnosticBox[],
@@ -498,6 +757,18 @@ export function evaluateStoryV2SelfCheck(
     if (r.y < STORY_V2_SAFE_TOP || r.y + r.h > STORY_V2_SAFE_BOTTOM) {
       issues.push(
         `texto fora da zona segura: ${r.label} (${Math.round(r.y)}–${Math.round(r.y + r.h)})`,
+      );
+    }
+  }
+
+  // Confere também margens laterais do domínio visual ("site") no rodapé
+  for (const v of boxes.filter((b) => b.kind === "visual" && b.label === "site")) {
+    if (
+      v.x < STORY_V2_EDGE_MARGIN ||
+      v.x + v.w > STORY_V2_WIDTH - STORY_V2_EDGE_MARGIN
+    ) {
+      issues.push(
+        `rodapé perto da borda: ${v.label} (${Math.round(v.x)}–${Math.round(v.x + v.w)})`,
       );
     }
   }
@@ -557,8 +828,8 @@ function traceRoundedRect(
 }
 
 /**
- * Traça o contorno do ingresso com entalhes semicirculares no picote,
- * mantendo o PNG 100% opaco (sem usar destination-out no canvas principal).
+ * Fallback de contorno do ingresso com entalhes semicirculares quando não há
+ * canvas offscreen disponível (ex.: mocks unitários em Node).
  */
 function traceTicketPath(
   ctx: StoryV2CanvasContext,
@@ -591,6 +862,149 @@ function traceTicketPath(
   ctx.lineTo(x, y + r);
   ctx.arcTo(x, y, x + r, y, r);
   ctx.closePath();
+}
+
+/**
+ * Desenha corpo + canhoto + picote + entalhes vazados do ingresso.
+ * No navegador, compõe o ingresso num canvas offscreen usando `destination-out`
+ * nos semicírculos do picote e desenha o resultado sobre o canvas principal:
+ * os entalhes mostram a cor/degradê real do fundo naquele ponto (sem sombra
+ * preta interna sujando o entalhe) e o PNG final permanece 100% opaco.
+ */
+function drawTicketShell(
+  ctx: StoryV2CanvasContext,
+  ticket: StoryV2TicketGeometry,
+  isSold: boolean,
+) {
+  const canUseOffscreen =
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function";
+
+  if (canUseOffscreen) {
+    const oc = document.createElement("canvas");
+    oc.width = ticket.w;
+    oc.height = ticket.h;
+    const octx = oc.getContext("2d");
+    if (octx) {
+      octx.save();
+      octx.beginPath();
+      octx.roundRect(0, 0, ticket.w, ticket.h, ticket.radius);
+      octx.clip();
+
+      const bodyGrad = octx.createLinearGradient(0, 0, 0, ticket.h);
+      if (isSold) {
+        bodyGrad.addColorStop(0, "#27272A");
+        bodyGrad.addColorStop(1, "#18181B");
+      } else {
+        bodyGrad.addColorStop(0, "#FFFFFF");
+        bodyGrad.addColorStop(1, "#E9E9EC");
+      }
+      octx.fillStyle = bodyGrad;
+      octx.fillRect(0, 0, ticket.bodyWidth, ticket.h);
+
+      const stubGrad = octx.createLinearGradient(0, 0, 0, ticket.h);
+      stubGrad.addColorStop(0, "#FF1F1F");
+      stubGrad.addColorStop(1, "#C80000");
+      octx.fillStyle = stubGrad;
+      octx.fillRect(ticket.bodyWidth, 0, ticket.stubWidth, ticket.h);
+
+      // Entalhes semicirculares vazados no offscreen (mostram o fundo real ao compor)
+      octx.globalCompositeOperation = "destination-out";
+      octx.beginPath();
+      octx.arc(ticket.bodyWidth, 0, ticket.notchRadius, 0, Math.PI * 2);
+      octx.arc(ticket.bodyWidth, ticket.h, ticket.notchRadius, 0, Math.PI * 2);
+      octx.fill();
+      octx.restore();
+
+      // Picote tracejado vertical no offscreen
+      octx.save();
+      octx.strokeStyle = isSold
+        ? "rgba(255,255,255,0.28)"
+        : "rgba(11,11,13,0.35)";
+      octx.setLineDash([8, 8]);
+      octx.lineWidth = 3;
+      octx.beginPath();
+      octx.moveTo(ticket.bodyWidth, ticket.perforationY1 - ticket.y);
+      octx.lineTo(ticket.bodyWidth, ticket.perforationY2 - ticket.y);
+      octx.stroke();
+      octx.setLineDash([]);
+      octx.restore();
+
+      // Compõe o ingresso pronto sobre o fundo real com sombra externa suave
+      ctx.save();
+      ctx.shadowColor = "rgba(0,0,0,0.48)";
+      ctx.shadowBlur = 28;
+      ctx.shadowOffsetY = 10;
+      ctx.drawImage(oc, ticket.x, ticket.y, ticket.w, ticket.h);
+      ctx.restore();
+      return;
+    }
+  }
+
+  // Fallback para ambientes sem canvas offscreen (testes unitários em Node)
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.48)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  traceTicketPath(ctx, ticket);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(ticket.x, ticket.y, ticket.w, ticket.h);
+  }
+  ctx.restore();
+
+  ctx.save();
+  traceTicketPath(ctx, ticket);
+  ctx.clip();
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const bodyGrad = ctx.createLinearGradient(
+      0,
+      ticket.y,
+      0,
+      ticket.y + ticket.h,
+    );
+    if (isSold) {
+      bodyGrad.addColorStop(0, "#27272A");
+      bodyGrad.addColorStop(1, "#18181B");
+    } else {
+      bodyGrad.addColorStop(0, "#FFFFFF");
+      bodyGrad.addColorStop(1, "#E9E9EC");
+    }
+    ctx.fillStyle = bodyGrad;
+  } else {
+    ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  }
+  ctx.fillRect(ticket.x, ticket.y, ticket.bodyWidth, ticket.h);
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const stubGrad = ctx.createLinearGradient(
+      0,
+      ticket.y,
+      0,
+      ticket.y + ticket.h,
+    );
+    stubGrad.addColorStop(0, "#FF1F1F");
+    stubGrad.addColorStop(1, "#C80000");
+    ctx.fillStyle = stubGrad;
+  } else {
+    ctx.fillStyle = STORY_V2_RED;
+  }
+  ctx.fillRect(ticket.stubX, ticket.y, ticket.stubWidth, ticket.h);
+  ctx.restore();
+
+  ctx.save();
+  ctx.strokeStyle = isSold ? "rgba(255,255,255,0.28)" : "rgba(11,11,13,0.35)";
+  ctx.setLineDash?.([8, 8]);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo?.(ticket.stubX, ticket.perforationY1);
+  ctx.lineTo?.(ticket.stubX, ticket.perforationY2);
+  ctx.stroke?.();
+  ctx.setLineDash?.([]);
+  ctx.restore();
 }
 
 function fillVerticalGradient(
@@ -647,6 +1061,12 @@ function drawBlurredCover(
   ctx.restore();
 }
 
+/**
+ * Desenha a foto principal em modo `carbox` ou `fullbleed-horizontal`:
+ * - Sempre largura total ou panorama (SEM esfumado lateral!).
+ * - Esfumado apenas no topo e na base para fundir suavemente no fundo desfocado
+ *   e na vinheta inferior.
+ */
 function drawFeatheredHero(
   ctx: StoryV2CanvasContext,
   img: PromoImageSource,
@@ -679,47 +1099,96 @@ function drawFeatheredHero(
   octx.imageSmoothingQuality = "high";
   octx.drawImage(img as HTMLImageElement, p.x, p.y, p.w, p.h);
 
-  // Esfumado vertical (240 px com carBox igual ao V2; suave sem carBox para não apagar teto/rodas).
-  const top = Math.max(0, p.y);
-  const bot = Math.min(STORY_V2_HEIGHT, p.y + p.h);
-  const spanY = Math.max(1, bot - top);
-  const featherY = p.usedCarBox
-    ? 240
-    : Math.min(64, Math.round(spanY * 0.1));
-
   octx.globalCompositeOperation = "destination-in";
-  const gradY = octx.createLinearGradient(0, top, 0, bot);
-  const fy = Math.min(0.45, featherY / spanY);
-  gradY.addColorStop(0, "rgba(0,0,0,0)");
-  gradY.addColorStop(fy, "rgba(0,0,0,1)");
-  gradY.addColorStop(1 - fy, "rgba(0,0,0,1)");
-  gradY.addColorStop(1, "rgba(0,0,0,0)");
-  octx.fillStyle = gradY;
-  octx.fillRect(0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
 
-  // Em fotos sem carBox que não encostam nas laterais (4:3 ou vertical),
-  // esfuma suavemente as bordas laterais para evitar costura reta contra o blur.
-  if (p.x > 2 || p.x + p.w < STORY_V2_WIDTH - 2) {
-    const left = Math.max(0, p.x);
-    const right = Math.min(STORY_V2_WIDTH, p.x + p.w);
-    const spanX = Math.max(1, right - left);
-    const featherX = Math.min(44, Math.round(spanX * 0.08));
-    const fx = Math.min(0.45, featherX / spanX);
-    const gradX = octx.createLinearGradient(left, 0, right, 0);
-    gradX.addColorStop(0, p.x > 2 ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)");
-    gradX.addColorStop(fx, "rgba(0,0,0,1)");
-    gradX.addColorStop(1 - fx, "rgba(0,0,0,1)");
-    gradX.addColorStop(
-      1,
-      p.x + p.w < STORY_V2_WIDTH - 2 ? "rgba(0,0,0,0)" : "rgba(0,0,0,1)",
-    );
-    octx.fillStyle = gradX;
+  if (p.mode === "carbox") {
+    // Esfumado vertical de 240 px fiel ao V2 original
+    const top = Math.max(0, p.y);
+    const bot = Math.min(STORY_V2_HEIGHT, p.y + p.h);
+    const spanY = Math.max(1, bot - top);
+    const fy = Math.min(0.45, 240 / spanY);
+    const gradY = octx.createLinearGradient(0, top, 0, bot);
+    gradY.addColorStop(0, "rgba(0,0,0,0)");
+    gradY.addColorStop(fy, "rgba(0,0,0,1)");
+    gradY.addColorStop(1 - fy, "rgba(0,0,0,1)");
+    gradY.addColorStop(1, "rgba(0,0,0,0)");
+    octx.fillStyle = gradY;
+    octx.fillRect(0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
+  } else {
+    // Modo fullbleed-horizontal sem carBox: largura total 1080 px, SEM esfumado
+    // lateral. Esfumado suave apenas no topo (p.y) e na base (encerrando antes
+    // da linha do kicker caso a foto 4:3 avance além de y = 1068).
+    const top = Math.max(0, p.y);
+    const naturalBot = Math.min(STORY_V2_HEIGHT, p.y + p.h);
+    const maskBot = Math.min(naturalBot, STORY_V2_CAR_BOTTOM + 16);
+    const spanY = Math.max(1, maskBot - top);
+    const featherTop = Math.min(56, Math.round(spanY * 0.1));
+    const featherBot =
+      naturalBot > STORY_V2_CAR_BOTTOM + 4
+        ? 56
+        : Math.min(72, Math.round(spanY * 0.12));
+
+    const tTop = Math.min(0.35, featherTop / spanY);
+    const tBotStart = Math.max(tTop + 0.1, 1 - featherBot / spanY);
+    const tBotMid = Math.min(0.97, tBotStart + (1 - tBotStart) * 0.45);
+
+    const gradY = octx.createLinearGradient(0, top, 0, maskBot);
+    gradY.addColorStop(0, "rgba(0,0,0,0)");
+    gradY.addColorStop(tTop, "rgba(0,0,0,1)");
+    gradY.addColorStop(tBotStart, "rgba(0,0,0,1)");
+    gradY.addColorStop(tBotMid, "rgba(0,0,0,0.75)");
+    gradY.addColorStop(1, "rgba(0,0,0,0)");
+    octx.fillStyle = gradY;
     octx.fillRect(0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
   }
 
   ctx.save();
   ctx.filter = "none";
   ctx.drawImage(oc, 0, 0, STORY_V2_WIDTH, STORY_V2_HEIGHT);
+  ctx.restore();
+}
+
+/**
+ * Desenha foto vertical (3:4, 9:16) ou quadrada (1:1) sem `carBox` como cartão
+ * nítido centralizado com cantos arredondados de 26 px, moldura fina branca
+ * translúcida e sombra suave (zero esfumado lateral, zero corte/distorção).
+ */
+function drawFramedCardHero(
+  ctx: StoryV2CanvasContext,
+  img: PromoImageSource,
+  p: StoryV2CarPlacement,
+) {
+  const r = STORY_V2_CARD_RADIUS;
+
+  // Sombra externa do cartão
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.55)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = "#000000";
+  traceRoundedRect(ctx, p.x, p.y, p.w, p.h, r);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+  }
+  ctx.restore();
+
+  // Foto inteira (contain) nítida dentro do recorte arredondado
+  ctx.save();
+  traceRoundedRect(ctx, p.x, p.y, p.w, p.h, r);
+  ctx.clip();
+  ctx.imageSmoothingQuality = "high";
+  ctx.filter = "none";
+  ctx.drawImage(img as HTMLImageElement, p.x, p.y, p.w, p.h);
+  ctx.restore();
+
+  // Moldura fina branca translúcida
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.48)";
+  ctx.lineWidth = 2.5;
+  traceRoundedRect(ctx, p.x, p.y, p.w, p.h, r);
+  ctx.stroke?.();
   ctx.restore();
 }
 
@@ -775,15 +1244,19 @@ function drawCoverPanel(
   ctx.restore();
 }
 
-function resolveStoryFamilies(options?: StoryV2RenderOptions): {
+function resolveRequiredStoryFamilies(options?: StoryV2RenderOptions): {
   displayFamily: string;
   bodyFamily: string;
 } {
-  const base = options?.storyFontFamily?.trim() || STORY_V2_DEFAULT_FONT_FAMILY;
-  return {
-    displayFamily: options?.storyDisplayFontFamily?.trim() || base,
-    bodyFamily: options?.storyBodyFontFamily?.trim() || base,
-  };
+  const base = options?.storyFontFamily?.trim() ?? "";
+  const displayFamily = options?.storyDisplayFontFamily?.trim() || base;
+  const bodyFamily = options?.storyBodyFontFamily?.trim() || base;
+  if (!displayFamily || !bodyFamily) {
+    throw new Error(
+      "storyFontFamily obrigatória para renderizar o Story V2 sem fallback.",
+    );
+  }
+  return { displayFamily, bodyFamily };
 }
 
 function resolveArrivalTagText(
@@ -797,18 +1270,18 @@ function resolveArrivalTagText(
 
 /**
  * Renderiza o Story/Status (1080×1920) no visual V2 ("Ingresso + panorama").
- * Fiel ao protótipo v4 escolhido pelo Lucas.
+ * Exige `options.storyFontFamily` resolvida (nunca renderiza com fallback silencioso).
  */
 export function renderStoryV2Art(
   ctx: StoryV2CanvasContext,
   vehicle: PromoVehicle,
   options?: StoryV2RenderOptions,
 ): void {
+  const { displayFamily, bodyFamily } = resolveRequiredStoryFamilies(options);
   const W = STORY_V2_WIDTH;
   const H = STORY_V2_HEIGHT;
   const MX = STORY_V2_MARGIN_X;
   const isSold = vehicle.status === "vendido";
-  const { displayFamily, bodyFamily } = resolveStoryFamilies(options);
   const sink = options?.diagnostics;
 
   const dispFont = (px: number, weight = 900) =>
@@ -836,28 +1309,21 @@ export function renderStoryV2Art(
     align: CanvasTextAlign = "left",
     label?: string,
     letterSpacingPx = 0,
+    boxKind: StoryV2DiagnosticBox["kind"] = "text",
   ): number => {
-    ctx.font = font;
-    ctx.fillStyle = color;
-    ctx.textAlign = align;
-    ctx.textBaseline = "alphabetic";
-    setLetterSpacing(ctx, letterSpacingPx);
-    ctx.fillText(str, x, y);
-    const m = ctx.measureText?.(str);
-    setLetterSpacing(ctx, 0);
-
-    const fontPx = parseFontSizePx(font, 28);
-    const width = m ? m.width : str.length * (fontPx * 0.52 + letterSpacingPx);
-    const asc =
-      m && typeof m.actualBoundingBoxAscent === "number" && m.actualBoundingBoxAscent > 0
-        ? m.actualBoundingBoxAscent
-        : fontPx * 0.72;
-    const desc =
-      m && typeof m.actualBoundingBoxDescent === "number"
-        ? m.actualBoundingBoxDescent
-        : fontPx * 0.14;
-    const x0 = align === "center" ? x - width / 2 : align === "right" ? x - width : x;
-    record("text", x0, y - asc, width, asc + desc, label ?? str);
+    const { width, ascent, descent } = renderTextWithSpacing(
+      ctx,
+      str,
+      x,
+      y,
+      font,
+      color,
+      align,
+      letterSpacingPx,
+    );
+    const x0 =
+      align === "center" ? x - width / 2 : align === "right" ? x - width : x;
+    record(boxKind, x0, y - ascent, width, ascent + descent, label ?? str);
     return width;
   };
 
@@ -866,15 +1332,21 @@ export function renderStoryV2Art(
   ctx.fillStyle = STORY_V2_INK;
   ctx.fillRect(0, 0, W, H);
 
-  // 1. Foto principal: fundo desfocado + carro em destaque (base fixa em y=1068)
+  // 1. Foto principal: fundo desfocado + carro em destaque
   if (isUsableImage(options?.photoImg)) {
-    drawBlurredCover(ctx, options.photoImg, 0, 0, W, H, 46, 0.5);
     const placement = computeStoryV2CarPlacement(
       options.photoImg.naturalWidth,
       options.photoImg.naturalHeight,
       options.carBox,
     );
-    drawFeatheredHero(ctx, options.photoImg, placement);
+    if (placement.mode === "framed-card") {
+      // Foto vertical/quadrada: fundo desfocado forte e escurecido + cartão nítido
+      drawBlurredCover(ctx, options.photoImg, 0, 0, W, H, 54, 0.42);
+      drawFramedCardHero(ctx, options.photoImg, placement);
+    } else {
+      drawBlurredCover(ctx, options.photoImg, 0, 0, W, H, 46, 0.5);
+      drawFeatheredHero(ctx, options.photoImg, placement);
+    }
     record(
       "car",
       placement.car.x,
@@ -932,7 +1404,8 @@ export function renderStoryV2Art(
   if (tagText) {
     const chipH = 50;
     const chipY = 284;
-    const maxChipWidth = STORY_V2_CONTENT_WIDTH - (logoWidth > 0 ? logoWidth + 24 : 0);
+    const maxChipWidth =
+      STORY_V2_CONTENT_WIDTH - (logoWidth > 0 ? logoWidth + 24 : 0);
     const padX = chipH * 0.9;
     const fittedTag = fitStoryV2FontSize(
       ctx,
@@ -943,14 +1416,14 @@ export function renderStoryV2Art(
       (px) => dispFont(px, 800),
       1.5,
     );
-    const finalTag = truncateToWidth(
+    const finalTag = truncateStoryV2TextByWords(
       ctx,
       tagText,
       Math.max(120, maxChipWidth - padX),
       fittedTag.font,
       1.5,
     );
-    const tw = measureWidth(ctx, finalTag, fittedTag.font, 1.5);
+    const tw = measureStoryV2TextWidth(ctx, finalTag, fittedTag.font, 1.5);
     const chipW = tw + padX;
     const chipX = W - MX - chipW;
 
@@ -962,13 +1435,16 @@ export function renderStoryV2Art(
       ctx.fillRect(chipX, chipY, chipW, chipH);
     }
 
-    ctx.font = fittedTag.font;
-    ctx.fillStyle = "#FFFFFF";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    setLetterSpacing(ctx, 1.5);
-    ctx.fillText(finalTag, chipX + chipW / 2, chipY + chipH * 0.76);
-    setLetterSpacing(ctx, 0);
+    renderTextWithSpacing(
+      ctx,
+      finalTag,
+      chipX + chipW / 2,
+      chipY + chipH * 0.76,
+      fittedTag.font,
+      "#FFFFFF",
+      "center",
+      1.5,
+    );
     record("text", chipX, chipY, chipW, chipH, finalTag);
   }
 
@@ -977,16 +1453,18 @@ export function renderStoryV2Art(
   const cleanModel = sanitizePromoText(vehicle.model).toLocaleUpperCase("pt-BR");
   const cleanVersion = sanitizePromoText(vehicle.version).toLocaleUpperCase("pt-BR");
 
-  const kickerRaw = [cleanBrand, cleanVersion].filter(Boolean).join("  ·  ");
+  const kickerSeparator = "  ·  ";
+  const kickerRaw = [cleanBrand, cleanVersion].filter(Boolean).join(kickerSeparator);
   if (kickerRaw) {
-    // Tenta letterSpacing 4 px (fiel ao V2); se a versão for muito longa, reduz espaçamento antes de encolher demais.
+    // Mínimo de 22 px: primeiro tenta espaçamento 4 px (28..22), depois 2 px (24..22);
+    // se ainda passar da margem, trunca a versão por palavras com "…".
     let kickerSpacing = 4;
     let fittedKicker = fitStoryV2FontSize(
       ctx,
       kickerRaw,
       STORY_V2_CONTENT_WIDTH,
       28,
-      20,
+      STORY_V2_KICKER_MIN_PX,
       (px) => sansFont(px, 800),
       kickerSpacing,
     );
@@ -997,18 +1475,52 @@ export function renderStoryV2Art(
         kickerRaw,
         STORY_V2_CONTENT_WIDTH,
         24,
-        16,
+        STORY_V2_KICKER_MIN_PX,
         (px) => sansFont(px, 800),
         kickerSpacing,
       );
     }
-    const kickerText = truncateToWidth(
-      ctx,
-      kickerRaw,
-      STORY_V2_CONTENT_WIDTH,
-      fittedKicker.font,
-      kickerSpacing,
-    );
+
+    let kickerText = kickerRaw;
+    if (fittedKicker.width > STORY_V2_CONTENT_WIDTH) {
+      if (cleanBrand && cleanVersion) {
+        const prefix = `${cleanBrand}${kickerSeparator}`;
+        const prefixW = measureStoryV2TextWidth(
+          ctx,
+          prefix,
+          fittedKicker.font,
+          kickerSpacing,
+        );
+        const availVersionW = STORY_V2_CONTENT_WIDTH - prefixW;
+        if (availVersionW > 60) {
+          const truncatedVersion = truncateStoryV2TextByWords(
+            ctx,
+            cleanVersion,
+            availVersionW,
+            fittedKicker.font,
+            kickerSpacing,
+          );
+          kickerText = `${prefix}${truncatedVersion}`;
+        } else {
+          kickerText = truncateStoryV2TextByWords(
+            ctx,
+            kickerRaw,
+            STORY_V2_CONTENT_WIDTH,
+            fittedKicker.font,
+            kickerSpacing,
+          );
+        }
+      } else {
+        kickerText = truncateStoryV2TextByWords(
+          ctx,
+          kickerRaw,
+          STORY_V2_CONTENT_WIDTH,
+          fittedKicker.font,
+          kickerSpacing,
+        );
+      }
+    }
+
     drawTrackedText(
       kickerText,
       MX,
@@ -1029,10 +1541,15 @@ export function renderStoryV2Art(
       modelRaw,
       maxModelW,
       108,
-      50,
+      STORY_V2_MODEL_MIN_PX,
       (px) => dispFont(px, 900),
     );
-    const modelText = truncateToWidth(ctx, modelRaw, maxModelW, fittedModel.font);
+    const modelText = truncateStoryV2TextByWords(
+      ctx,
+      modelRaw,
+      maxModelW,
+      fittedModel.font,
+    );
     drawTrackedText(
       modelText,
       MX - 4,
@@ -1044,12 +1561,11 @@ export function renderStoryV2Art(
     );
   }
 
-  // Linha de ficha (ano | km | câmbio)
+  // Linha de ficha (ano | km | câmbio) — sanitização defensiva também na transmissão
   const yearText = formatPromoYear(vehicle);
   const kmText = formatPromoKm(vehicle.km);
-  const transmission = resolvePromoTransmission(
-    vehicle.version,
-    vehicle.transmission,
+  const transmission = sanitizePromoText(
+    resolvePromoTransmission(vehicle.version, vehicle.transmission),
   );
   const specItems: Array<{ icon: "cal" | "gauge" | "gear"; text: string }> = [
     { icon: "cal", text: yearText },
@@ -1062,7 +1578,9 @@ export function renderStoryV2Art(
   let specGap = 30;
   const computeSpecWidths = (fontPx: number, ip: number, gap: number) => {
     const f = sansFont(fontPx, 700);
-    const ws = specItems.map((it) => ip + 12 + measureWidth(ctx, it.text, f));
+    const ws = specItems.map(
+      (it) => ip + 12 + measureStoryV2TextWidth(ctx, it.text, f),
+    );
     const total =
       ws.reduce((acc, v) => acc + v, 0) +
       (gap * 2 + 2) * Math.max(0, specItems.length - 1);
@@ -1109,73 +1627,7 @@ export function renderStoryV2Art(
 
   // 5. Ingresso (960×178 em y=1276): corpo branco (ou escuro se vendido) + canhoto vermelho
   const ticket = computeStoryV2TicketLayout();
-
-  // Sombra externa do ingresso
-  ctx.save();
-  ctx.shadowColor = "rgba(0,0,0,0.5)";
-  ctx.shadowBlur = 30;
-  ctx.shadowOffsetY = 10;
-  ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
-  traceTicketPath(ctx, ticket);
-  if (typeof ctx.fill === "function") {
-    ctx.fill();
-  } else {
-    ctx.fillRect(ticket.x, ticket.y, ticket.w, ticket.h);
-  }
-  ctx.restore();
-
-  // Preenchimento do corpo e do canhoto dentro do recorte do ingresso com entalhes
-  ctx.save();
-  traceTicketPath(ctx, ticket);
-  ctx.clip();
-
-  if (typeof ctx.createLinearGradient === "function") {
-    const bodyGrad = ctx.createLinearGradient(
-      0,
-      ticket.y,
-      0,
-      ticket.y + ticket.h,
-    );
-    if (isSold) {
-      bodyGrad.addColorStop(0, "#27272A");
-      bodyGrad.addColorStop(1, "#18181B");
-    } else {
-      bodyGrad.addColorStop(0, "#FFFFFF");
-      bodyGrad.addColorStop(1, "#E9E9EC");
-    }
-    ctx.fillStyle = bodyGrad;
-  } else {
-    ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
-  }
-  ctx.fillRect(ticket.x, ticket.y, ticket.bodyWidth, ticket.h);
-
-  if (typeof ctx.createLinearGradient === "function") {
-    const stubGrad = ctx.createLinearGradient(
-      0,
-      ticket.y,
-      0,
-      ticket.y + ticket.h,
-    );
-    stubGrad.addColorStop(0, "#FF1F1F");
-    stubGrad.addColorStop(1, "#C80000");
-    ctx.fillStyle = stubGrad;
-  } else {
-    ctx.fillStyle = STORY_V2_RED;
-  }
-  ctx.fillRect(ticket.stubX, ticket.y, ticket.stubWidth, ticket.h);
-  ctx.restore();
-
-  // Picote tracejado vertical
-  ctx.save();
-  ctx.strokeStyle = isSold ? "rgba(255,255,255,0.28)" : "rgba(11,11,13,0.35)";
-  ctx.setLineDash?.([8, 8]);
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo?.(ticket.stubX, ticket.perforationY1);
-  ctx.lineTo?.(ticket.stubX, ticket.perforationY2);
-  ctx.stroke?.();
-  ctx.setLineDash?.([]);
-  ctx.restore();
+  drawTicketShell(ctx, ticket, isSold);
 
   // Conteúdo do corpo do ingresso (Preço à vista ou VENDIDO sem preço)
   if (isSold) {
@@ -1220,7 +1672,7 @@ export function renderStoryV2Art(
         7,
       );
       const curFont = dispFont(56, 900);
-      const curW = measureWidth(ctx, price.currency, curFont);
+      const curW = measureStoryV2TextWidth(ctx, price.currency, curFont);
       const availNumW = ticket.bodyWidth - 34 - 34 - curW - 12;
       const fittedNum = fitStoryV2FontSize(
         ctx,
@@ -1348,8 +1800,8 @@ export function renderStoryV2Art(
   let contactGap = 64;
   const computeContacts = (fontPx: number, s: number, gap: number) => {
     const f = sansFont(fontPx, 700);
-    const wa = measureWidth(ctx, instaText, f);
-    const wb = measureWidth(ctx, whatsText, f);
+    const wa = measureStoryV2TextWidth(ctx, instaText, f);
+    const wb = measureStoryV2TextWidth(ctx, whatsText, f);
     const total = s + 14 + wa + gap + s + 14 + wb;
     return { f, wa, wb, total };
   };
@@ -1366,7 +1818,13 @@ export function renderStoryV2Art(
   const drawContactDot = (cx: number) => {
     ctx.fillStyle = STORY_V2_RED;
     ctx.beginPath();
-    ctx.arc?.(cx + badgeSize / 2, contactY - 12, badgeSize / 2 + 2, 0, Math.PI * 2);
+    ctx.arc?.(
+      cx + badgeSize / 2,
+      contactY - 12,
+      badgeSize / 2 + 2,
+      0,
+      Math.PI * 2,
+    );
     ctx.fill?.();
   };
 
@@ -1412,17 +1870,43 @@ export function renderStoryV2Art(
   // 7. Base visual abaixo da zona segura (> 1536):
   //    Com foto de painel: filete vermelho + panorama 960×210 + site.
   //    Sem foto de painel: base limpa V3 (filete centralizado + logo + site).
+  //    O domínio "SUAGARAGEM.NET" é medido com o espaçamento aplicado para
+  //    garantir que sempre cabe confortavelmente dentro das margens laterais.
   const drawFooterDomain = (y: number) => {
-    ctx.save();
-    setLetterSpacing(ctx, 8);
-    ctx.font = sansFont(26, 700);
-    ctx.fillStyle = "rgba(255,255,255,0.55)";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "alphabetic";
-    ctx.fillText(STORY_V2_DOMAIN, W / 2 + 4, y);
-    setLetterSpacing(ctx, 0);
-    ctx.restore();
-    record("visual", MX, y - 24, STORY_V2_CONTENT_WIDTH, 30, "site");
+    let domainSpacing = 8;
+    let fittedDomain = fitStoryV2FontSize(
+      ctx,
+      STORY_V2_DOMAIN,
+      STORY_V2_CONTENT_WIDTH,
+      26,
+      18,
+      (px) => sansFont(px, 700),
+      domainSpacing,
+    );
+    if (fittedDomain.width > STORY_V2_CONTENT_WIDTH) {
+      domainSpacing = 4;
+      fittedDomain = fitStoryV2FontSize(
+        ctx,
+        STORY_V2_DOMAIN,
+        STORY_V2_CONTENT_WIDTH,
+        24,
+        18,
+        (px) => sansFont(px, 700),
+        domainSpacing,
+      );
+    }
+    const centerX = W / 2 + (supportsNativeCanvasLetterSpacing(ctx) ? domainSpacing / 2 : 0);
+    drawTrackedText(
+      STORY_V2_DOMAIN,
+      centerX,
+      y,
+      fittedDomain.font,
+      "rgba(255,255,255,0.55)",
+      "center",
+      "site",
+      domainSpacing,
+      "visual",
+    );
   };
 
   if (isUsableImage(options?.detailImg)) {

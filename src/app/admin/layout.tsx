@@ -26,7 +26,7 @@ export default async function AdminLayout({
 }) {
   return (
     <div
-      className={promoStoryArchivo.variable}
+      className={`contents ${promoStoryArchivo.variable}`}
       data-promo-story-font={promoStoryArchivo.style.fontFamily}
     >
       <AdminShell>

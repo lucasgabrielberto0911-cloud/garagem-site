@@ -4,9 +4,11 @@
  *
  * O layout do admin aplica a variável CSS `--font-promo-story` e o atributo
  * `data-promo-story-font` com o nome da família gerado por `next/font`.
- * Antes de desenhar o Story, carregamos os pesos/estilos usados e confirmamos
- * via `document.fonts.check(...)` + status real dos FontFaces para nunca
- * exportar PNG com fonte fallback.
+ * Antes de desenhar o Story, carregamos os pesos/estilos/larguras usados e
+ * confirmamos via `document.fonts.check(...)` + status real dos FontFaces
+ * (incluindo `style`, `weight` e `stretch`, cobrindo `extra-condensed` = 62.5%
+ * dentro da faixa `62% 125%` gerada pelo `next/font`) para nunca exportar PNG
+ * com fonte fallback.
  */
 
 export const STORY_FONT_CSS_VARIABLE = "--font-promo-story";
@@ -14,9 +16,14 @@ export const STORY_FONT_DATA_ATTR = "data-promo-story-font";
 export const STORY_FONT_ERROR_MESSAGE =
   "Fonte do Story não carregou, recarregue a página.";
 
+/** Valor percentual CSS Fonts 4 de `extra-condensed` (dentro de 62%–125% da Archivo). */
+export const EXTRA_CONDENSED_STRETCH_PCT = 62.5;
+
 export type StoryFontFaceLike = {
   family: string;
   style?: string;
+  weight?: string;
+  stretch?: string;
   status: string;
 };
 
@@ -32,6 +39,76 @@ export type StoryFontLoadResult = {
   family: string;
   attempts: number;
 };
+
+export type StoryFontRequirement = {
+  style: "normal" | "italic";
+  weight: number;
+  stretchPct: number;
+};
+
+const FONT_STRETCH_KEYWORDS: Record<string, number> = {
+  "ultra-condensed": 50,
+  "extra-condensed": 62.5,
+  condensed: 75,
+  "semi-condensed": 87.5,
+  normal: 100,
+  "semi-expanded": 112.5,
+  expanded: 125,
+  "extra-expanded": 150,
+  "ultra-expanded": 200,
+};
+
+/**
+ * Converte o atributo `face.weight` (ex.: `"100 900"`, `"700"`, `"bold"`, `"normal"`)
+ * para uma faixa numérica `[min, max]`.
+ */
+export function parseFontWeightRange(raw?: string): readonly [number, number] {
+  const cleaned = (raw ?? "normal").trim().toLowerCase();
+  if (!cleaned || cleaned === "normal") return [400, 400];
+  if (cleaned === "bold") return [700, 700];
+
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  const nums = tokens
+    .map((t) => {
+      if (t === "normal") return 400;
+      if (t === "bold") return 700;
+      const n = Number(t);
+      return Number.isFinite(n) ? n : Number.NaN;
+    })
+    .filter((n) => Number.isFinite(n));
+
+  if (nums.length === 0) return [400, 400];
+  if (nums.length === 1) return [nums[0], nums[0]];
+  return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
+}
+
+/**
+ * Converte o atributo `face.stretch` (ex.: `"62% 125%"`, `"extra-condensed"`, `"normal"`)
+ * para uma faixa percentual `[min, max]`.
+ */
+export function parseFontStretchRange(raw?: string): readonly [number, number] {
+  const cleaned = (raw ?? "normal").trim().toLowerCase();
+  if (!cleaned) return [100, 100];
+
+  const parseToken = (token: string): number => {
+    if (token in FONT_STRETCH_KEYWORDS) {
+      return FONT_STRETCH_KEYWORDS[token];
+    }
+    if (token.endsWith("%")) {
+      const n = Number(token.slice(0, -1));
+      return Number.isFinite(n) ? n : Number.NaN;
+    }
+    const n = Number(token);
+    return Number.isFinite(n) ? n : Number.NaN;
+  };
+
+  const tokens = cleaned.split(/\s+/).filter(Boolean);
+  const nums = tokens.map(parseToken).filter((n) => Number.isFinite(n));
+
+  if (nums.length === 0) return [100, 100];
+  if (nums.length === 1) return [nums[0], nums[0]];
+  return [Math.min(nums[0], nums[1]), Math.max(nums[0], nums[1])];
+}
 
 /**
  * Extrai a família primária de uma lista CSS (ex.: `'__Archivo_12ab', '__Archivo_Fallback_12ab'`
@@ -63,7 +140,10 @@ export function resolveStoryFontFamilyFromDom(
   const fromAttr = host?.getAttribute(STORY_FONT_DATA_ATTR)?.trim() ?? "";
   if (fromAttr) return extractPrimaryFontFamily(fromAttr);
 
-  if (typeof window !== "undefined" && typeof window.getComputedStyle === "function") {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.getComputedStyle === "function"
+  ) {
     const el = host ?? targetDoc.documentElement;
     if (el) {
       const fromVar = window
@@ -77,7 +157,12 @@ export function resolveStoryFontFamilyFromDom(
   return "";
 }
 
-/** Lista de descritores CSS usados no Story V2 (ExtraCondensed Italic + Normal). */
+/**
+ * Lista de descritores CSS usados no Story V2 (ExtraCondensed Italic + Normal).
+ * `extra-condensed` equivale a `62.5%` na especificação CSS Fonts 4, dentro da
+ * faixa `font-stretch: 62% 125%` gerada pelo `next/font/google` para `Archivo`
+ * com `axes: ["wdth"]`.
+ */
 export function buildStoryV2FontDescriptors(family: string): string[] {
   const safeFamily = extractPrimaryFontFamily(family);
   if (!safeFamily) return [];
@@ -90,25 +175,58 @@ export function buildStoryV2FontDescriptors(family: string): string[] {
   ];
 }
 
+export const STORY_V2_FONT_REQUIREMENTS: readonly StoryFontRequirement[] = [
+  { style: "italic", weight: 900, stretchPct: EXTRA_CONDENSED_STRETCH_PCT },
+  { style: "italic", weight: 800, stretchPct: EXTRA_CONDENSED_STRETCH_PCT },
+  { style: "normal", weight: 700, stretchPct: 100 },
+  { style: "normal", weight: 800, stretchPct: 100 },
+];
+
 function normalizeFamilyName(raw: string): string {
   return raw.replace(/^["']|["']$/g, "").trim().toLowerCase();
+}
+
+/**
+ * Confere se um `FontFace` carregado cobre a família, o estilo (`normal`/`italic`),
+ * o peso (`weight`) e a largura (`stretch`) exigidos pelo Story V2.
+ */
+export function faceMatchesStoryFontRequirement(
+  face: StoryFontFaceLike,
+  expectedFamily: string,
+  req: StoryFontRequirement,
+): boolean {
+  if (face.status !== "loaded") return false;
+  if (normalizeFamilyName(face.family) !== normalizeFamilyName(expectedFamily)) {
+    return false;
+  }
+
+  const style = (face.style ?? "normal").toLowerCase();
+  const styleOk =
+    req.style === "italic"
+      ? style === "italic" || style === "oblique"
+      : style === "normal";
+  if (!styleOk) return false;
+
+  const [wMin, wMax] = parseFontWeightRange(face.weight);
+  if (req.weight < wMin || req.weight > wMax) return false;
+
+  const [sMin, sMax] = parseFontStretchRange(face.stretch);
+  // Pequena tolerância (0.05%) para arredondamentos de serialização do browser
+  if (req.stretchPct < sMin - 0.05 || req.stretchPct > sMax + 0.05) {
+    return false;
+  }
+
+  return true;
 }
 
 function hasLoadedFaceMatching(
   loadedGroups: ReadonlyArray<readonly StoryFontFaceLike[]>,
   fonts: StoryFontFaceSetLike,
   expectedFamily: string,
-  expectedStyle: "normal" | "italic",
+  req: StoryFontRequirement,
 ): boolean {
-  const target = normalizeFamilyName(expectedFamily);
-  const matches = (face: StoryFontFaceLike) => {
-    if (face.status !== "loaded") return false;
-    if (normalizeFamilyName(face.family) !== target) return false;
-    const style = (face.style ?? "normal").toLowerCase();
-    return expectedStyle === "italic"
-      ? style === "italic" || style === "oblique"
-      : style === "normal";
-  };
+  const matches = (face: StoryFontFaceLike) =>
+    faceMatchesStoryFontRequirement(face, expectedFamily, req);
 
   for (const group of loadedGroups) {
     if (group.some(matches)) return true;
@@ -143,27 +261,18 @@ async function attemptStoryFontLoad(
   const allChecked = descriptors.every((desc) => fonts.check(desc, sample));
   if (!allChecked) return false;
 
-  // Confirma que tanto o arquivo normal quanto o itálico realmente carregaram
-  // (evita o falso positivo de `document.fonts.check` quando não há @font-face).
-  const italicLoaded = hasLoadedFaceMatching(
-    loadedGroups,
-    fonts,
-    family,
-    "italic",
+  // Confirma que faces carregadas realmente cobrem style, weight (700/800/900)
+  // e stretch (100% e extra-condensed 62.5%), evitando falso positivo de
+  // `document.fonts.check` quando não há @font-face ou quando falta o eixo wdth.
+  return STORY_V2_FONT_REQUIREMENTS.every((req) =>
+    hasLoadedFaceMatching(loadedGroups, fonts, family, req),
   );
-  const normalLoaded = hasLoadedFaceMatching(
-    loadedGroups,
-    fonts,
-    family,
-    "normal",
-  );
-  return italicLoaded && normalLoaded;
 }
 
 /**
- * Garante que a Archivo (normal + italic + extra-condensed) está carregada
- * antes de desenhar o Story. Em caso de falha, tenta novamente uma vez.
- * Promessas bem-sucedidas ficam em cache; falhas não ficam presas em cache.
+ * Garante que a Archivo (normal + italic + pesos 700..900 + extra-condensed)
+ * está carregada antes de desenhar/baixar o Story. Em caso de falha, tenta
+ * novamente uma vez. Sucessos ficam em cache; falhas não ficam presas em cache.
  */
 export function ensureStoryV2FontLoaded(
   rawFamily: string,
@@ -176,7 +285,12 @@ export function ensureStoryV2FontLoaded(
       ? (document.fonts as unknown as StoryFontFaceSetLike | undefined)
       : undefined);
 
-  if (!family || !fonts || typeof fonts.load !== "function" || typeof fonts.check !== "function") {
+  if (
+    !family ||
+    !fonts ||
+    typeof fonts.load !== "function" ||
+    typeof fonts.check !== "function"
+  ) {
     return Promise.resolve({ ok: false, family, attempts: 0 });
   }
 
