@@ -19,6 +19,7 @@ let state: ReturnType<typeof fixture>;
 function fixture() {
   const data = {
     vehicles: [vehicle()], sales: [] as Sale[], reservation: null as Reservation | null,
+    documents: [] as { kind: string; snapshot: Record<string, unknown> }[],
     calls: [] as string[], writes: [] as { model: string; args: unknown }[], cache: [] as unknown[],
     onLock: () => {},
     customer: { id: "cliente", name: "Cliente de teste", phone: "27999991234", chassis: null, renavam: null, rg: null },
@@ -65,7 +66,18 @@ function fixture() {
     vehiclePriceHistory: { count: async () => 1 },
     adminAudit: { create: write("audit") },
     commercialDocument: {
-      findFirst: async () => null,
+      findFirst: async (args?: { where?: { kind?: string; snapshot?: { path?: string[]; equals?: unknown } } }) => {
+        const kind = args?.where?.kind;
+        const pathKey = args?.where?.snapshot?.path?.[0];
+        const equals = args?.where?.snapshot?.equals;
+        return (
+          data.documents.find((doc) => {
+            if (kind && doc.kind !== kind) return false;
+            if (pathKey && doc.snapshot[pathKey] !== equals) return false;
+            return true;
+          }) ?? null
+        );
+      },
       create: write("document", { id: "documento", number: 1 }),
     },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(client),
@@ -210,6 +222,57 @@ test("reemissão valida carta de crédito (administradora obrigatória e data op
   });
   const r4 = await commercial.saveCommercial(vehicleId, okLegacyFin);
   assert.equal(r4.ok, true, r4.message);
+
+  // Legado sem banco/parcela rejeita preenchimento parcial (só banco ou só valor da parcela).
+  const partialOnlyBank = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "Santander", installments: 48 }]),
+  });
+  const r5 = await commercial.saveCommercial(vehicleId, partialOnlyBank);
+  assert.equal(r5.ok, false);
+  assert.match(r5.message, /parcela/i);
+
+  const partialOnlyInstallment = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, installmentAmount: 1890.5, installments: 48 }]),
+  });
+  const r6 = await commercial.saveCommercial(vehicleId, partialOnlyInstallment);
+  assert.equal(r6.ok, false);
+  assert.match(r6.message, /banco/i);
+
+  // Quando o contrato anterior da venda tinha financiamento com banco e/ou parcela, a reemissão não pode apagá-los.
+  state.documents.push({
+    kind: "contrato",
+    snapshot: {
+      saleId: "venda",
+      customerId: "cliente",
+      payments: [{ method: "financiamento", amount: 80000, bank: "BV Financeira", installments: 48, installmentAmount: 1890.5 }],
+    },
+  });
+  const eraseBoth = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, installments: 48 }]),
+  });
+  const r7 = await commercial.saveCommercial(vehicleId, eraseBoth);
+  assert.equal(r7.ok, false);
+  assert.match(r7.message, /banco/i);
+
+  const eraseInstallment = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "BV Financeira", installments: 48 }]),
+  });
+  const r8 = await commercial.saveCommercial(vehicleId, eraseInstallment);
+  assert.equal(r8.ok, false);
+  assert.match(r8.message, /parcela/i);
+
+  const keepBothSanitized = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "BV\nFinanceira\u0000", installments: 48, installmentAmount: 1950 }]),
+  });
+  const r9 = await commercial.saveCommercial(vehicleId, keepBothSanitized);
+  assert.equal(r9.ok, true, r9.message);
+  const lastWrite = [...state.writes].reverse().find((w) => w.model === "document")!.args as { data: { snapshot: { payments: { bank?: string }[] } } };
+  assert.equal(lastWrite.data.snapshot.payments[0].bank, "BV Financeira");
 });
 
 async function patch(body: unknown = {}) {

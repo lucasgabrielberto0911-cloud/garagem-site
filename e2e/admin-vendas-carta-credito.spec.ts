@@ -12,7 +12,7 @@ const localDatabase =
 
 const db = new PrismaClient();
 
-type SaleFixture = { vehicleId: string; customerId: string };
+type SaleFixture = { vehicleId: string; customerId: string; adminId: string };
 
 const test = base.extend<{ saleData: SaleFixture }>({
   saleData: async ({ page, context, baseURL }, run) => {
@@ -74,7 +74,7 @@ const test = base.extend<{ saleData: SaleFixture }>({
       await page.goto(
         `/admin/vendas/nova?veiculo=${vehicle.id}&cliente=${customer.id}`,
       );
-      await run({ vehicleId: vehicle.id, customerId: customer.id });
+      await run({ vehicleId: vehicle.id, customerId: customer.id, adminId: admin.id });
     } finally {
       await db.sale.deleteMany({ where: { vehicleId: vehicle.id } });
       await db.commercialDocument.deleteMany({
@@ -364,4 +364,127 @@ test("venda com Financiamento (banco, parcelas e valor da parcela), ficha do ven
   await expect(reissue.getByLabel("Valor da parcela (R$)")).toHaveValue(
     "1.890,50",
   );
+
+  // Reemissão não permite apagar banco nem valor da parcela quando o contrato anterior os tinha.
+  await reissue.getByLabel("Banco do financiamento").fill("");
+  await reissue
+    .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
+    .click();
+  await expect(reissue.getByRole("status")).toContainText(/banco/i);
+  expect(
+    await db.commercialDocument.count({
+      where: { vehicleId: saleData.vehicleId, kind: "contrato" },
+    }),
+  ).toBe(1);
+
+  await reissue.getByLabel("Banco do financiamento").fill("BV Financeira");
+  await reissue.getByLabel("Valor da parcela (R$)").fill("");
+  await reissue
+    .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
+    .click();
+  await expect(reissue.getByRole("status")).toContainText(/parcela/i);
+  expect(
+    await db.commercialDocument.count({
+      where: { vehicleId: saleData.vehicleId, kind: "contrato" },
+    }),
+  ).toBe(1);
+
+  // Restaurando banco e valor da parcela, a nova versão é emitida com sucesso.
+  await reissue.getByLabel("Valor da parcela (R$)").fill("1.920,00");
+  await reissue
+    .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      db.commercialDocument.count({
+        where: { vehicleId: saleData.vehicleId, kind: "contrato" },
+      }),
+    )
+    .toBe(2);
+});
+
+test("rascunho legado na Revisão volta para Pagamento com foco no campo pendente e Condições liga dica + contador no aria-describedby", async ({
+  page,
+  saleData,
+}) => {
+  test.setTimeout(90_000);
+  await db.adminDraft.upsert({
+    where: {
+      adminId_key: {
+        adminId: saleData.adminId,
+        key: `sale:${saleData.vehicleId}:${saleData.customerId}`,
+      },
+    },
+    create: {
+      adminId: saleData.adminId,
+      key: `sale:${saleData.vehicleId}:${saleData.customerId}`,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      payload: {
+        fields: {
+          vehicleId: saleData.vehicleId,
+          customerId: saleData.customerId,
+          stage: 2,
+          total: "80.000,00",
+          seller: "",
+          commission: "",
+          signal: false,
+          includeProposal: false,
+          conditions: "",
+          payments: [
+            { method: "financiamento", amount: 80000, installments: 48 },
+          ],
+        },
+      },
+    },
+    update: {
+      expiresAt: new Date(Date.now() + 86_400_000),
+      payload: {
+        fields: {
+          vehicleId: saleData.vehicleId,
+          customerId: saleData.customerId,
+          stage: 2,
+          total: "80.000,00",
+          seller: "",
+          commission: "",
+          signal: false,
+          includeProposal: false,
+          conditions: "",
+          payments: [
+            { method: "financiamento", amount: 80000, installments: 48 },
+          ],
+        },
+      },
+    },
+  });
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Revisar e gerar contrato", exact: true }),
+  ).toBeVisible();
+
+  // Ao tentar gerar contrato na Revisão com rascunho legado sem banco/parcela, volta para Pagamento e foca Banco.
+  await page
+    .getByRole("button", { name: "Gerar contrato e registrar venda" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Pagamento", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: /banco/i }),
+  ).toBeVisible();
+  const finCard = page.locator('[data-sale-payment="financiamento"]');
+  await expect(finCard.getByLabel("Banco", { exact: true })).toBeFocused();
+
+  // Condições da negociação avisa para não digitar CPF/telefone/endereço e vincula dica + contador em aria-describedby.
+  const conditionsField = page.getByLabel("Condições da negociação", {
+    exact: true,
+  });
+  const describedBy = await conditionsField.getAttribute("aria-describedby");
+  expect(describedBy).toBeTruthy();
+  const ids = (describedBy ?? "").trim().split(/\s+/);
+  expect(ids.length).toBe(2);
+  await expect(page.locator(`[id="${ids[0]}"]`)).toContainText(
+    /Não digite CPF, telefone ou endereço/i,
+  );
+  await expect(page.locator(`[id="${ids[1]}"]`)).toHaveText("0/3000");
 });

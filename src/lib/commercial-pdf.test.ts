@@ -171,7 +171,7 @@ test("contrato e recibo exibem a frase da carta de crédito com e sem data previ
     }, "recibo-carta", 12);
     const receiptText = drawn.join(" ").replace(/\s+/g, " ");
     assert.ok(
-      receiptText.includes("R$ 75.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 01/01/2027"),
+      receiptText.includes("Saldo da venda: R$ 75.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 01/01/2027."),
       receiptText,
     );
   } finally {

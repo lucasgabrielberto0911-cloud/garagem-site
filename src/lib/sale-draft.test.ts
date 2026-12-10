@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canPersistSaleDraft,
+  maskDraftConditions,
   resolveRestoredSaleStage,
   resolveSaleDraftStatus,
   restoreSaleDraftState,
@@ -33,6 +34,25 @@ test("rascunho permite valores, vendedor, condições, financiamento e carta de 
   const stored = safeAdminDraftPayload("sale:new:any", { fields: source, cpf: "11144477735" });
   assert.deepEqual(stored, { fields: saleDraftFields(source) });
   assert.doesNotMatch(JSON.stringify(stored), /11144477735|RG fictício|Rua Fictícia|27999990000/);
+});
+
+test("rascunho mascara CPF, telefone brasileiro e sequências longas em conditions e preserva texto normal", () => {
+  const sensitive =
+    "Cliente CPF 529.982.247-25 ou 11144477735, contato (27) 99999-1234, 27 98888-7777, +55 (27) 9 9123-4567, fixo 3371-1234, protocolo 123456789.";
+  const draftWithSensitive = saleDraftFields({ conditions: sensitive });
+  assert.doesNotMatch(
+    draftWithSensitive.conditions,
+    /529\.982\.247-25|11144477735|99999-1234|98888-7777|9123-4567|3371-1234|123456789/,
+  );
+  assert.ok(draftWithSensitive.conditions.includes("[removido]"));
+  assert.equal(
+    maskDraftConditions("Ligar (27) 99999-1234 · CPF 529.982.247-25"),
+    "Ligar [removido] · CPF [removido]",
+  );
+
+  const normal =
+    "Saldo via carta de crédito de R$ 51.000,00 liberada em 14 dias (previsto 24/12/2026). 48x de R$ 1.890,50. Placa ABC-1234. Tapetes inclusos.";
+  assert.equal(saleDraftFields({ conditions: normal }).conditions, normal);
 });
 
 test("rascunho antigo sem conditions, banco ou campos da carta de crédito continua abrindo e descarta data inválida", () => {

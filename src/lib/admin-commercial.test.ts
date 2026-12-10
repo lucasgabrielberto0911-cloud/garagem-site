@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
 import { test } from "node:test";
-import { afterSaleMessage, financingSimulationDown, formatCartaCreditoPhrase, hasInvalidCartaCreditoDate, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments } from "./admin-commercial";
+import { afterSaleMessage, financingSimulationDown, formatCartaCreditoPhrase, hasFinancingDetails, hasInvalidCartaCreditoDate, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments, validateReissueFinancingPayment } from "./admin-commercial";
 import { rgAfterCustomerChange } from "./commercial-client";
 import { commercialPdf, expensesPdf, groupExpenseCosts, preparationPdf, PREPARATION_CELL_SIZE, PREPARATION_COLS } from "./commercial-pdf";
 import { parsePreparationForm } from "./preparation";
@@ -490,23 +492,29 @@ test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limita
   // Soma com PIX + carta de crédito.
   assert.equal(sumContractPayments([{ method: "pix", amount: 29000 }, withDate]), 80000);
 
-  // Resumo conciso e respeitando limite de 200 caracteres.
+  // Resumo conciso e respeitando limite de 200 caracteres sem perder métodos nem valores.
   assert.match(summarizeContractPayments([withoutDate]), /^Carta de crédito \(R\$\s*15\.000,00\)$/);
   const longSummary = summarizeContractPayments([
     { method: "pix", amount: 29000 },
     { method: "financiamento", amount: 40000, bank: "B".repeat(120), installments: 60, installmentAmount: 1234.56, downPayment: 10000 },
     { method: "troca", amount: 20000, tradeVehicle: "V".repeat(120), tradePlate: "ABC1D23" },
-    withDate,
+    { method: "carta_credito", amount: 51000, administrator: "A".repeat(120), expectedDate: "2026-12-24" },
   ]);
   assert.ok(longSummary.length <= 200, `resumo excedeu 200 chars: ${longSummary.length}`);
+  assert.ok(longSummary.includes("…"), `esperava truncamento de campos livres com reticências: ${longSummary}`);
+  assert.match(longSummary, /À vista\/PIX \(R\$\s*29\.000,00\)/);
+  assert.match(longSummary, /Financiamento .* \(R\$\s*40\.000,00\)/);
+  assert.match(longSummary, /Troca .* \(R\$\s*20\.000,00\)/);
+  assert.match(longSummary, /Carta de crédito \(R\$\s*51\.000,00\)/);
 
-  // Parse aceita data válida, limita administradora/banco a 120 chars e descarta datas inválidas.
+  // Parse aceita data válida, limita administradora a 120 chars, preserva banco legado até 160 chars e descarta datas inválidas.
   const parsed = parseContractPaymentsJson(JSON.stringify([
     { method: "carta_credito", amount: 51000, administrator: ` ${"A".repeat(150)} `, expectedDate: "2026-12-24" },
     { method: "carta_credito", amount: 10000, administrator: "Consórcio X", expectedDate: "2026-02-30" },
     { method: "carta_credito", amount: 5000, administrator: "Consórcio Y", expectedDate: "24/12/2026" },
     { method: "carta_credito", amount: 3000, administrator: "Consórcio Z", expectedDate: "invalida" },
     { method: "financiamento", amount: 20000, bank: ` ${"S".repeat(150)} `, installments: 48, installmentAmount: 650.5 },
+    { method: "financiamento", amount: 15000, bank: "L".repeat(180), installments: 36 },
   ]));
   assert.ok(parsed);
   assert.equal(parsed[0].administrator?.length, 120);
@@ -514,7 +522,21 @@ test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limita
   assert.equal(parsed[1].expectedDate, undefined);
   assert.equal(parsed[2].expectedDate, undefined);
   assert.equal(parsed[3].expectedDate, undefined);
-  assert.equal(parsed[4].bank?.length, 120);
+  assert.equal(parsed[4].bank?.length, 150);
+  assert.equal(parsed[5].bank?.length, 160);
+
+  // Sanitização remove caracteres de controle e colapsa quebras de linha/espaços em banco, administradora, veículo e placa.
+  const sanitized = parseContractPaymentsJson(JSON.stringify([
+    { method: "financiamento", amount: 30000, bank: "  Banco\r\n\tSantander\u0000\u0007   Brasil  ", installments: 24, installmentAmount: 1500 },
+    { method: "carta_credito", amount: 40000, administrator: "Porto\nSeguro\u0008   Consórcios\t" },
+    { method: "troca", amount: 10000, tradeVehicle: "Fiat\nPalio\u001F  2018", tradePlate: " ABC\n1D\u000023 " },
+  ]));
+  assert.ok(sanitized);
+  assert.equal(sanitized[0].bank, "Banco Santander Brasil");
+  assert.equal(sanitized[1].administrator, "Porto Seguro Consórcios");
+  assert.equal(sanitized[2].tradeVehicle, "Fiat Palio 2018");
+  assert.equal(sanitized[2].tradePlate, "ABC 1D23");
+  assert.equal(sanitizeContractPaymentText("A\r\n\u0000\t  B", 20), "A B");
 
   // Detector de data inválida para validação no servidor.
   assert.equal(hasInvalidCartaCreditoDate([withDate, withoutDate, { method: "carta_credito", amount: 1000, expectedDate: "" }]), false);
@@ -533,12 +555,77 @@ test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limita
   assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ method: "pix", amount: 29000 }, { ...withDate, expectedDate: "2027-01-10" }] }, sale), false);
   assert.equal(matchesSaleDocumentSnapshot({ ...sale, payments: [{ method: "pix", amount: 29000 }, { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios" }] }, sale), false);
 
-  // Compatibilidade com venda antiga de financiamento sem banco/parcela.
+  // Compatibilidade com venda antiga de financiamento (sem banco/parcela e com banco legado de 150 chars em JSON × payments cru).
   const legacySale = {
     customerId: "cliente-legado",
     cpf: "52998224725",
     total: 50000,
     payments: [{ method: "financiamento" as const, amount: 40000, downPayment: 10000, installments: 24 }],
   };
-  assert.equal(matchesSaleDocumentSnapshot(legacySale, legacySale), true);
+  assert.equal(matchesSaleDocumentSnapshot(JSON.parse(JSON.stringify(legacySale)), legacySale), true);
+
+  const longLegacyBank = `Banco Legado ${"X".repeat(137)}`;
+  assert.equal(longLegacyBank.length, 150);
+  const longBankSnapshot = JSON.parse(JSON.stringify({
+    customerId: "cliente-legado-150",
+    cpf: "52998224725",
+    total: 50000,
+    payments: [{ method: "financiamento", amount: 50000, bank: longLegacyBank, installments: 48 }],
+  }));
+  assert.equal(
+    matchesSaleDocumentSnapshot(longBankSnapshot, {
+      customerId: "cliente-legado-150",
+      cpf: "52998224725",
+      total: 50000,
+      payments: [{ method: "financiamento", amount: 50000, bank: longLegacyBank, installments: 48 }],
+    }),
+    true,
+  );
+});
+
+test("reemissão de financiamento: protege contra apagar dados existentes e rejeita preenchimento parcial no legado", () => {
+  assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, installments: 48 }]), false);
+  assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, bank: "Santander" }]), true);
+  assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, installmentAmount: 1500 }]), true);
+
+  // Contrato anterior tinha banco/parcela: não pode apagar nenhum dos dois.
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, true) ?? "", /banco/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, true) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "A", installmentAmount: 1500, installments: 48 }, true) ?? "", /mínimo 2/i);
+  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, true), null);
+
+  // Contrato legado sem banco/parcela: aceita ausência total, mas rejeita parcial.
+  assert.equal(validateReissueFinancingPayment({ bank: "", installmentAmount: 0, installments: 48 }, false), null);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, false) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, false) ?? "", /banco/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 12.5 }, false) ?? "", /1 a 120/i);
+  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, false), null);
+});
+
+test("guarda de público: src/app público e src/components/site não referenciam installmentAmount nem administrator", () => {
+  const root = process.cwd();
+  const publicDirs = [path.join(root, "src/app"), path.join(root, "src/components/site")];
+  const excludedPrefixes = [path.join(root, "src/app/admin"), path.join(root, "src/app/api/admin")];
+  const hits: string[] = [];
+
+  function walk(dir: string) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (excludedPrefixes.some((prefix) => fullPath === prefix || fullPath.startsWith(`${prefix}${path.sep}`))) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!/\.(ts|tsx|js|jsx)$/.test(entry.name)) continue;
+      const content = readFileSync(fullPath, "utf8");
+      if (/\b(installmentAmount|administrator)\b/.test(content)) {
+        hits.push(path.relative(root, fullPath));
+      }
+    }
+  }
+
+  for (const dir of publicDirs) walk(dir);
+  assert.deepEqual(hits, [], `arquivos públicos não podem referenciar installmentAmount/administrator: ${hits.join(", ")}`);
 });

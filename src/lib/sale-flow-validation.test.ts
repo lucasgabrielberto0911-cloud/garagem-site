@@ -77,28 +77,48 @@ test("etapa 1: pagamento — total, forma, campos da forma e soma com diferença
   );
 });
 
-test("financiamento exige banco, parcelas e valor da parcela e soma entrada adicional ao financiado", () => {
-  assert.match(
+test("financiamento exige banco (2 a 120 chars), parcelas inteiras (1 a 120) e valor da parcela e soma entrada adicional ao financiado", () => {
+  assert.equal(
     stage(SALE_STAGE.payment, {
       payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48, installmentAmount: 1150 }],
-    }) ?? "",
-    /banco/i,
+    }),
+    "Financiamento: informe o banco (mínimo 2 caracteres).",
   );
-  assert.match(
+  assert.equal(
     stage(SALE_STAGE.payment, {
-      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installmentAmount: 1150 }],
-    }) ?? "",
-    /número de parcelas/i,
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "A", installments: 48, installmentAmount: 1150 }],
+    }),
+    "Financiamento: informe o banco (mínimo 2 caracteres).",
   );
-  assert.match(
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "B".repeat(121), installments: 48, installmentAmount: 1150 }],
+    }),
+    "Financiamento: informe o banco com até 120 caracteres.",
+  );
+  for (const invalidInstallments of [undefined, 0, -5, 12.5, 121]) {
+    assert.equal(
+      stage(SALE_STAGE.payment, {
+        payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: invalidInstallments, installmentAmount: 1150 }],
+      }),
+      "Financiamento: informe o número de parcelas (inteiro de 1 a 120).",
+    );
+  }
+  assert.equal(
     stage(SALE_STAGE.payment, {
       payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48 }],
-    }) ?? "",
-    /valor da parcela/i,
+    }),
+    "Financiamento: informe o valor da parcela.",
   );
   assert.equal(
     stage(SALE_STAGE.payment, {
       payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48, installmentAmount: 1150 }],
+    }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 50000, bank: "BV", installments: 120, installmentAmount: 850 }],
     }),
     null,
   );

@@ -38,8 +38,12 @@ test("soma, total e veículo", () => {
 
 test("forma de pagamento repetida e incompleta", () => {
   assert.equal(message(parse({ payments: [{ method: "pix", amount: 25000 }, { method: "pix", amount: 25000 }] })), "Selecione cada forma de pagamento uma única vez.");
-  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000 }] })), "Financiamento: informe o banco.");
-  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander" }] })), "Financiamento: informe o número de parcelas.");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000 }] })), "Financiamento: informe o banco (mínimo 2 caracteres).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "A", installments: 48, installmentAmount: 1200 }] })), "Financiamento: informe o banco (mínimo 2 caracteres).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "B".repeat(121), installments: 48, installmentAmount: 1200 }] })), "Financiamento: informe o banco com até 120 caracteres.");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander" }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 12.5, installmentAmount: 1200 }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 121, installmentAmount: 1200 }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
   assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 48 }] })), "Financiamento: informe o valor da parcela.");
   assert.ok(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 48, installmentAmount: 1450.5 }] }).ok);
   assert.equal(message(parse({ payments: [{ method: "cartao", amount: 50000 }] })), "Complete os campos da forma de pagamento selecionada.");
