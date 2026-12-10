@@ -1,4 +1,5 @@
 import { formatAdminMoney as formatCurrencyBRL } from "@/lib/admin-money";
+import { businessMonthLabel } from "@/lib/admin-date";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SalesManager } from "@/components/admin/SalesManager";
@@ -8,6 +9,7 @@ import {
   adminStatGrid,
 } from "@/components/admin/ui";
 import {
+  getAdminMonthSalesForGoal,
   getAdminSalesPage,
   getAdminSalesTotals,
   parseSalesPeriod,
@@ -15,7 +17,7 @@ import {
 import { getSession } from "@/lib/auth";
 import { normalizeSalesQuery } from "@/lib/admin-sales-search";
 import { DashboardSalesGoal } from "@/components/admin/DashboardSalesGoal";
-import { computeMonthlySalesGoal, computeSalesLeaderboard } from "@/lib/sales-goals";
+import { computeMonthlyGoalAndLeaderboard } from "@/lib/sales-goals";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +36,8 @@ export default async function VendasPage({
   if (!session) redirect("/admin/login");
 
   const params = await searchParams;
-  const first = (value?: string | string[]) => Array.isArray(value) ? value[0] : value;
+  const first = (value?: string | string[]) =>
+    Array.isArray(value) ? value[0] : value;
   const periodParam = first(params.period);
   const vehicleId = first(params.vehicle);
   const saleId = first(params.venda);
@@ -43,16 +46,22 @@ export default async function VendasPage({
     contratoParam !== undefined &&
     contratoParam !== "0" &&
     contratoParam.toLowerCase() !== "false";
-  if (vehicleId && !saleId) redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
+  if (vehicleId && !saleId)
+    redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
   const query = normalizeSalesQuery(first(params.q));
   const period = parseSalesPeriod(periodParam);
+  const now = new Date();
 
-  const [list, totals, monthTotals] = await Promise.all([
+  const [list, totals, monthSales] = await Promise.all([
     getAdminSalesPage({ page: 1, period, q: query, id: saleId }),
     getAdminSalesTotals(period),
-    period === "month" ? Promise.resolve(null) : getAdminSalesTotals("month"),
+    getAdminMonthSalesForGoal(now),
   ]);
-  const goalTotals = monthTotals ?? totals;
+
+  const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard(
+    monthSales,
+    { now },
+  );
   const revenue = totals.revenue;
   const count = totals.count;
   const knownProfit = totals.profit;
@@ -67,32 +76,45 @@ export default async function VendasPage({
           : `Últimos ${period} dias`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <AdminPageHeader
         title="Vendas"
-        subtitle="Acompanhe e edite vendas. Para um novo negócio do estoque, use o fluxo integrado."
+        subtitle="Acompanhe vendas, margens e documentos. Para vender um carro do estoque, use Iniciar venda."
       />
 
-      <p className="text-xs text-muted">
-        Indicadores: {label}.{query ? " A busca filtra a lista e a exportação; os indicadores mostram todo o período." : ""} Consignados contam no faturamento, sem
-        apuração de lucro.
-      </p>
-      <section className={adminStatGrid}>
-        <StatCard label="Vendas registradas" value={count} />
-        <StatCard
-          label="Faturamento no período"
-          value={formatCurrencyBRL(revenue)}
-          tone={revenue > 0 ? "success" : "default"}
-        />
-        <StatCard
-          label="Ticket médio"
-          value={count > 0 ? formatCurrencyBRL(revenue / count) : "—"}
-        />
-        <StatCard
-          label="Lucro apurado"
-          value={knownProfitCount ? formatCurrencyBRL(knownProfit) : "—"}
-          hint={`${knownProfitCount} venda(s) com base completa · ${totals.incomplete} sem compra informada`}
-        />
+      <section aria-label="Indicadores do período" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p>
+            Período dos indicadores:{" "}
+            <span className="font-medium text-cream">{label}</span>
+            {query ? " (busca filtra apenas a lista e o CSV)" : ""} · Consignados entram no faturamento sem lucro.
+          </p>
+          {saleId ? (
+            <Link
+              href="/admin/vendas"
+              className="inline-flex min-h-[44px] items-center text-xs font-medium text-cream underline underline-offset-4 hover:text-brand"
+            >
+              Voltar a todas as vendas
+            </Link>
+          ) : null}
+        </div>
+        <div className={adminStatGrid}>
+          <StatCard label="Vendas registradas" value={count} />
+          <StatCard
+            label={`Faturamento (${label.toLowerCase()})`}
+            value={formatCurrencyBRL(revenue)}
+            tone={revenue > 0 ? "success" : "default"}
+          />
+          <StatCard
+            label="Ticket médio"
+            value={count > 0 ? formatCurrencyBRL(revenue / count) : "—"}
+          />
+          <StatCard
+            label="Lucro apurado"
+            value={knownProfitCount ? formatCurrencyBRL(knownProfit) : "—"}
+            hint={`${knownProfitCount} com compra · ${totals.incomplete} sem compra`}
+          />
+        </div>
       </section>
 
       {totals.reviewCount > 0 ? (
@@ -104,14 +126,13 @@ export default async function VendasPage({
           Confira os lançamentos; nenhum valor foi alterado automaticamente.
         </p>
       ) : null}
-      {saleId ? <Link href="/admin/vendas" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Voltar a todas as vendas</Link> : null}
 
       <DashboardSalesGoal
-        salesGoal={computeMonthlySalesGoal({
-          salesCount: goalTotals.count,
-          salesRevenue: goalTotals.revenue,
-        })}
-        leaderboard={computeSalesLeaderboard(list.sales)}
+        salesGoal={salesGoal}
+        leaderboard={leaderboard}
+        monthLabel={businessMonthLabel(now)}
+        listPeriod={period}
+        listScopeLabel={label}
       />
 
       <SalesManager

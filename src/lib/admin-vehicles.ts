@@ -1,7 +1,7 @@
 import { PARKED_MIN_DAYS, parkedCutoffDate } from "@/lib/admin-parados";
 import { customerSearchWhere } from "@/lib/admin-customer-search";
 import { salesSearchWhere } from "@/lib/admin-sales-search";
-import { businessPeriodStart } from "@/lib/admin-date";
+import { businessNextMonthStart, businessPeriodStart } from "@/lib/admin-date";
 import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { ADMIN_DATA_TAG } from "@/lib/admin-cache";
@@ -30,11 +30,15 @@ export function parseSalesPeriod(value?: string | null): SalesPeriod {
   return "all";
 }
 
-export function salesPeriodWhere(period: SalesPeriod) {
+export function salesPeriodWhere(period: SalesPeriod, now = new Date()) {
   if (period === "all") return {};
-  const now = new Date();
   if (period === "month") {
-    return { saleDate: { gte: businessPeriodStart("month", now) } };
+    return {
+      saleDate: {
+        gte: businessPeriodStart("month", now),
+        lt: businessNextMonthStart(now),
+      },
+    };
   }
   if (period === "year") {
     return { saleDate: { gte: businessPeriodStart("year", now) } };
@@ -706,12 +710,38 @@ export async function searchCustomers(options?: { q?: string; take?: number }) {
   }) as Promise<CustomerSearchRecord[]>;
 }
 
+/**
+ * Fonte única das vendas do mês atual para Meta & Placar (`/admin/vendas`).
+ * Usa a janela `[início do mês, início do próximo)` no fuso do negócio, sem paginação
+ * nem busca, e seleciona apenas os campos necessários (sem placa, CPF ou telefone).
+ */
+export async function getAdminMonthSalesForGoal(now = new Date()) {
+  const start = businessPeriodStart("month", now);
+  const end = businessNextMonthStart(now);
+  return prisma.sale.findMany({
+    where: { saleDate: { gte: start, lt: end } },
+    select: {
+      id: true,
+      salePrice: true,
+      saleDate: true,
+      notes: true,
+    },
+  });
+}
+
 export async function getAdminSalesTotals(period: SalesPeriod) {
   const where = salesPeriodWhere(period);
   const start = "saleDate" in where ? where.saleDate?.gte : null;
-  const filter = start
-    ? Prisma.sql`WHERE s."saleDate" >= ${start}`
-    : Prisma.empty;
+  const end =
+    "saleDate" in where && where.saleDate && "lt" in where.saleDate
+      ? where.saleDate.lt
+      : null;
+  const filter =
+    start && end
+      ? Prisma.sql`WHERE s."saleDate" >= ${start} AND s."saleDate" < ${end}`
+      : start
+        ? Prisma.sql`WHERE s."saleDate" >= ${start}`
+        : Prisma.empty;
   const [row] = await prisma.$queryRaw<
     Array<{
       count: number;

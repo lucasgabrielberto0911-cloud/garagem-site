@@ -1,7 +1,17 @@
 /**
  * Regras de metas mensais e placar com comissões de vendas.
  * Totalmente testável e desacoplado de banco direto.
+ *
+ * Regra de comissão adotada no placar do mês:
+ * 1. Venda com comissão informada (`commission` ou tag `[comissao: X]` em `notes`):
+ *    usa o valor informado (inclusive R$ 0).
+ * 2. Venda com vendedor identificado (`sellerName` ou tag `[vendedor: X]` em `notes`)
+ *    e sem comissão explícita: aplica `DEFAULT_COMMISSION_RATE` (1,5%) sobre `salePrice`.
+ * 3. Venda sem vendedor e sem comissão explícita: comissão = R$ 0 (nunca gera comissão
+ *    "fantasma") e fica agrupada fora do ranking em `unassigned` ("Sem vendedor").
  */
+
+import { businessNextMonthStart, businessPeriodStart } from "@/lib/admin-date";
 
 export const DEFAULT_SALES_GOAL_UNITS = 10;
 export const DEFAULT_SALES_GOAL_REVENUE = 500_000;
@@ -34,9 +44,18 @@ export type SellerPerformance = {
   commission: number;
 };
 
+export type UnassignedSalesSummary = {
+  count: number;
+  revenue: number;
+  commission: number;
+};
+
 export type SalesLeaderboard = {
   totalCommission: number;
+  totalCount: number;
+  totalRevenue: number;
   leaderboard: SellerPerformance[];
+  unassigned: UnassignedSalesSummary;
 };
 
 export type SaleRecordInput = {
@@ -47,6 +66,10 @@ export type SaleRecordInput = {
   notes?: string | null;
   saleDate?: Date | string;
 };
+
+function roundCents(value: number): number {
+  return Math.round(value * 100) / 100;
+}
 
 export function getDaysRemainingInMonth(now = new Date()): number {
   const year = now.getFullYear();
@@ -74,7 +97,7 @@ export function computeMonthlySalesGoal(input: {
       : DEFAULT_SALES_GOAL_REVENUE;
 
   const monthCount = Math.max(0, input.salesCount);
-  const monthRevenue = Math.max(0, input.salesRevenue);
+  const monthRevenue = Math.max(0, roundCents(input.salesRevenue));
 
   const unitsPercent = Math.min(
     100,
@@ -86,7 +109,7 @@ export function computeMonthlySalesGoal(input: {
   );
 
   const unitsRemaining = Math.max(0, goalUnits - monthCount);
-  const revenueRemaining = Math.max(0, goalRevenue - monthRevenue);
+  const revenueRemaining = Math.max(0, roundCents(goalRevenue - monthRevenue));
 
   const daysRemaining = getDaysRemainingInMonth(input.now ?? new Date());
   const paceNeededPerDay =
@@ -109,12 +132,19 @@ export function computeMonthlySalesGoal(input: {
   };
 }
 
-const SELLER_NOTE_REGEX = /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/i;
+const SELLER_NOTE_REGEX =
+  /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/i;
 
-export function extractSaleSeller(sale: {
+/** Remove a tag interna `[vendedor: ... | comissao: ...]` das observações para exibição limpa. */
+export function cleanSaleNotes(notes?: string | null): string {
+  return (notes ?? "").replace(SELLER_NOTE_REGEX, "").trim();
+}
+
+/** Retorna o nome do vendedor identificado ou `null` quando não há vendedor informado. */
+export function extractSaleSellerOrNull(sale: {
   sellerName?: string | null;
   notes?: string | null;
-}): string {
+}): string | null {
   if (sale.sellerName && sale.sellerName.trim()) {
     return sale.sellerName.trim();
   }
@@ -124,17 +154,51 @@ export function extractSaleSeller(sale: {
       return match[1].trim();
     }
   }
-  return "Geral";
+  return null;
+}
+
+export function extractSaleSeller(sale: {
+  sellerName?: string | null;
+  notes?: string | null;
+}): string {
+  return extractSaleSellerOrNull(sale) ?? "Geral";
 }
 
 /** Só há comissão a mostrar quando a venda tem vendedor ou valor informado (sem o 1,5% "fantasma"). */
 export function hasSaleCommission(sale: {
+  sellerName?: string | null;
   commission?: number | null;
   notes?: string | null;
 }): boolean {
   if (sale.commission != null) return true;
+  if (sale.sellerName && sale.sellerName.trim()) return true;
   const match = sale.notes?.match(SELLER_NOTE_REGEX);
   return Boolean(match);
+}
+
+/** Retorna apenas a comissão explicitamente informada (campo ou tag `comissao:`), ou `null`. */
+export function extractSaleExplicitCommission(sale: {
+  commission?: number | null;
+  notes?: string | null;
+}): number | null {
+  if (
+    sale.commission != null &&
+    Number.isFinite(sale.commission) &&
+    sale.commission >= 0
+  ) {
+    return roundCents(sale.commission);
+  }
+  if (sale.notes) {
+    const match = sale.notes.match(SELLER_NOTE_REGEX);
+    const rawComm = match?.[2] ?? match?.[3];
+    if (rawComm) {
+      const parsed = Number(rawComm.replace(/[^\d.,]/g, "").replace(",", "."));
+      if (Number.isFinite(parsed) && parsed >= 0) {
+        return roundCents(parsed);
+      }
+    }
+  }
+  return null;
 }
 
 export function extractSaleCommission(
@@ -145,25 +209,31 @@ export function extractSaleCommission(
   },
   defaultRate = DEFAULT_COMMISSION_RATE,
 ): number {
-  if (
-    sale.commission != null &&
-    Number.isFinite(sale.commission) &&
-    sale.commission >= 0
-  ) {
-    return Math.round(sale.commission * 100) / 100;
-  }
-  if (sale.notes) {
-    const match = sale.notes.match(SELLER_NOTE_REGEX);
-    const rawComm = match?.[2] ?? match?.[3];
-    if (rawComm) {
-      const parsed = Number(rawComm.replace(/[^\d.,]/g, "").replace(",", "."));
-      if (Number.isFinite(parsed) && parsed >= 0) {
-        return Math.round(parsed * 100) / 100;
-      }
-    }
-  }
+  const explicit = extractSaleExplicitCommission(sale);
+  if (explicit !== null) return explicit;
   const calc = sale.salePrice * (defaultRate / 100);
-  return Math.round(calc * 100) / 100;
+  return roundCents(calc);
+}
+
+/**
+ * Comissão real contabilizada no placar:
+ * - Comissão explícita (campo ou tag `comissao:`): usa o valor informado.
+ * - Vendedor identificado sem comissão explícita: aplica `defaultRate` (1,5%).
+ * - Sem vendedor e sem comissão explícita: retorna 0 (evita comissão fantasma).
+ */
+export function extractSaleRealCommission(
+  sale: {
+    salePrice: number;
+    sellerName?: string | null;
+    commission?: number | null;
+    notes?: string | null;
+  },
+  defaultRate = DEFAULT_COMMISSION_RATE,
+): number {
+  const explicit = extractSaleExplicitCommission(sale);
+  if (explicit !== null) return explicit;
+  if (!extractSaleSellerOrNull(sale)) return 0;
+  return roundCents(sale.salePrice * (defaultRate / 100));
 }
 
 export function formatSaleNotes(
@@ -171,9 +241,7 @@ export function formatSaleNotes(
   sellerName?: string | null,
   commission?: number | null,
 ): string | null {
-  const base = (cleanNotes ?? "")
-    .replace(SELLER_NOTE_REGEX, "")
-    .trim();
+  const base = (cleanNotes ?? "").replace(SELLER_NOTE_REGEX, "").trim();
 
   const seller = sellerName?.trim();
   const comm =
@@ -199,12 +267,24 @@ export function computeSalesLeaderboard(
     string,
     { count: number; revenue: number; commission: number }
   >();
+  const unassigned = { count: 0, revenue: 0, commission: 0 };
   let totalCommission = 0;
+  let totalCount = 0;
+  let totalRevenue = 0;
 
   for (const sale of sales) {
-    const seller = extractSaleSeller(sale);
-    const comm = extractSaleCommission(sale, defaultRate);
+    const seller = extractSaleSellerOrNull(sale);
+    const comm = extractSaleRealCommission(sale, defaultRate);
+    totalCount += 1;
+    totalRevenue += sale.salePrice;
     totalCommission += comm;
+
+    if (!seller) {
+      unassigned.count += 1;
+      unassigned.revenue += sale.salePrice;
+      unassigned.commission += comm;
+      continue;
+    }
 
     const current = map.get(seller) ?? { count: 0, revenue: 0, commission: 0 };
     current.count += 1;
@@ -217,16 +297,71 @@ export function computeSalesLeaderboard(
     .map(([seller, data]) => ({
       seller,
       count: data.count,
-      revenue: Math.round(data.revenue * 100) / 100,
-      commission: Math.round(data.commission * 100) / 100,
+      revenue: roundCents(data.revenue),
+      commission: roundCents(data.commission),
     }))
     .sort((a, b) => {
       if (b.count !== a.count) return b.count - a.count;
-      return b.revenue - a.revenue;
+      if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+      return a.seller.localeCompare(b.seller, "pt-BR");
     });
 
   return {
-    totalCommission: Math.round(totalCommission * 100) / 100,
+    totalCommission: roundCents(totalCommission),
+    totalCount,
+    totalRevenue: roundCents(totalRevenue),
     leaderboard,
+    unassigned: {
+      count: unassigned.count,
+      revenue: roundCents(unassigned.revenue),
+      commission: roundCents(unassigned.commission),
+    },
   };
+}
+
+/**
+ * Filtra vendas dentro da janela do mês atual `[início do mês, início do próximo)`
+ * no fuso `America/Sao_Paulo` e calcula Meta e Placar a partir da MESMA lista,
+ * garantindo que contagem e faturamento da meta sempre coincidam com o placar
+ * (vendedores + vendas sem vendedor).
+ */
+export function computeMonthlyGoalAndLeaderboard(
+  sales: SaleRecordInput[],
+  options?: {
+    now?: Date;
+    goalUnits?: number | null;
+    goalRevenue?: number | null;
+    defaultCommissionRate?: number;
+  },
+): {
+  salesGoal: MonthlyGoalProgress;
+  leaderboard: SalesLeaderboard;
+} {
+  const now = options?.now ?? new Date();
+  const monthStart = businessPeriodStart("month", now).getTime();
+  const nextMonthStart = businessNextMonthStart(now).getTime();
+
+  const monthSales = sales.filter((sale) => {
+    if (sale.saleDate === undefined) return true;
+    const ts =
+      sale.saleDate instanceof Date
+        ? sale.saleDate.getTime()
+        : new Date(sale.saleDate).getTime();
+    if (!Number.isFinite(ts)) return false;
+    return ts >= monthStart && ts < nextMonthStart;
+  });
+
+  const leaderboard = computeSalesLeaderboard(
+    monthSales,
+    options?.defaultCommissionRate ?? DEFAULT_COMMISSION_RATE,
+  );
+  const salesGoal = computeMonthlySalesGoal({
+    now,
+    salesCount: leaderboard.totalCount,
+    salesRevenue: leaderboard.totalRevenue,
+    goalUnits: options?.goalUnits,
+    goalRevenue: options?.goalRevenue,
+  });
+
+  return { salesGoal, leaderboard };
 }
