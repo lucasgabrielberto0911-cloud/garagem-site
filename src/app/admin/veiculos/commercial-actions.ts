@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -151,9 +151,10 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
           throw new CommercialError("Carta de crédito: informe uma data prevista de liberação válida.");
         }
         if (isContract && Array.isArray(rawPaymentsList)) {
+          let previousContractFound = false;
           let previousHadFinancingDetails = false;
+          let previousHadFinancingInstallments = false;
           if (
-            vehicle.sale &&
             rawPaymentsList.some(
               (entry) =>
                 entry &&
@@ -162,15 +163,17 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
             )
           ) {
             const previousContractDoc =
-              (await tx.commercialDocument.findFirst({
-                where: {
-                  vehicleId,
-                  kind: "contrato",
-                  snapshot: { path: ["saleId"], equals: vehicle.sale.id },
-                },
-                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-                select: { snapshot: true },
-              })) ??
+              (vehicle.sale
+                ? await tx.commercialDocument.findFirst({
+                    where: {
+                      vehicleId,
+                      kind: "contrato",
+                      snapshot: { path: ["saleId"], equals: vehicle.sale.id },
+                    },
+                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                    select: { snapshot: true },
+                  })
+                : null) ??
               (await tx.commercialDocument.findFirst({
                 where: {
                   vehicleId,
@@ -180,11 +183,13 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
                 orderBy: [{ createdAt: "desc" }, { id: "desc" }],
                 select: { snapshot: true },
               }));
+            previousContractFound = Boolean(previousContractDoc);
             const prevSnapshot = previousContractDoc?.snapshot as { payments?: unknown } | null;
             const prevPayments = prevSnapshot?.payments
               ? parseContractPaymentsJson(JSON.stringify(prevSnapshot.payments))
               : undefined;
             previousHadFinancingDetails = hasFinancingDetails(prevPayments);
+            previousHadFinancingInstallments = hasFinancingInstallments(prevPayments);
           }
 
           for (const entry of rawPaymentsList) {
@@ -207,7 +212,11 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
                   installments: obj.installments,
                   installmentAmount: obj.installmentAmount,
                 },
-                previousHadFinancingDetails,
+                {
+                  hasPreviousContract: previousContractFound,
+                  hadDetails: previousHadFinancingDetails,
+                  hadInstallments: previousHadFinancingInstallments,
+                },
               );
               if (finError) {
                 throw new CommercialError(finError);

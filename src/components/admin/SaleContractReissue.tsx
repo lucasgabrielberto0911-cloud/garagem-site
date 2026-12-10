@@ -11,6 +11,7 @@ import { CustomerSelect } from "@/components/admin/CommercialPanel";
 import { btn, inputClass } from "@/components/admin/ui";
 import {
   hasFinancingDetails,
+  hasFinancingInstallments,
   sanitizeContractPaymentText,
   validateReissueFinancingPayment,
   type ContractPaymentItem,
@@ -198,18 +199,27 @@ export function SaleContractReissue({
       form.getAll("legacyPaymentMethod").map(String),
     );
     if (selectedMethods.has("financiamento")) {
+      const rawInstAmount = String(form.get("legacyInstallmentAmount") ?? "");
+      const parsedInstAmount = parseMoneyBR(rawInstAmount);
+      const rawInstCount = String(
+        form.get("legacyInstallments_financiamento") ?? "",
+      );
+      const parsedInstCount = rawInstCount.trim()
+        ? Number(rawInstCount)
+        : undefined;
       const finError = validateReissueFinancingPayment(
         {
           bank: form.get("legacyBank"),
-          rawInstallmentAmount: String(form.get("legacyInstallmentAmount") ?? ""),
-          installmentAmount:
-            parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
-          rawInstallments: String(
-            form.get("legacyInstallments_financiamento") ?? "",
-          ),
-          installments: Number(form.get("legacyInstallments_financiamento")),
+          rawInstallmentAmount: rawInstAmount,
+          installmentAmount: parsedInstAmount ?? undefined,
+          rawInstallments: rawInstCount,
+          installments: parsedInstCount,
         },
-        hasFinancingDetails(previousPayments),
+        {
+          hasPreviousContract: Boolean(previousContract || hasSaleContract),
+          hadDetails: hasFinancingDetails(previousPayments),
+          hadInstallments: hasFinancingInstallments(previousPayments),
+        },
       );
       if (finError) {
         setMessage(finError);
@@ -240,9 +250,13 @@ export function SaleContractReissue({
         ? {
             bank: sanitizeContractPaymentText(form.get("legacyBank"), 160),
             downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
-            installments: Number(form.get("legacyInstallments_financiamento")),
+            installments: String(
+              form.get("legacyInstallments_financiamento") ?? "",
+            ).trim()
+              ? Number(form.get("legacyInstallments_financiamento"))
+              : undefined,
             installmentAmount:
-              parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
+              parseMoneyBR(form.get("legacyInstallmentAmount")) ?? undefined,
           }
         : {}),
       ...(id === "carta_credito"

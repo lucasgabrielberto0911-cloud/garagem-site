@@ -5,24 +5,34 @@ import {
   type ContractPaymentItem,
 } from "./admin-commercial";
 
-const CPF_PUNCTUATED_RE = /(?<!\d)\d{3}\.\d{3}\.\d{3}[-.]\d{2}(?!\d)/g;
-const BR_PHONE_PARENS_RE = /(?:\+?55[\s-]*)?\(0?\d{2}\)\s*(?:9\s*)?\d{4}[\s.-]?\d{4}(?!\d)/g;
-const BR_PHONE_DDD_RE = /(?<!\d)(?:\+?55[\s-]+)?0?\d{2}[\s-]+(?:9\s*)?\d{4}[\s.-]?\d{4}(?!\d)/g;
-const BR_PHONE_LOCAL_RE = /(?<!\d)(?:9\s*)?\d{4}-\d{4}(?!\d)/g;
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const CPF_RE = /(?<!\d)\d{3}[.\s]\d{3}[.\s]\d{3}[.\s-]\d{2}(?!\d)/g;
+const BR_PHONE_PARENS_RE = /(?:\+?55[\s.-]*)?\(0?\d{2}\)\s*(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_DDD_RE = /(?<!\d)(?:\+?55[\s.-]+)?0?\d{2}[\s.-]+(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_DDD_GLUED_RE = /(?<!\d)(?:\+?55)?0?\d{2}9?\d{4}[.-]\d{4}(?!\d)/g;
+const BR_PHONE_LOCAL_RE = /(?<!\d)(?:9[\s.-]?)?\d{4}[.-]\d{4}(?!\d)/g;
 const BR_PHONE_INTL_PLAIN_RE = /(?<!\d)\+55\d{10,11}(?!\d)/g;
+const RG_LABELED_RE = /\b[Rr][Gg]\b\s*(?:[:nº°.-]+\s*)?(?:[A-Z]{2}[\s.-]+)?\d(?:[\d.-]|\s(?=\d)){3,14}[\dxX]?(?!\d)/g;
+const RG_UNLABELED_RE = /(?<!\d)\d{1,2}\.?\d{3}\.?\d{3}-?[\dxX](?![\dA-Za-z])(?!,\d)|(?<!\d)\d{2}\.\d{3}\.\d{3}(?!\d)(?!,\d)/g;
+const CEP_RE = /(?<!\d)\d{2}\.?\d{3}-?\d{3}(?!\d)(?!,\d)/g;
 const LONG_DIGITS_RE = /(?<!\d)\d{9,}(?!\d)/g;
 
 /**
- * Mascara padrões de CPF, telefone brasileiro e sequências longas de dígitos (≥ 9)
+ * Mascara padrões de CPF, RG, CEP, e-mail, telefone brasileiro e sequências longas de dígitos (≥ 9)
  * apenas na cópia salva em rascunho; o contrato/snapshot guarda o texto original digitado.
  */
 export function maskDraftConditions(value: string): string {
   return value
-    .replace(CPF_PUNCTUATED_RE, "[removido]")
+    .replace(EMAIL_RE, "[removido]")
+    .replace(CPF_RE, "[removido]")
     .replace(BR_PHONE_PARENS_RE, "[removido]")
     .replace(BR_PHONE_DDD_RE, "[removido]")
+    .replace(BR_PHONE_DDD_GLUED_RE, "[removido]")
     .replace(BR_PHONE_LOCAL_RE, "[removido]")
     .replace(BR_PHONE_INTL_PLAIN_RE, "[removido]")
+    .replace(RG_LABELED_RE, "[removido]")
+    .replace(RG_UNLABELED_RE, "[removido]")
+    .replace(CEP_RE, "[removido]")
     .replace(LONG_DIGITS_RE, "[removido]");
 }
 

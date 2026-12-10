@@ -33,12 +33,12 @@ export type ContractPaymentItem = {
 const ISO_CIVIL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SUMMARY_MAX = 200;
 
-/** Colapsa espaços/quebras de linha em um espaço, remove caracteres de controle e aplica trim/limite. */
+/** Remove caracteres de formato/bidi, troca controles/quebras por espaço, colapsa espaços e aplica trim/limite. */
 export function sanitizeContractPaymentText(value: unknown, maxLength: number): string {
   if (typeof value !== "string") return "";
   return value
-    .replace(/[\r\n\t\u2028\u2029]+/g, " ")
-    .replace(/\p{Cc}+/gu, "")
+    .replace(/\p{Cf}+/gu, "")
+    .replace(/[\r\n\t\u2028\u2029\p{Cc}]+/gu, " ")
     .replace(/\s+/g, " ")
     .trim()
     .slice(0, maxLength);
@@ -87,10 +87,35 @@ export function hasFinancingDetails(payments: ContractPaymentItem[] | undefined)
   );
 }
 
+/** Indica se a lista de pagamentos possui financiamento com número de parcelas preenchido. */
+export function hasFinancingInstallments(payments: ContractPaymentItem[] | undefined): boolean {
+  return Boolean(
+    payments?.some(
+      (item) =>
+        item.method === "financiamento" &&
+        typeof item.installments === "number" &&
+        Number.isInteger(item.installments) &&
+        item.installments > 0,
+    ),
+  );
+}
+
+export type ReissueFinancingPrevious = {
+  /** True se já existe contrato anterior (reemissão); false quando é o primeiro contrato manual. */
+  hasPreviousContract?: boolean;
+  /** True se o contrato anterior tinha banco e/ou valor da parcela preenchidos. */
+  hadDetails: boolean;
+  /** True se o contrato anterior tinha número de parcelas preenchido. */
+  hadInstallments?: boolean;
+};
+
 /**
- * Valida financiamento na reemissão de contrato:
- * - Se o contrato anterior tinha banco e/ou valor da parcela, exige ambos preenchidos.
- * - Se o legado não tinha nenhum dos dois, aceita ausência total mas rejeita preenchimento parcial.
+ * Valida financiamento na emissão/reemissão de contrato:
+ * - Sem contrato anterior (primeiro contrato manual): aplica `validateNewFinancingPayment` (banco, parcelas e valor da parcela).
+ * - Reemissão cujo contrato anterior tinha banco/parcela: exige banco e valor da parcela.
+ * - Reemissão cujo contrato anterior tinha número de parcelas: não permite apagar/zerar as parcelas.
+ * - Reemissão de contrato legado sem banco/parcela: aceita ausência total, mas rejeita preenchimento parcial.
+ * - Exige tipos numéricos estritos para valores enviados diretamente em JSON (rejeita string/boolean).
  */
 export function validateReissueFinancingPayment(
   raw: {
@@ -100,34 +125,94 @@ export function validateReissueFinancingPayment(
     rawInstallmentAmount?: string;
     rawInstallments?: string;
   },
-  previousHadDetails: boolean,
+  previous: boolean | ReissueFinancingPrevious,
 ): string | null {
+  const opts: Required<ReissueFinancingPrevious> =
+    typeof previous === "boolean"
+      ? { hasPreviousContract: true, hadDetails: previous, hadInstallments: false }
+      : {
+          hasPreviousContract: previous.hasPreviousContract ?? true,
+          hadDetails: previous.hadDetails,
+          hadInstallments: previous.hadInstallments ?? false,
+        };
+
+  if (raw.bank !== undefined && raw.bank !== null && typeof raw.bank !== "string") {
+    return "Financiamento: informe o banco (mínimo 2 caracteres).";
+  }
   const bank = sanitizeContractPaymentText(raw.bank, 160);
   const hasBank = bank.length > 0;
-  const rawInstallmentText = raw.rawInstallmentAmount?.trim();
-  const installmentAmountNum =
-    typeof raw.installmentAmount === "number"
-      ? raw.installmentAmount
-      : raw.installmentAmount === undefined || raw.installmentAmount === null || raw.installmentAmount === ""
-        ? 0
-        : Number(raw.installmentAmount);
-  const hasInstallmentAmount =
-    Number.isFinite(installmentAmountNum) && installmentAmountNum > 0;
 
-  if (rawInstallmentText && !hasInstallmentAmount) {
-    return "Financiamento: informe um valor da parcela válido maior que zero.";
-  }
-  if (
-    raw.installmentAmount !== undefined &&
-    raw.installmentAmount !== null &&
-    raw.installmentAmount !== "" &&
-    raw.installmentAmount !== 0 &&
-    !hasInstallmentAmount
-  ) {
-    return "Financiamento: informe um valor da parcela válido maior que zero.";
+  let installmentAmountNum: number | undefined;
+  let hasInstallmentAmount = false;
+  if (raw.rawInstallmentAmount !== undefined) {
+    const rawInstallmentText = raw.rawInstallmentAmount.trim();
+    if (rawInstallmentText !== "") {
+      if (
+        typeof raw.installmentAmount !== "number" ||
+        !Number.isFinite(raw.installmentAmount) ||
+        raw.installmentAmount <= 0
+      ) {
+        return "Financiamento: informe um valor da parcela válido maior que zero.";
+      }
+      installmentAmountNum = raw.installmentAmount;
+      hasInstallmentAmount = true;
+    }
+  } else if (raw.installmentAmount !== undefined && raw.installmentAmount !== null) {
+    if (
+      typeof raw.installmentAmount !== "number" ||
+      !Number.isFinite(raw.installmentAmount) ||
+      raw.installmentAmount < 0
+    ) {
+      return "Financiamento: informe um valor da parcela válido maior que zero.";
+    }
+    if (raw.installmentAmount > 0) {
+      installmentAmountNum = raw.installmentAmount;
+      hasInstallmentAmount = true;
+    }
   }
 
-  if (previousHadDetails) {
+  let installmentsNum: number | undefined;
+  let hasInstallments = false;
+  if (raw.rawInstallments !== undefined) {
+    const rawInstText = raw.rawInstallments.trim();
+    if (rawInstText !== "") {
+      if (
+        typeof raw.installments !== "number" ||
+        !Number.isInteger(raw.installments) ||
+        raw.installments < 1 ||
+        raw.installments > 120
+      ) {
+        return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
+      }
+      installmentsNum = raw.installments;
+      hasInstallments = true;
+    }
+  } else if (raw.installments !== undefined && raw.installments !== null) {
+    if (typeof raw.installments !== "number") {
+      return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
+    }
+    if (raw.installments !== 0) {
+      if (
+        !Number.isInteger(raw.installments) ||
+        raw.installments < 1 ||
+        raw.installments > 120
+      ) {
+        return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
+      }
+      installmentsNum = raw.installments;
+      hasInstallments = true;
+    }
+  }
+
+  if (!opts.hasPreviousContract) {
+    return validateNewFinancingPayment({
+      bank,
+      installments: hasInstallments ? installmentsNum : undefined,
+      installmentAmount: hasInstallmentAmount ? installmentAmountNum : undefined,
+    });
+  }
+
+  if (opts.hadDetails) {
     if (!hasBank) {
       return "Financiamento: informe o banco (não é possível apagar os dados do financiamento na reemissão).";
     }
@@ -149,19 +234,8 @@ export function validateReissueFinancingPayment(
     }
   }
 
-  const rawInstText = raw.rawInstallments?.trim();
-  const hasRawInst =
-    rawInstText !== undefined
-      ? rawInstText !== ""
-      : raw.installments !== undefined &&
-        raw.installments !== null &&
-        raw.installments !== "" &&
-        raw.installments !== 0;
-  if (hasRawInst) {
-    const inst = Number(rawInstText ?? raw.installments);
-    if (!Number.isInteger(inst) || inst < 1 || inst > 120) {
-      return "Financiamento: informe o número de parcelas (inteiro de 1 a 120).";
-    }
+  if (opts.hadInstallments && !hasInstallments) {
+    return "Financiamento: informe o número de parcelas (não é possível apagar as parcelas do financiamento na reemissão).";
   }
 
   return null;

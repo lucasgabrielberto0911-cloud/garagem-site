@@ -961,7 +961,7 @@ export function PaymentStage({
         </label>
         <p id={conditionsHintId} className="mt-1 text-xs text-muted">
           Combinados que ficam no contrato: carta de crédito, prazos, o que o
-          cliente leva. Não digite CPF, telefone ou endereço do cliente aqui.
+          cliente leva. Não digite CPF, RG, telefone ou endereço do cliente aqui.
         </p>
         <textarea
           id={conditionsId}

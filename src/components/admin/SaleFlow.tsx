@@ -45,6 +45,183 @@ import {
   type ContractPaymentMethod,
 } from "@/lib/admin-commercial";
 
+type PendingFocusRequest = {
+  id: number;
+  section?: "vehicle" | "customer" | "payment";
+  fieldKey?: MissingContractField["key"] | "conditions";
+  problemMessage?: string;
+  paymentsSnapshot?: ContractPaymentItem[];
+};
+
+function focusAndReveal(target: HTMLElement | null | undefined): boolean {
+  if (!target || typeof target.focus !== "function") return false;
+  target.focus({ preventScroll: true });
+  if (typeof target.scrollIntoView === "function") {
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+  return document.activeElement === target;
+}
+
+function resolveAndFocusProblem(
+  container: HTMLElement | null,
+  errorEl: HTMLElement | null,
+  message: string,
+  payments: ContractPaymentItem[],
+) {
+  if (message.startsWith("Escolha o veículo")) {
+    const vehicleTarget = container?.querySelector<HTMLElement>(
+      '[data-sale-section="vehicle"] [role="combobox"]',
+    );
+    if (focusAndReveal(vehicleTarget)) return;
+  }
+  if (
+    message.startsWith("Busque um cliente") ||
+    message.startsWith("A reserva ativa")
+  ) {
+    const customerTarget =
+      container?.querySelector<HTMLElement>(
+        '[data-sale-section="customer"] [role="combobox"]',
+      ) ??
+      container?.querySelector<HTMLElement>(
+        '[data-sale-section="customer"] input:not([type=hidden])',
+      );
+    if (focusAndReveal(customerTarget)) return;
+  }
+  if (/condições/i.test(message)) {
+    const conditionsTarget = container?.querySelector<HTMLElement>(
+      '[data-sale-field="conditions"]',
+    );
+    if (focusAndReveal(conditionsTarget)) return;
+  }
+
+  let label = /nome/i.test(message)
+    ? "Nome"
+    : /telefone/i.test(message)
+      ? "Telefone"
+      : /CPF/.test(message)
+        ? "CPF"
+        : /comissão/i.test(message)
+          ? "Comissão"
+          : "";
+  let scope: HTMLElement | null = container;
+
+  if (message.startsWith("Financiamento:")) {
+    scope =
+      container?.querySelector<HTMLElement>(
+        '[data-sale-payment="financiamento"]',
+      ) ?? container;
+    if (/banco/i.test(message)) label = "Banco";
+    else if (/valor da parcela/i.test(message)) label = "Valor da parcela";
+    else if (/valor financiado/i.test(message)) label = "Valor financiado";
+    else label = "Número de parcelas";
+  } else if (message.startsWith("Carta de crédito:")) {
+    scope =
+      container?.querySelector<HTMLElement>(
+        '[data-sale-payment="carta_credito"]',
+      ) ?? container;
+    if (/data/i.test(message)) label = "Data prevista de liberação";
+    else if (/valor/i.test(message)) label = "Valor";
+    else label = "Administradora";
+  } else if (message.startsWith("Cartão:")) {
+    scope =
+      container?.querySelector<HTMLElement>('[data-sale-payment="cartao"]') ??
+      container;
+    label = "Parcelas";
+  } else if (message.startsWith("Troca:")) {
+    scope =
+      container?.querySelector<HTMLElement>('[data-sale-payment="troca"]') ??
+      container;
+    label = payments.find((p) => p.method === "troca")?.tradeVehicle?.trim()
+      ? "Placa"
+      : "Veículo/descrição";
+  } else if (message.startsWith("Complete os campos")) {
+    const incompleteTrade = payments.find(
+      (p) =>
+        p.method === "troca" &&
+        (!p.tradeVehicle?.trim() || !p.tradePlate?.trim()),
+    );
+    const incompleteCard = payments.find(
+      (p) => p.method === "cartao" && !p.installments,
+    );
+    const emptyAmount = payments.find((p) => p.amount <= 0);
+    if (incompleteTrade) {
+      scope =
+        container?.querySelector<HTMLElement>('[data-sale-payment="troca"]') ??
+        container;
+      label = incompleteTrade.tradeVehicle?.trim()
+        ? "Placa"
+        : "Veículo/descrição";
+    } else if (incompleteCard) {
+      scope =
+        container?.querySelector<HTMLElement>('[data-sale-payment="cartao"]') ??
+        container;
+      label = "Parcelas";
+    } else if (emptyAmount?.method === "sinal") {
+      label = "Valor do sinal";
+    } else if (emptyAmount) {
+      scope =
+        container?.querySelector<HTMLElement>(
+          `[data-sale-payment="${emptyAmount.method}"]`,
+        ) ?? container;
+      label =
+        emptyAmount.method === "financiamento" ? "Valor financiado" : "Valor";
+    }
+  } else if (message.startsWith("Informe o valor de cada")) {
+    const payment = payments.find((p) => p.amount <= 0);
+    if (payment?.method === "sinal") label = "Valor do sinal";
+    else if (payment) {
+      scope =
+        container?.querySelector<HTMLElement>(
+          `[data-sale-payment="${payment.method}"]`,
+        ) ?? container;
+      label = payment.method === "financiamento" ? "Valor financiado" : "Valor";
+    }
+  } else if (/valor total|Faltam |pagamentos passam/.test(message)) {
+    label = "Valor total negociado";
+  }
+
+  const field = label
+    ? Array.from(scope?.querySelectorAll("label") ?? [])
+        .find((item) => item.textContent?.trim().startsWith(label))
+        ?.querySelector<HTMLElement>("input,textarea,select")
+    : null;
+  if (focusAndReveal(field)) return;
+
+  if (message.startsWith("Escolha pelo menos")) {
+    const methodBtn = container?.querySelector<HTMLElement>(
+      "button[aria-pressed]",
+    );
+    if (focusAndReveal(methodBtn)) return;
+  }
+
+  if (scope && scope !== container) {
+    const scopedFallback = scope.querySelector<HTMLElement>(
+      "input:not([type=hidden]):not([type=checkbox]),textarea,button",
+    );
+    if (focusAndReveal(scopedFallback)) return;
+  }
+
+  if (focusAndReveal(errorEl)) return;
+  if (
+    focusAndReveal(container?.querySelector<HTMLElement>('h2[tabindex="-1"]'))
+  ) {
+    return;
+  }
+  focusAndReveal(
+    container?.querySelector<HTMLElement>(
+      "input:not([type=hidden]):not([type=checkbox]),textarea,button",
+    ),
+  );
+}
+
+function isPaymentProblemMessage(message: string): boolean {
+  return (
+    /^(Financiamento:|Carta de crédito:|Cartão:|Troca:|Promissória:|Condições|Informe o valor|Escolha pelo menos|A soma dos pagamentos|Selecione cada forma|Complete os campos|Faltam |Os pagamentos passam)/i.test(
+      message,
+    ) || /condições/i.test(message)
+  );
+}
+
 export function SaleFlow({
   initialVehicle,
   initialCustomer,
@@ -82,16 +259,17 @@ export function SaleFlow({
     rg: initialCustomer?.rg ?? "",
   });
   const section = useRef<HTMLElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
   const advancingRef = useRef(false);
   const duplicateCheckRef = useRef<
     (() => Promise<DuplicateCheckOutcome>) | null
   >(null);
-  const pendingFocus = useRef<{
-    section?: "vehicle" | "customer" | "payment";
-    fieldKey?: MissingContractField["key"] | "conditions";
-    problemMessage?: string;
-  } | null>(null);
-  const focusProblemRef = useRef<(message: string) => void>(() => {});
+  const focusSeqRef = useRef(0);
+  const handledFocusIdRef = useRef(0);
+  const lastFocusedStageRef = useRef<number | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<PendingFocusRequest | null>(
+    null,
+  );
   const [confirm, confirmDialog] = useConfirmDialog();
 
   const restoreDraft = useCallback(
@@ -140,35 +318,49 @@ export function SaleFlow({
 
   useEffect(() => {
     if (!recovery.ready) return;
-    const target = pendingFocus.current;
-    pendingFocus.current = null;
-    if (target?.problemMessage) {
-      focusProblemRef.current(target.problemMessage);
-      return;
-    }
-    if (target?.fieldKey) {
-      const input = section.current?.querySelector<HTMLElement>(
-        `[data-sale-field="${target.fieldKey}"]`,
-      );
-      if (input) {
-        input.focus();
-        return;
+    if (pendingFocus && handledFocusIdRef.current !== pendingFocus.id) {
+      handledFocusIdRef.current = pendingFocus.id;
+      lastFocusedStageRef.current = stage;
+      const target = pendingFocus;
+      if (target.problemMessage && /comissão/i.test(target.problemMessage)) {
+        setSellerOpenSignal((value) => value + 1);
       }
+      const frameId = requestAnimationFrame(() => {
+        if (target.problemMessage) {
+          resolveAndFocusProblem(
+            section.current,
+            errorRef.current,
+            target.problemMessage,
+            target.paymentsSnapshot ?? [],
+          );
+          return;
+        }
+        if (target.fieldKey) {
+          const input = section.current?.querySelector<HTMLElement>(
+            `[data-sale-field="${target.fieldKey}"]`,
+          );
+          if (focusAndReveal(input)) return;
+        }
+        if (target.section === "vehicle" || target.section === "customer") {
+          const scope = section.current?.querySelector<HTMLElement>(
+            `[data-sale-section="${target.section}"]`,
+          );
+          const focusable = scope?.querySelector<HTMLElement>(
+            "input:not([type=hidden]),button",
+          );
+          if (focusAndReveal(focusable)) return;
+        }
+        focusAndReveal(
+          section.current?.querySelector<HTMLElement>('h2[tabindex="-1"]'),
+        );
+      });
+      return () => cancelAnimationFrame(frameId);
     }
-    if (target?.section === "vehicle" || target?.section === "customer") {
-      const scope = section.current?.querySelector<HTMLElement>(
-        `[data-sale-section="${target.section}"]`,
-      );
-      const focusable = scope?.querySelector<HTMLElement>(
-        "input:not([type=hidden]),button",
-      );
-      if (focusable) {
-        focusable.focus();
-        return;
-      }
+    if (lastFocusedStageRef.current !== stage) {
+      lastFocusedStageRef.current = stage;
+      section.current?.querySelector<HTMLElement>('h2[tabindex="-1"]')?.focus();
     }
-    section.current?.querySelector<HTMLElement>("h2")?.focus();
-  }, [stage, recovery.ready]);
+  }, [stage, recovery.ready, pendingFocus]);
 
   const totalNumber = parseMoneyDraftBR(total) ?? 0;
   const heldDeposit = resolveHeldDeposit(vehicle, customer);
@@ -199,11 +391,18 @@ export function SaleFlow({
     hasReservationMismatch: hasReservationCustomerMismatch(vehicle, customer),
   };
 
-  function goTo(next: number) {
+  function queueFocus(request: Omit<PendingFocusRequest, "id">) {
+    focusSeqRef.current += 1;
+    setPendingFocus({ id: focusSeqRef.current, ...request });
+  }
+
+  function goTo(next: number, options?: { skipScrollTop?: boolean }) {
     setError("");
     setCheckingDuplicate(false);
     setStage(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (!options?.skipScrollTop) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   function editSection(
@@ -211,8 +410,12 @@ export function SaleFlow({
     sectionName: "vehicle" | "customer" | "payment",
     fieldKey?: MissingContractField["key"] | "conditions",
   ) {
-    pendingFocus.current = { section: sectionName, fieldKey };
-    goTo(targetStage);
+    queueFocus({ section: sectionName, fieldKey });
+    goTo(targetStage, {
+      skipScrollTop: Boolean(
+        fieldKey || sectionName === "vehicle" || sectionName === "customer",
+      ),
+    });
   }
 
   function notesProblem(forStage: number) {
@@ -225,116 +428,15 @@ export function SaleFlow({
     return "Promissória: emita as notas antes de continuar.";
   }
 
-  function focusProblem(message: string) {
-    requestAnimationFrame(() => {
-      if (message.startsWith("Escolha o veículo")) {
-        section.current
-          ?.querySelector<HTMLElement>(
-            '[data-sale-section="vehicle"] [role="combobox"]',
-          )
-          ?.focus();
-        return;
-      }
-      if (
-        message.startsWith("Busque um cliente") ||
-        message.startsWith("A reserva ativa")
-      ) {
-        const customerTarget =
-          section.current?.querySelector<HTMLElement>(
-            '[data-sale-section="customer"] [role="combobox"]',
-          ) ??
-          section.current?.querySelector<HTMLElement>(
-            '[data-sale-section="customer"] input:not([type=hidden])',
-          );
-        customerTarget?.focus();
-        return;
-      }
-      if (/comissão/i.test(message)) {
-        setSellerOpenSignal((value) => value + 1);
-      }
-      let label = /nome/i.test(message)
-        ? "Nome"
-        : /telefone/i.test(message)
-          ? "Telefone"
-          : /CPF/.test(message)
-            ? "CPF"
-            : /comissão/i.test(message)
-              ? "Comissão"
-              : "";
-      let scope: HTMLElement | null | undefined = section.current;
-      if (message.startsWith("Financiamento:")) {
-        scope =
-          section.current?.querySelector<HTMLElement>(
-            '[data-sale-payment="financiamento"]',
-          ) ?? section.current;
-        if (/banco/i.test(message)) label = "Banco";
-        else if (/valor da parcela/i.test(message)) label = "Valor da parcela";
-        else if (/valor financiado/i.test(message)) label = "Valor financiado";
-        else label = "Número de parcelas";
-      } else if (message.startsWith("Carta de crédito:")) {
-        scope =
-          section.current?.querySelector<HTMLElement>(
-            '[data-sale-payment="carta_credito"]',
-          ) ?? section.current;
-        if (/data/i.test(message)) label = "Data prevista de liberação";
-        else if (/valor/i.test(message)) label = "Valor";
-        else label = "Administradora";
-      } else if (message.startsWith("Cartão:")) label = "Parcelas";
-      else if (message.startsWith("Troca:")) {
-        label = payments.find((p) => p.method === "troca")?.tradeVehicle?.trim()
-          ? "Placa"
-          : "Veículo/descrição";
-      } else if (message.startsWith("Informe o valor de cada")) {
-        const payment = selectedPayments.find((p) => p.amount <= 0);
-        if (payment?.method === "sinal") label = "Valor do sinal";
-        else if (payment) {
-          scope =
-            section.current?.querySelector<HTMLElement>(
-              `[data-sale-payment="${payment.method}"]`,
-            ) ?? section.current;
-          label =
-            payment.method === "financiamento" ? "Valor financiado" : "Valor";
-        }
-      } else if (/valor total|Faltam |pagamentos passam/.test(message)) {
-        label = "Valor total negociado";
-      }
-      const field = Array.from(scope?.querySelectorAll("label") ?? [])
-        .find((item) => label && item.textContent?.trim().startsWith(label))
-        ?.querySelector<HTMLElement>("input,textarea,select");
-      const fallback =
-        scope?.querySelector<HTMLElement>(
-          message.startsWith("Escolha pelo menos")
-            ? "button[aria-pressed]"
-            : "input:not([type=hidden]):not([type=checkbox]),textarea,button",
-        ) ??
-        section.current?.querySelector<HTMLElement>(
-          message.startsWith("Escolha pelo menos")
-            ? "button[aria-pressed]"
-            : "input:not([type=hidden]):not([type=checkbox]),textarea,button",
-        ) ??
-        section.current?.querySelector<HTMLElement>("h2");
-      if (typeof (field ?? fallback)?.focus === "function") {
-        (field ?? fallback)?.focus();
-      }
-    });
-  }
-  focusProblemRef.current = focusProblem;
-
-  function isPaymentProblemMessage(message: string): boolean {
-    return /^(Financiamento:|Carta de crédito:|Cartão:|Troca:|Informe o valor|Escolha pelo menos|A soma dos pagamentos|Selecione cada forma|Complete os campos|Faltam |Os pagamentos passam)/i.test(
-      message,
-    );
-  }
-
   function showStageProblem(targetStage: number, message: string) {
     setError(message);
+    queueFocus({
+      problemMessage: message,
+      paymentsSnapshot: selectedPayments,
+    });
     if (stage !== targetStage) {
-      pendingFocus.current = { problemMessage: message };
       setStage(targetStage);
-    } else {
-      focusProblem(message);
     }
-    window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
   async function advance() {
@@ -358,7 +460,10 @@ export function SaleFlow({
     const message = validateSaleStage(stage, draft) ?? notesProblem(stage);
     if (message) {
       setError(message);
-      focusProblem(message);
+      queueFocus({
+        problemMessage: message,
+        paymentsSnapshot: selectedPayments,
+      });
       return;
     }
     goTo(stage + 1);
@@ -586,6 +691,10 @@ export function SaleFlow({
         showStageProblem(SALE_STAGE.payment, response.message);
       } else {
         setError(response.message);
+        queueFocus({
+          problemMessage: response.message,
+          paymentsSnapshot: selectedPayments,
+        });
       }
       return;
     }
@@ -745,8 +854,10 @@ export function SaleFlow({
           )}
           {error && (
             <p
+              ref={errorRef}
               role="alert"
-              className="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-400"
+              tabIndex={-1}
+              className="rounded border border-red-500/40 bg-red-500/10 p-3 text-sm text-red-400 outline-none focus:ring-2 focus:ring-red-400/60"
             >
               {error}
             </p>
