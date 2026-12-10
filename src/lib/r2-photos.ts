@@ -148,8 +148,15 @@ export function r2KeyFromUrl(url: string | URL): string | null {
 
 export const R2_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable";
 
+export type UploadR2ObjectBody =
+  | Buffer
+  | Uint8Array
+  | ArrayBuffer
+  | ReadableStream<Uint8Array>;
+
 export type UploadR2ObjectOptions = {
   cacheControl?: string;
+  contentLength?: number;
   fetcher?: typeof fetch;
 };
 
@@ -159,7 +166,7 @@ export type UploadR2ObjectOptions = {
  */
 export async function uploadR2Object(
   objectKey: string,
-  body: Buffer | Uint8Array | ArrayBuffer,
+  body: UploadR2ObjectBody,
   contentType: string,
   options?: UploadR2ObjectOptions,
 ): Promise<{ url: string; key: string }> {
@@ -172,16 +179,29 @@ export async function uploadR2Object(
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${config.accountId}/r2/buckets/${config.bucket}/objects/${encodeURI(cleanKey)}`;
   const fetcher = options?.fetcher ?? fetch;
   const cacheControl = options?.cacheControl ?? R2_PHOTO_CACHE_CONTROL;
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiToken}`,
+    "Content-Type": contentType || "application/octet-stream",
+    "Cache-Control": cacheControl,
+  };
+  if (
+    typeof options?.contentLength === "number" &&
+    Number.isFinite(options.contentLength) &&
+    options.contentLength >= 0
+  ) {
+    headers["Content-Length"] = String(Math.trunc(options.contentLength));
+  }
 
-  const response = await fetcher(endpoint, {
+  const isStream =
+    typeof ReadableStream !== "undefined" && body instanceof ReadableStream;
+  const init: RequestInit & { duplex?: "half" } = {
     method: "PUT",
-    headers: {
-      Authorization: `Bearer ${config.apiToken}`,
-      "Content-Type": contentType || "application/octet-stream",
-      "Cache-Control": cacheControl,
-    },
+    headers,
     body: body as BodyInit,
-  });
+    ...(isStream ? { duplex: "half" } : {}),
+  };
+
+  const response = await fetcher(endpoint, init);
 
   if (!response.ok) {
     let errBody = "";

@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  truncateSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -10,6 +19,7 @@ import {
   RecentDeliveriesPageSection,
   VehicleModelDeliveries,
 } from "@/components/site/RecentDeliveries";
+import { RecentDeliveryCard } from "@/components/site/RecentDeliveryCard";
 import {
   RECENT_DELIVERIES_EAGER_COUNT,
   RECENT_DELIVERIES_FICHA_LIMIT,
@@ -28,11 +38,13 @@ import {
   getRecentDeliveries,
   getRecentDeliveriesForVehicle,
   getRecentDeliveriesManifest,
+  isE2eVideosLiveOverrideEnabled,
   isValidRecentDeliveryLqip,
   matchesRecentDeliveryModel,
   normalizeDeliveryBrand,
   normalizeDeliveryModel,
   pickFallbackWidth,
+  resolveRecentDeliveryItem,
   type RecentDeliveriesManifest,
 } from "./vendidos-recentes";
 import { PHOTO_R2_ORIGIN } from "./public-photo-url";
@@ -128,7 +140,7 @@ test("rótulos, mês por extenso, legenda curta, alt, playLabel e duração", ()
   );
 });
 
-test("buildRecentDeliveryVideoUrl usa publicPhotoR2Origin e respeita R2_PUBLIC_URL", () => {
+test("buildRecentDeliveryVideoUrl valida file e prefixo, respeita R2_PUBLIC_URL e rejeita entradas inválidas", () => {
   const prev = process.env.R2_PUBLIC_URL;
   try {
     delete process.env.R2_PUBLIC_URL;
@@ -139,12 +151,103 @@ test("buildRecentDeliveryVideoUrl usa publicPhotoR2Origin e respeita R2_PUBLIC_U
 
     process.env.R2_PUBLIC_URL = "https://midia.suagaragem.net/";
     assert.equal(
-      buildRecentDeliveryVideoUrl("/vendidos-recentes/videos", "/2026-12-voyage-branco.mp4"),
+      buildRecentDeliveryVideoUrl("/vendidos-recentes/videos", "2026-12-voyage-branco.mp4"),
       "https://midia.suagaragem.net/vendidos-recentes/videos/2026-12-voyage-branco.mp4",
     );
+
+    // Arquivos inválidos: traversal, barra, extensão diferente, caracteres inválidos
+    for (const badFile of [
+      "../segredo.mp4",
+      "2026..voyage.mp4",
+      "/2026-12-voyage-branco.mp4",
+      "sub/2026-12-voyage-branco.mp4",
+      "sub\\2026-12-voyage-branco.mp4",
+      "-invalido.mp4",
+      "2026-12-voyage.webm",
+      "video com espaco.mp4",
+      "",
+    ]) {
+      assert.equal(
+        buildRecentDeliveryVideoUrl("vendidos-recentes/videos/", badFile),
+        null,
+        `deveria rejeitar file=${JSON.stringify(badFile)}`,
+      );
+    }
+
+    // Prefixos inválidos: traversal, barra invertida, segmento vazio ou inválido
+    for (const badPrefix of [
+      "",
+      "/",
+      "vendidos-recentes/../outro/",
+      "vendidos-recentes\\videos/",
+      "vendidos-recentes//videos/",
+      "vendidos recentes/videos/",
+    ]) {
+      assert.equal(
+        buildRecentDeliveryVideoUrl(badPrefix, "2026-12-voyage-branco.mp4"),
+        null,
+        `deveria rejeitar prefix=${JSON.stringify(badPrefix)}`,
+      );
+    }
+
+    // resolveRecentDeliveryItem descarta vídeo inválido sem quebrar o card
+    const sampleWithVideo = getRecentDeliveriesManifest().items.find((it) => it.video);
+    assert.ok(sampleWithVideo?.video);
+    const resolvedBadFile = resolveRecentDeliveryItem(
+      {
+        ...sampleWithVideo,
+        video: { ...sampleWithVideo.video, file: "../hack.mp4" },
+      },
+      {
+        videosLive: true,
+        videoKeyPrefix: "vendidos-recentes/videos/",
+        r2Origin: "https://midia.suagaragem.net",
+      },
+    );
+    assert.ok(resolvedBadFile);
+    assert.equal(resolvedBadFile.video, null);
+
+    const resolvedBadPrefix = resolveRecentDeliveryItem(sampleWithVideo, {
+      videosLive: true,
+      videoKeyPrefix: "vendidos/../videos/",
+      r2Origin: "https://midia.suagaragem.net",
+    });
+    assert.ok(resolvedBadPrefix);
+    assert.equal(resolvedBadPrefix.video, null);
   } finally {
     if (prev === undefined) delete process.env.R2_PUBLIC_URL;
     else process.env.R2_PUBLIC_URL = prev;
+  }
+});
+
+test("isE2eVideosLiveOverrideEnabled só ativa vídeos com E2E_TEST=1 fora da Vercel", () => {
+  const prevE2e = process.env.E2E_TEST;
+  const prevOverride = process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE;
+  const prevVercel = process.env.VERCEL;
+  try {
+    delete process.env.E2E_TEST;
+    delete process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE;
+    delete process.env.VERCEL;
+    assert.equal(isE2eVideosLiveOverrideEnabled(), false);
+    assert.ok(getRecentDeliveries().every((it) => it.video === null));
+
+    process.env.E2E_TEST = "1";
+    assert.equal(isE2eVideosLiveOverrideEnabled(), true);
+    assert.ok(getRecentDeliveries().some((it) => it.video !== null));
+
+    process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE = "0";
+    assert.equal(isE2eVideosLiveOverrideEnabled(), false);
+
+    delete process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE;
+    process.env.VERCEL = "1";
+    assert.equal(isE2eVideosLiveOverrideEnabled(), false);
+  } finally {
+    if (prevE2e === undefined) delete process.env.E2E_TEST;
+    else process.env.E2E_TEST = prevE2e;
+    if (prevOverride === undefined) delete process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE;
+    else process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE = prevOverride;
+    if (prevVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = prevVercel;
   }
 });
 
@@ -382,9 +485,33 @@ test("videosLive=false esconde vídeo e usa pôster quando não há foto; videos
   );
   assert.match(pageHtmlLive, /data-recent-delivery-play=""/);
   assert.match(pageHtmlLive, /aria-label="Assistir vídeo da entrega do Volkswagen Voyage"/);
-  assert.match(pageHtmlLive, /<dialog\b/);
+  assert.match(pageHtmlLive, /<dialog\b[^>]*aria-describedby=/);
+  assert.match(
+    pageHtmlLive,
+    /Vídeo da entrega\. Use os controles do player; Esc fecha\./,
+  );
   // <video> NÃO pode ser montado antes do clique do usuário (lazy/facade).
   assert.doesNotMatch(pageHtmlLive, /<video\b/);
+
+  // RecentDeliveryCard: com vídeo usa alt="" (o botão de play descreve); sem vídeo mantém alt descritivo.
+  const cardWithVideoHtml = renderToStaticMarkup(
+    createElement(RecentDeliveryCard, {
+      item: withVideo,
+      sizes: "46vw",
+    }),
+  );
+  assert.match(cardWithVideoHtml, /<img\b[^>]*alt=""/);
+
+  const cardWithoutVideoHtml = renderToStaticMarkup(
+    createElement(RecentDeliveryCard, {
+      item: photoOnly,
+      sizes: "46vw",
+    }),
+  );
+  assert.match(
+    cardWithoutVideoHtml,
+    new RegExp(`alt="${photoOnly.alt.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`),
+  );
 });
 
 test("HomeRecentDeliveriesStrip e VehicleModelDeliveries renderizam conforme regras de performance e modelo", () => {
@@ -471,5 +598,120 @@ test("integração nas páginas /vendidos, home, ficha e script de upload R2 res
   assert.match(uploadScript, /video\/mp4/);
   assert.match(uploadScript, /--dry-run/);
   assert.match(uploadScript, /--send/);
+  assert.match(uploadScript, /createReadStream/);
+  assert.match(uploadScript, /MAX_VIDEO_BYTES/);
+  assert.match(uploadScript, /NOVO nome de arquivo/);
   assert.doesNotMatch(uploadScript, /console\.(?:log|error|warn)\([^)]*apiToken/);
+
+  const dialogSource = readRepoFile(
+    "src/components/site/RecentDeliveryVideoDialog.tsx",
+  );
+  assert.match(dialogSource, /aria-describedby=\{descId\}/);
+  assert.match(dialogSource, /tabIndex=\{-1\}/);
+  assert.match(dialogSource, /video\.focus\(\)/);
+});
+
+test("CLI upload-vendidos-recentes-videos valida argumentos, faltantes (dry-run e send) e limite de 40 MB", () => {
+  const scriptPath = join(repoRoot, "scripts/upload-vendidos-recentes-videos.ts");
+  const tsxBin = join(repoRoot, "node_modules/.bin/tsx");
+  const runCli = (args: string[]) =>
+    spawnSync(tsxBin, [scriptPath, ...args], {
+      cwd: repoRoot,
+      encoding: "utf8",
+    });
+
+  // --dir sem valor ou seguido de outra flag -> erro de uso claro
+  const missingDirVal = runCli(["--dir", "--send"]);
+  assert.notEqual(missingDirVal.status, 0);
+  assert.match(missingDirVal.stderr, /Uso inválido.*--dir/);
+
+  const missingManifestVal = runCli(["--dir", tmpdir(), "--manifest"]);
+  assert.notEqual(missingManifestVal.status, 0);
+  assert.match(missingManifestVal.stderr, /Uso inválido.*--manifest/);
+
+  const sandboxDir = mkdtempSync(join(tmpdir(), "vendidos-upload-test-"));
+  try {
+    const manifestFile = join(sandboxDir, "manifest.json");
+    writeFileSync(
+      manifestFile,
+      JSON.stringify({
+        videoKeyPrefix: "vendidos-recentes/videos/",
+        videosLive: false,
+        items: [
+          {
+            id: "a",
+            month: "2026-12",
+            brand: "VW",
+            model: "Voyage",
+            year: null,
+            color: null,
+            city: null,
+            art: false,
+            photo: null,
+            video: {
+              file: "2026-12-a.mp4",
+              width: 720,
+              height: 1280,
+              durationSec: 10,
+              poster: { width: 720, height: 1280, widths: [400], base: "/x", lqip: "" },
+            },
+          },
+          {
+            id: "b",
+            month: "2026-12",
+            brand: "Ford",
+            model: "Ka",
+            year: null,
+            color: null,
+            city: null,
+            art: false,
+            photo: null,
+            video: {
+              file: "2026-12-b.mp4",
+              width: 720,
+              height: 1280,
+              durationSec: 12,
+              poster: { width: 720, height: 1280, widths: [400], base: "/y", lqip: "" },
+            },
+          },
+        ],
+      }),
+    );
+
+    // Cria diretório com apenas 1 dos 2 vídeos do manifesto
+    const fsVideosDir = mkdtempSync(join(sandboxDir, "vids-"));
+    writeFileSync(join(fsVideosDir, "2026-12-a.mp4"), Buffer.from("fake-mp4-data"));
+
+    // 1. Sem --send (dry-run): lista o faltante e sai com código != 0
+    const dryMissing = runCli(["--dir", fsVideosDir, "--manifest", manifestFile]);
+    assert.notEqual(dryMissing.status, 0);
+    assert.match(dryMissing.stderr, /2026-12-b\.mp4/);
+    assert.match(dryMissing.stdout, /\[dry-run\] PUT vendidos-recentes\/videos\/2026-12-a\.mp4/);
+
+    // 2. Com --send: erro fatal antes de enviar qualquer coisa (não precisa nem de R2)
+    const sendMissing = runCli([
+      "--dir",
+      fsVideosDir,
+      "--manifest",
+      manifestFile,
+      "--send",
+    ]);
+    assert.notEqual(sendMissing.status, 0);
+    assert.match(sendMissing.stderr, /Envio abortado.*2026-12-b\.mp4|Faltando no diretório/);
+    assert.doesNotMatch(sendMissing.stdout, /\[ok /);
+
+    // 3. Adiciona o segundo vídeo dentro do limite -> dry-run passa com código 0
+    writeFileSync(join(fsVideosDir, "2026-12-b.mp4"), Buffer.from("fake-mp4-data-2"));
+    const dryOk = runCli(["--dir", fsVideosDir, "--manifest", manifestFile]);
+    assert.equal(dryOk.status, 0, dryOk.stderr);
+    assert.match(dryOk.stdout, /Simulação concluída: 2 vídeo\(s\)/);
+
+    // 4. Vídeo acima de 40 MB (arquivo esparso) -> erro claro de limite
+    truncateSync(join(fsVideosDir, "2026-12-b.mp4"), 41 * 1024 * 1024);
+    const oversized = runCli(["--dir", fsVideosDir, "--manifest", manifestFile]);
+    assert.notEqual(oversized.status, 0);
+    assert.match(oversized.stderr, /limite permitido.*40\.00 MB/i);
+  } finally {
+    rmSync(sandboxDir, { recursive: true, force: true });
+  }
 });

@@ -34,7 +34,7 @@ export function RecentDeliveryCard({
           src={item.image.src}
           srcSet={item.image.srcSet}
           sizes={sizes}
-          alt={item.alt}
+          alt={item.video ? "" : item.alt}
           width={item.image.width}
           height={item.image.height}
           loading={isEager ? "eager" : "lazy"}

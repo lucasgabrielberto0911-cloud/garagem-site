@@ -12,7 +12,6 @@ import {
   type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
-import { trackEvent } from "@/lib/track-event";
 import {
   formatVideoDuration,
   type RecentDeliveryCardItem,
@@ -40,6 +39,7 @@ export function RecentDeliveryVideoScope({
 }) {
   const scopeId = useId();
   const titleId = useId();
+  const descId = useId();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -112,7 +112,13 @@ export function RecentDeliveryVideoScope({
         );
       }
 
-      trackEvent("sold_delivery_video_play", { slug: item.id });
+      void import("@/lib/track-event")
+        .then(({ trackEvent }) => {
+          trackEvent("sold_delivery_video_play", { slug: item.id });
+        })
+        .catch(() => {
+          // tracking não pode bloquear a reprodução
+        });
 
       // flushSync monta o <video> sincronamente dentro do gesto do usuário,
       // preservando permissão de áudio no play em Safari/iOS e Chrome Mobile.
@@ -130,12 +136,17 @@ export function RecentDeliveryVideoScope({
       }
 
       const video = videoRef.current;
-      if (video && typeof video.play === "function") {
-        const playPromise = video.play();
-        if (playPromise && typeof playPromise.catch === "function") {
-          playPromise.catch(() => {
-            // Controles nativos permanecem visíveis se o navegador exigir toque extra.
-          });
+      if (video) {
+        if (typeof video.focus === "function") {
+          video.focus();
+        }
+        if (typeof video.play === "function") {
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.catch === "function") {
+            playPromise.catch(() => {
+              // Controles nativos permanecem visíveis se o navegador exigir toque extra.
+            });
+          }
         }
       }
     },
@@ -155,10 +166,14 @@ export function RecentDeliveryVideoScope({
         ref={dialogRef}
         data-recent-delivery-dialog=""
         aria-labelledby={titleId}
+        aria-describedby={descId}
         onClose={finalizeClose}
         onClick={handleBackdropClick}
         className="m-auto w-[min(94vw,420px)] max-w-none overflow-hidden rounded-2xl border border-white/15 bg-black p-0 text-cream shadow-2xl backdrop:bg-black/85 motion-reduce:transition-none"
       >
+        <p id={descId} className="sr-only">
+          Vídeo da entrega. Use os controles do player; Esc fecha.
+        </p>
         {active?.video ? (
           <div className="flex flex-col bg-black">
             <div className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3">
@@ -198,6 +213,7 @@ export function RecentDeliveryVideoScope({
               <video
                 ref={videoRef}
                 data-recent-delivery-video=""
+                tabIndex={-1}
                 src={active.video.src}
                 poster={active.video.posterSrc}
                 width={active.video.width}
@@ -205,7 +221,7 @@ export function RecentDeliveryVideoScope({
                 controls
                 playsInline
                 preload="none"
-                className="max-h-[78dvh] w-full bg-black object-contain"
+                className="max-h-[78dvh] w-full bg-black object-contain focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-cream"
               />
             </div>
           </div>

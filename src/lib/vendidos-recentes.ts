@@ -230,16 +230,76 @@ export function formatVideoDuration(durationSec: number): string {
   return `${mins}:${String(secs).padStart(2, "0")}`;
 }
 
-/** Monta a URL pública do vídeo no Cloudflare R2 (resolvida no servidor). */
+const SAFE_VIDEO_FILE_PATTERN = /^[a-z0-9][a-z0-9._-]*\.mp4$/i;
+const SAFE_VIDEO_PREFIX_SEGMENT = /^[a-z0-9][a-z0-9._-]*$/i;
+
+/**
+ * Monta a URL pública do vídeo no Cloudflare R2 (resolvida no servidor).
+ * Valida `file` (`/^[a-z0-9][a-z0-9._-]*\.mp4$/i`, sem `..` nem barra) e `videoKeyPrefix`.
+ * Retorna `null` se qualquer parte for inválida (o item é exibido sem vídeo).
+ */
 export function buildRecentDeliveryVideoUrl(
   videoKeyPrefix: string,
   file: string,
   r2Origin: string = publicPhotoR2Origin(),
-): string {
-  const cleanOrigin = r2Origin.replace(/\/+$/, "");
-  const cleanPrefix = videoKeyPrefix.replace(/^\/+/, "").replace(/\/?$/, "/");
-  const cleanFile = file.replace(/^\/+/, "");
-  return `${cleanOrigin}/${cleanPrefix}${cleanFile}`;
+): string | null {
+  if (
+    typeof file !== "string" ||
+    file.includes("..") ||
+    file.includes("/") ||
+    file.includes("\\") ||
+    !SAFE_VIDEO_FILE_PATTERN.test(file)
+  ) {
+    return null;
+  }
+
+  if (
+    typeof videoKeyPrefix !== "string" ||
+    videoKeyPrefix.includes("..") ||
+    videoKeyPrefix.includes("\\")
+  ) {
+    return null;
+  }
+
+  const trimmedPrefix = videoKeyPrefix.trim().replace(/^\/+|\/+$/g, "");
+  if (!trimmedPrefix) return null;
+
+  const prefixSegments = trimmedPrefix.split("/");
+  if (
+    prefixSegments.some(
+      (segment) =>
+        !segment ||
+        segment.includes("..") ||
+        !SAFE_VIDEO_PREFIX_SEGMENT.test(segment),
+    )
+  ) {
+    return null;
+  }
+
+  const cleanOrigin = r2Origin.trim().replace(/\/+$/, "");
+  if (!cleanOrigin) return null;
+  try {
+    const parsed = new URL(cleanOrigin);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+
+  return `${cleanOrigin}/${prefixSegments.join("/")}/${encodeURIComponent(file)}`;
+}
+
+/**
+ * Override exclusivo para a suíte E2E local (`E2E_TEST=1`), lido apenas no servidor.
+ * Fora de `E2E_TEST=1` (produção, preview da Vercel, dev e unit tests) retorna sempre `false`.
+ * Pode ser desligado explicitamente em E2E com `E2E_RECENT_DELIVERIES_VIDEOS_LIVE=0`.
+ */
+export function isE2eVideosLiveOverrideEnabled(): boolean {
+  if (process.env.E2E_TEST !== "1") return false;
+  if (process.env.VERCEL === "1") return false;
+  if (process.env.E2E_RECENT_DELIVERIES_VIDEOS_LIVE === "0") return false;
+  return true;
 }
 
 function stripDiacriticsLower(value: string): string {
@@ -363,18 +423,21 @@ export function resolveRecentDeliveryItem(
 
   let video: RecentDeliveryCardVideo | null = null;
   if (options.videosLive && item.video) {
-    const posterWidth = pickFallbackWidth(item.video.poster.widths, 720);
-    video = {
-      src: buildRecentDeliveryVideoUrl(
-        options.videoKeyPrefix,
-        item.video.file,
-        options.r2Origin,
-      ),
-      posterSrc: `${item.video.poster.base}-${posterWidth}.webp`,
-      width: item.video.width,
-      height: item.video.height,
-      durationSec: item.video.durationSec,
-    };
+    const videoSrc = buildRecentDeliveryVideoUrl(
+      options.videoKeyPrefix,
+      item.video.file,
+      options.r2Origin,
+    );
+    if (videoSrc) {
+      const posterWidth = pickFallbackWidth(item.video.poster.widths, 720);
+      video = {
+        src: videoSrc,
+        posterSrc: `${item.video.poster.base}-${posterWidth}.webp`,
+        width: item.video.width,
+        height: item.video.height,
+        durationSec: item.video.durationSec,
+      };
+    }
   }
 
   return {
@@ -406,6 +469,9 @@ export function getRecentDeliveries(options?: {
   r2Origin?: string;
 }): RecentDeliveryCardItem[] {
   const manifest = options?.manifest ?? getRecentDeliveriesManifest();
+  const videosLive =
+    manifest.videosLive ||
+    (options?.manifest ? false : isE2eVideosLiveOverrideEnabled());
   const r2Origin = options?.r2Origin ?? publicPhotoR2Origin();
   const eagerCount = Math.max(0, Math.trunc(options?.eagerCount ?? 0));
   const rawItems =
@@ -416,7 +482,7 @@ export function getRecentDeliveries(options?: {
   const resolved: RecentDeliveryCardItem[] = [];
   for (let i = 0; i < rawItems.length; i++) {
     const card = resolveRecentDeliveryItem(rawItems[i], {
-      videosLive: manifest.videosLive,
+      videosLive,
       videoKeyPrefix: manifest.videoKeyPrefix,
       r2Origin,
       omitLqip: i < eagerCount,
@@ -436,6 +502,9 @@ export function getRecentDeliveriesForVehicle(
   },
 ): RecentDeliveryCardItem[] {
   const manifest = options?.manifest ?? getRecentDeliveriesManifest();
+  const videosLive =
+    manifest.videosLive ||
+    (options?.manifest ? false : isE2eVideosLiveOverrideEnabled());
   const r2Origin = options?.r2Origin ?? publicPhotoR2Origin();
   const limit = Math.max(
     0,
@@ -447,7 +516,7 @@ export function getRecentDeliveriesForVehicle(
   for (const raw of manifest.items) {
     if (!matchesRecentDeliveryModel(raw, vehicle)) continue;
     const card = resolveRecentDeliveryItem(raw, {
-      videosLive: manifest.videosLive,
+      videosLive,
       videoKeyPrefix: manifest.videoKeyPrefix,
       r2Origin,
     });

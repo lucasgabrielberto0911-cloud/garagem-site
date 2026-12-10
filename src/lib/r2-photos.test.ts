@@ -167,6 +167,46 @@ test(
 );
 
 test(
+  "uploadR2Object aceita ReadableStream com duplex=half e Content-Length",
+  withEnv(TEST_ENV, async () => {
+    let capturedHeaders: Record<string, string> = {};
+    let capturedDuplex: unknown = undefined;
+    let capturedBodyIsStream = false;
+
+    const mockFetcher: typeof fetch = async (_input, init) => {
+      capturedHeaders = (init?.headers ?? {}) as Record<string, string>;
+      capturedDuplex = (init as RequestInit & { duplex?: string })?.duplex;
+      capturedBodyIsStream = init?.body instanceof ReadableStream;
+      return new Response(JSON.stringify({ success: true }), { status: 200 });
+    };
+
+    const chunk = new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+
+    const result = await uploadR2Object(
+      "vendidos-recentes/videos/2026-12-stream.mp4",
+      stream,
+      "video/mp4",
+      { fetcher: mockFetcher, contentLength: chunk.byteLength },
+    );
+
+    assert.equal(capturedBodyIsStream, true);
+    assert.equal(capturedDuplex, "half");
+    assert.equal(capturedHeaders["Content-Length"], String(chunk.byteLength));
+    assert.equal(capturedHeaders["Content-Type"], "video/mp4");
+    assert.equal(
+      result.url,
+      "https://pub-abc123def456.r2.dev/vendidos-recentes/videos/2026-12-stream.mp4",
+    );
+  }),
+);
+
+test(
   "uploadR2Photo rejeita erros da API sem expor token",
   withEnv(TEST_ENV, async () => {
     const mockFetcher: typeof fetch = async () => {
