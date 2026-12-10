@@ -81,27 +81,46 @@ export function SalesToolbar({
   const periodLabel =
     periods.find((item) => item.value === period)?.label ?? "Todo o período";
 
+  function focusControlOrSearch(controlId: string) {
+    if (typeof document === "undefined") return;
+    const target = document.getElementById(controlId) as HTMLElement | null;
+    if (target && target.offsetParent !== null) {
+      target.focus({ preventScroll: true });
+      return;
+    }
+    document.getElementById("sales-search")?.focus({ preventScroll: true });
+  }
+
   const activeFilters: Array<{ key: string; label: string; onRemove: () => void }> =
     [];
   if (period !== "all") {
     activeFilters.push({
       key: "period",
       label: `Período: ${periodLabel}`,
-      onRemove: () => onPeriodChange("all"),
+      onRemove: () => {
+        focusControlOrSearch("sales-filter-period");
+        onPeriodChange("all");
+      },
     });
   }
   if (query) {
     activeFilters.push({
       key: "query",
       label: `Busca: “${query}”`,
-      onRemove: onClearQuery,
+      onRemove: () => {
+        focusControlOrSearch("sales-search");
+        onClearQuery();
+      },
     });
   }
   if (paymentFilter) {
     activeFilters.push({
       key: "payment",
       label: `Pagamento: ${paymentFilter}`,
-      onRemove: () => onPaymentFilterChange(""),
+      onRemove: () => {
+        focusControlOrSearch("sales-filter-payment");
+        onPaymentFilterChange("");
+      },
     });
   }
   if (sellerFilter) {
@@ -110,14 +129,20 @@ export function SalesToolbar({
       label: `Vendedor: ${
         sellerFilter === UNASSIGNED_SELLER_FILTER ? "Sem vendedor" : sellerFilter
       }`,
-      onRemove: () => onSellerFilterChange(""),
+      onRemove: () => {
+        focusControlOrSearch("sales-filter-seller");
+        onSellerFilterChange("");
+      },
     });
   }
   if (onlyLowPrice) {
     activeFilters.push({
       key: "lowPrice",
       label: "Abaixo de R$ 1.000",
-      onRemove: onToggleLowPrice,
+      onRemove: () => {
+        focusControlOrSearch("sales-search");
+        onToggleLowPrice();
+      },
     });
   }
 

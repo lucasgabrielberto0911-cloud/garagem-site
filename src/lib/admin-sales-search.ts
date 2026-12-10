@@ -2,6 +2,24 @@ import type { Prisma } from "@prisma/client";
 
 export const UNASSIGNED_SELLER_FILTER = "__sem_vendedor__";
 
+/**
+ * Vocabulário canônico de filtro de forma de pagamento (`/admin/vendas`, `/api/admin/vendas`
+ * e `/api/admin/export`).
+ *
+ * Fontes canônicas de `Sale.paymentMethod` no sistema:
+ * 1. Formulário manual/histórico (`PAYMENT_METHODS` em `SalesManager.tsx`):
+ *    "À vista (Pix/dinheiro)", "Financiamento", "Consórcio", "Carta de crédito",
+ *    "Cartão", "Troca + valor", "Histórico", "Outro".
+ * 2. Resumo combinado de contrato (`summarizeContractPayments` em `src/lib/admin-commercial.ts`):
+ *    segmentos unidos por " + " com os rótulos "À vista/PIX", "Financiamento", "Troca",
+ *    "Cartão", "Sinal", "Promissória" e "Carta de crédito" (com detalhes e valor entre parênteses).
+ *
+ * Semântica do filtro (`salesPaymentWhere`):
+ * - Cada opção casa os rótulos canônicos correspondentes (inclusive dentro de pagamentos combinados)
+ *   e variantes sem acento ("a vista", "consorcio", "carta de credito", "cartao", "promissoria", "historico").
+ * - "Outro" casa literalmente registros marcados com o termo canônico "Outro" (não abreviações livres
+ *   como "Financ.").
+ */
 export const SALES_PAYMENT_FILTER_OPTIONS = [
   "À vista (Pix/dinheiro)",
   "Financiamento",
@@ -127,8 +145,21 @@ export function salesPaymentWhere(value?: string | null): Prisma.SaleWhereInput 
 }
 
 /**
+ * Regex POSIX do PostgreSQL espelhada 1:1 com `SELLER_NOTE_REGEX` (`src/lib/sales-goals.ts`).
+ * Extrai o nome do vendedor de tags canônicas (`[vendedor: Nome]`, `[vendedor: Nome | comissao: X]`)
+ * e legadas com espaçamento variado (`[vendedor:Nome]`, `[vendedor:  Nome  | comissao: X]`).
+ */
+export const SALE_SELLER_PG_REGEX =
+  "(?i)\\[vendedor:[[:space:]]*([^\\]|]+?)[[:space:]]*(?:\\|[[:space:]]*comissao:[^\\]]+)?\\]";
+
+/**
  * Filtra por vendedor via tag `[vendedor: X]` / `[vendedor: X | comissao: Y]` em `notes`,
- * evitando colisões de prefixo (ex.: "Lucas" não casa "Lucas Gabriel").
+ * evitando colisões de prefixo (ex.: "Lucas" não casa "Lucas Gabriel") e cobrindo tags
+ * sem espaço após `:` (`[vendedor:Nome]`).
+ *
+ * Nota: no servidor (`resolveAdminSalesWhere` em `src/lib/admin-vehicles.ts`), o filtro de
+ * vendedor usa `SALE_SELLER_PG_REGEX` no PostgreSQL para alinhar 100% com o extrator
+ * `extractSaleSellerOrNull` mesmo em tags legadas com múltiplos espaços (ex.: `[vendedor:  Nome |`).
  */
 export function salesSellerWhere(value?: string | null): Prisma.SaleWhereInput {
   const seller = parseSalesSellerFilter(value);
@@ -149,6 +180,9 @@ export function salesSellerWhere(value?: string | null): Prisma.SaleWhereInput {
       { notes: { contains: `[vendedor: ${escaped}]`, mode: "insensitive" } },
       { notes: { contains: `[vendedor: ${escaped} |`, mode: "insensitive" } },
       { notes: { contains: `[vendedor: ${escaped}|`, mode: "insensitive" } },
+      { notes: { contains: `[vendedor:${escaped}]`, mode: "insensitive" } },
+      { notes: { contains: `[vendedor:${escaped} |`, mode: "insensitive" } },
+      { notes: { contains: `[vendedor:${escaped}|`, mode: "insensitive" } },
     ],
   };
 }

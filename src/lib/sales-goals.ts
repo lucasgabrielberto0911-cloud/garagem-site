@@ -144,8 +144,13 @@ export function computeMonthlySalesGoal(input: {
   };
 }
 
-const SELLER_NOTE_REGEX =
+export const SELLER_NOTE_REGEX =
   /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/i;
+
+function normalizeExtractedSeller(value?: string | null): string | null {
+  const clean = (value ?? "").replace(/\s+/g, " ").trim();
+  return clean || null;
+}
 
 /** Remove a tag interna `[vendedor: ... | comissao: ...]` das observações para exibição limpa. */
 export function cleanSaleNotes(notes?: string | null): string {
@@ -157,13 +162,15 @@ export function extractSaleSellerOrNull(sale: {
   sellerName?: string | null;
   notes?: string | null;
 }): string | null {
-  if (sale.sellerName && sale.sellerName.trim()) {
-    return sale.sellerName.trim();
+  const direct = normalizeExtractedSeller(sale.sellerName);
+  if (direct) {
+    return direct;
   }
   if (sale.notes) {
     const match = sale.notes.match(SELLER_NOTE_REGEX);
-    if (match?.[1]?.trim()) {
-      return match[1].trim();
+    const fromNotes = normalizeExtractedSeller(match?.[1]);
+    if (fromNotes) {
+      return fromNotes;
     }
   }
   return null;

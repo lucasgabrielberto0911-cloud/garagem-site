@@ -225,6 +225,7 @@ export function SalesManager({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const loadingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [source, setSource] = useState<SaleSource>("estoque");
@@ -295,7 +296,7 @@ export function SalesManager({
       lowPrice: overrides.lowPrice !== undefined ? overrides.lowPrice : onlyLowPrice,
     });
     const qs = params.toString();
-    router.push(qs ? `/admin/vendas?${qs}` : "/admin/vendas");
+    router.push(qs ? `/admin/vendas?${qs}` : "/admin/vendas", { scroll: false });
   }
 
   function handlePeriodChange(next: Period) {
@@ -327,7 +328,10 @@ export function SalesManager({
   function handleClearAllFilters() {
     setTerm("");
     if (hasActiveFilters) {
-      router.push("/admin/vendas");
+      router.push("/admin/vendas", { scroll: false });
+    }
+    if (typeof document !== "undefined") {
+      document.getElementById("sales-search")?.focus({ preventScroll: true });
     }
   }
 
@@ -360,6 +364,7 @@ export function SalesManager({
 
   async function loadMoreSales() {
     if (loadingRef.current || !hasMore) return;
+    const seq = ++loadSeqRef.current;
     loadingRef.current = true;
     setLoadingMore(true);
     setLoadError(false);
@@ -380,6 +385,7 @@ export function SalesManager({
         sales?: SaleRow[];
         total?: number;
       };
+      if (seq !== loadSeqRef.current) return;
       const incoming = (data.sales ?? []).map(hydrateSale);
       setTotal(data.total ?? total);
       setRows((current) => {
@@ -388,13 +394,28 @@ export function SalesManager({
       });
       setPage(nextPage);
     } catch {
+      if (seq !== loadSeqRef.current) return;
       setLoadError(true);
       toast.error("Não foi possível carregar mais vendas.");
     } finally {
-      loadingRef.current = false;
-      setLoadingMore(false);
+      if (seq === loadSeqRef.current) {
+        loadingRef.current = false;
+        setLoadingMore(false);
+      }
     }
   }
+
+  useEffect(() => {
+    setTerm(query);
+  }, [query]);
+
+  useEffect(() => {
+    loadSeqRef.current += 1;
+    loadingRef.current = false;
+    setLoadingMore(false);
+    setLoadError(false);
+    setExpandedSaleIds([]);
+  }, [period, query, paymentFilter, sellerFilter, onlyLowPrice]);
 
   useEffect(() => {
     const incoming = sales.map(hydrateSale);

@@ -156,7 +156,7 @@ export default async function VendasPage({
       />
 
       <SalesManager
-        key={`${period}:${query}:${payment}:${seller}:${lowPrice ? "1" : "0"}:${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
+        key={`${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
         query={query}
         paymentFilter={payment}
         sellerFilter={seller}

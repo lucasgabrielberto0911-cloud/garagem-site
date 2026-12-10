@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { csvDocument, csvMoney } from "@/lib/admin-csv";
 import { adminDate } from "@/lib/admin-date";
 import {
-  buildAdminSalesWhere,
+  resolveAdminSalesWhere,
   parseSalesPeriod,
   ADMIN_SALE_LIST_INCLUDE,
 } from "@/lib/admin-vehicles";
@@ -29,13 +29,16 @@ export async function GET(request: Request) {
     prisma.$transaction(
       async (tx) => {
         if (params.get("type") === "sales") {
-          const where = buildAdminSalesWhere({
-            period: parseSalesPeriod(params.get("period")),
-            q: params.get("q"),
-            payment: parseSalesPaymentFilter(params.get("payment")),
-            seller: parseSalesSellerFilter(params.get("seller")),
-            lowPrice: parseSalesLowPriceFilter(params.get("lowPrice")),
-          });
+          const where = await resolveAdminSalesWhere(
+            {
+              period: parseSalesPeriod(params.get("period")),
+              q: params.get("q"),
+              payment: parseSalesPaymentFilter(params.get("payment")),
+              seller: parseSalesSellerFilter(params.get("seller")),
+              lowPrice: parseSalesLowPriceFilter(params.get("lowPrice")),
+            },
+            tx,
+          );
           const count = await tx.sale.count({ where });
           if (count > 10000) throw new Error("LIMIT");
           const rows: unknown[][] = [

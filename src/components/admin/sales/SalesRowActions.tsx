@@ -22,6 +22,7 @@ type SalesRowActionsProps = {
 type MenuCoords = {
   top: number;
   left: number;
+  maxHeight: number;
 };
 
 const MENU_WIDTH = 224; // w-56
@@ -29,16 +30,18 @@ const ESTIMATED_MENU_HEIGHT = 196;
 const VIEWPORT_GAP = 8;
 
 function computeMenuCoords(rect: DOMRect, menuHeight: number): MenuCoords {
+  const maxHeight = Math.max(88, window.innerHeight - VIEWPORT_GAP * 2);
+  const effectiveHeight = Math.min(menuHeight, maxHeight);
   const spaceBelow = window.innerHeight - rect.bottom - VIEWPORT_GAP;
   const spaceAbove = rect.top - VIEWPORT_GAP;
 
-  const openUpward = spaceBelow < menuHeight && spaceAbove > spaceBelow;
+  const openUpward = spaceBelow < effectiveHeight && spaceAbove > spaceBelow;
   const rawTop = openUpward
-    ? rect.top - menuHeight - 4
+    ? rect.top - effectiveHeight - 4
     : rect.bottom + 4;
   const maxTop = Math.max(
     VIEWPORT_GAP,
-    window.innerHeight - menuHeight - VIEWPORT_GAP,
+    window.innerHeight - effectiveHeight - VIEWPORT_GAP,
   );
   const top = Math.max(VIEWPORT_GAP, Math.min(rawTop, maxTop));
 
@@ -49,7 +52,7 @@ function computeMenuCoords(rect: DOMRect, menuHeight: number): MenuCoords {
   );
   const left = Math.max(VIEWPORT_GAP, Math.min(rawLeft, maxLeft));
 
-  return { top, left };
+  return { top, left, maxHeight };
 }
 
 export function SalesRowActions({
@@ -84,7 +87,7 @@ export function SalesRowActions({
   useLayoutEffect(() => {
     if (!menuOpen || !triggerRef.current || !menuRef.current) return;
     const rect = triggerRef.current.getBoundingClientRect();
-    const measuredHeight = menuRef.current.offsetHeight || ESTIMATED_MENU_HEIGHT;
+    const measuredHeight = menuRef.current.scrollHeight || ESTIMATED_MENU_HEIGHT;
     setMenuCoords(computeMenuCoords(rect, measuredHeight));
   }, [menuOpen]);
 
@@ -120,10 +123,18 @@ export function SalesRowActions({
       }
       const rect = triggerRef.current.getBoundingClientRect();
       if (rect.bottom < 0 || rect.top > window.innerHeight) {
+        const focusInsideMenu = Boolean(
+          menuRef.current &&
+            document.activeElement instanceof Node &&
+            menuRef.current.contains(document.activeElement),
+        );
         setMenuOpen(false);
+        if (focusInsideMenu) {
+          triggerRef.current.focus({ preventScroll: true });
+        }
         return;
       }
-      const measuredHeight = menuRef.current?.offsetHeight || ESTIMATED_MENU_HEIGHT;
+      const measuredHeight = menuRef.current?.scrollHeight || ESTIMATED_MENU_HEIGHT;
       setMenuCoords(computeMenuCoords(rect, measuredHeight));
     }
 
@@ -249,10 +260,15 @@ export function SalesRowActions({
             onKeyDown={handleMenuKeyDown}
             style={
               menuCoords
-                ? { top: menuCoords.top, left: menuCoords.left, width: MENU_WIDTH }
+                ? {
+                    top: menuCoords.top,
+                    left: menuCoords.left,
+                    width: MENU_WIDTH,
+                    maxHeight: menuCoords.maxHeight,
+                  }
                 : { top: -9999, left: -9999, width: MENU_WIDTH }
             }
-            className="fixed z-50 border border-white/15 bg-ink py-1 shadow-xl"
+            className="fixed z-50 overflow-y-auto border border-white/15 bg-ink py-1 shadow-xl"
           >
             {primaryEntries.map((entry, idx) =>
               entry.kind === "link" ? (
