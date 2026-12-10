@@ -54,9 +54,11 @@ import {
 } from "./vehicle-promo-story-fonts";
 import {
   PROMO_ART_LOADING_MESSAGE,
+  PROMO_DOWNLOAD_ABORTED_MESSAGE,
   buildPromoNonStoryRenderKey,
   buildPromoStoryRenderKey,
   canDownloadPromoArt,
+  shouldAbortPromoDownload,
 } from "./vehicle-promo-kit-state";
 import { STORY_BRAND_ICON_PATHS } from "./vehicle-promo-story-icons";
 import { VehiclePromoKitModal } from "@/components/admin/VehiclePromoKitModal";
@@ -878,6 +880,111 @@ test("canDownloadPromoArt (função pura): isola Feed/Capa do Story, bloqueia en
   const busyState = { ...readyState, busyAction: "zip" };
   assert.equal(canDownloadPromoArt("feed", busyState).allowed, false);
   assert.equal(canDownloadPromoArt("story", busyState).allowed, false);
+});
+
+test("shouldAbortPromoDownload (função pura): aborta com aviso se a chave mudar ou limpar após await", () => {
+  const nonStoryKeyA = buildPromoNonStoryRenderKey({ vehicleId: "v1", photoIdx: 0 });
+  const nonStoryKeyB = buildPromoNonStoryRenderKey({ vehicleId: "v1", photoIdx: 2 });
+  const storyKeyA = buildPromoStoryRenderKey({
+    vehicleId: "v1",
+    photoIdx: 0,
+    detailIdx: 5,
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_123",
+  });
+  const storyKeyB = buildPromoStoryRenderKey({
+    vehicleId: "v1",
+    photoIdx: 0,
+    detailIdx: null,
+    arrivalTag: false,
+    storyFontFamily: "__Archivo_123",
+  });
+
+  const captured = {
+    expectedNonStoryKey: nonStoryKeyA,
+    expectedStoryKey: storyKeyA,
+  };
+
+  // 1. Chaves intactas: segue com o download
+  assert.deepEqual(
+    shouldAbortPromoDownload("feed", captured, {
+      readyNonStoryKey: nonStoryKeyA,
+      readyStoryKey: storyKeyA,
+    }),
+    { abort: false },
+  );
+  assert.deepEqual(
+    shouldAbortPromoDownload("cover", captured, {
+      readyNonStoryKey: nonStoryKeyA,
+      readyStoryKey: storyKeyA,
+    }),
+    { abort: false },
+  );
+  assert.deepEqual(
+    shouldAbortPromoDownload("story", captured, {
+      readyNonStoryKey: nonStoryKeyA,
+      readyStoryKey: storyKeyA,
+    }),
+    { abort: false },
+  );
+  assert.deepEqual(
+    shouldAbortPromoDownload("zip", captured, {
+      readyNonStoryKey: nonStoryKeyA,
+      readyStoryKey: storyKeyA,
+    }),
+    { abort: false },
+  );
+
+  // 2. Painel/selo mudou ou limpou Story durante await: Story e ZIP abortam; Feed/Capa não dependem do Story
+  const storyCleared = {
+    readyNonStoryKey: nonStoryKeyA,
+    readyStoryKey: null,
+  };
+  assert.equal(shouldAbortPromoDownload("feed", captured, storyCleared).abort, false);
+  assert.equal(shouldAbortPromoDownload("cover", captured, storyCleared).abort, false);
+  assert.deepEqual(shouldAbortPromoDownload("story", captured, storyCleared), {
+    abort: true,
+    reason: PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  });
+  assert.deepEqual(shouldAbortPromoDownload("zip", captured, storyCleared), {
+    abort: true,
+    reason: PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  });
+
+  // 3. Story redesenhou rápido para outra seleção durante await: Story e ZIP abortam por divergência de chave
+  const storyChanged = {
+    readyNonStoryKey: nonStoryKeyA,
+    readyStoryKey: storyKeyB,
+  };
+  assert.equal(shouldAbortPromoDownload("story", captured, storyChanged).abort, true);
+  assert.equal(shouldAbortPromoDownload("zip", captured, storyChanged).abort, true);
+
+  // 4. Foto principal ou veículo mudou durante await: Feed, Capa e ZIP abortam
+  const nonStoryChanged = {
+    readyNonStoryKey: nonStoryKeyB,
+    readyStoryKey: storyKeyA,
+  };
+  assert.deepEqual(shouldAbortPromoDownload("feed", captured, nonStoryChanged), {
+    abort: true,
+    reason: PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  });
+  assert.deepEqual(shouldAbortPromoDownload("cover", captured, nonStoryChanged), {
+    abort: true,
+    reason: PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  });
+  assert.deepEqual(shouldAbortPromoDownload("zip", captured, nonStoryChanged), {
+    abort: true,
+    reason: PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  });
+
+  // 5. Modal fechou (chaves zeradas): tudo aborta
+  const closedModal = {
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  };
+  assert.equal(shouldAbortPromoDownload("feed", captured, closedModal).abort, true);
+  assert.equal(shouldAbortPromoDownload("story", captured, closedModal).abort, true);
+  assert.equal(shouldAbortPromoDownload("zip", captured, closedModal).abort, true);
 });
 
 test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bloqueio inicial de downloads e dica de vendido", () => {

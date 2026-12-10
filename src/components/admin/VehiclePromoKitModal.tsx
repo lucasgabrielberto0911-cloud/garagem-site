@@ -28,10 +28,14 @@ import {
 } from "@/lib/vehicle-promo-story-fonts";
 import {
   PROMO_ART_LOADING_MESSAGE,
+  PROMO_DOWNLOAD_ABORTED_MESSAGE,
   buildPromoNonStoryRenderKey,
   buildPromoStoryRenderKey,
   canDownloadPromoArt,
+  shouldAbortPromoDownload,
+  type PromoDownloadKeySnapshot,
   type PromoDownloadReadinessState,
+  type PromoDownloadTarget,
 } from "@/lib/vehicle-promo-kit-state";
 import { IconCopy } from "@/components/admin/icons";
 
@@ -443,12 +447,30 @@ export function VehiclePromoKitModal({
   function updateOverrides(
     patch: Partial<Omit<ModalSelectionOverrides, "vehicleId">>,
   ) {
+    if (busyAction !== null) return;
     setErrorMessage(null);
     setOverrides((prev) => ({
       ...(prev.vehicleId === vehicleKey ? prev : { vehicleId: vehicleKey }),
       vehicleId: vehicleKey,
       ...patch,
     }));
+  }
+
+  function abortIfDownloadStale(
+    target: PromoDownloadTarget,
+    captured: PromoDownloadKeySnapshot,
+  ): boolean {
+    const check = shouldAbortPromoDownload(target, captured, {
+      readyNonStoryKey: readyNonStoryKeyRef.current,
+      readyStoryKey: readyStoryKeyRef.current,
+    });
+    if (check.abort) {
+      const msg = check.reason ?? PROMO_DOWNLOAD_ABORTED_MESSAGE;
+      setErrorMessage(msg);
+      toast.warning(msg);
+      return true;
+    }
+    return false;
   }
 
   function getCanvasByKind(kind: PromoArtKind): HTMLCanvasElement | null {
@@ -477,7 +499,8 @@ export function VehiclePromoKitModal({
 
   async function handleDownloadSingle(kind: PromoArtKind) {
     if (!vehicle) return;
-    const decision = canDownloadPromoArt(kind, getLiveReadinessState());
+    const liveBefore = getLiveReadinessState();
+    const decision = canDownloadPromoArt(kind, liveBefore);
     if (!decision.allowed) {
       const msg = decision.reason ?? PROMO_ART_LOADING_MESSAGE;
       setErrorMessage(msg);
@@ -485,12 +508,18 @@ export function VehiclePromoKitModal({
       return;
     }
 
+    const capturedKeys: PromoDownloadKeySnapshot = {
+      expectedNonStoryKey: liveBefore.expectedNonStoryKey,
+      expectedStoryKey: liveBefore.expectedStoryKey,
+    };
+
     setErrorMessage(null);
     setBusyAction(kind);
     try {
       if (kind === "story") {
         const fontOk = await revalidateStoryFontBeforeExport();
         if (!fontOk) return;
+        if (abortIfDownloadStale(kind, capturedKeys)) return;
       }
 
       const canvas = getCanvasByKind(kind);
@@ -498,6 +527,7 @@ export function VehiclePromoKitModal({
         throw new Error(PROMO_ART_LOADING_MESSAGE);
       }
       const blob = await canvasToPngBlob(canvas);
+      if (abortIfDownloadStale(kind, capturedKeys)) return;
       if (!blob) {
         throw new Error("Não foi possível gerar o arquivo PNG.");
       }
@@ -515,7 +545,8 @@ export function VehiclePromoKitModal({
 
   async function handleDownloadAllZip() {
     if (!vehicle) return;
-    const decision = canDownloadPromoArt("zip", getLiveReadinessState());
+    const liveBefore = getLiveReadinessState();
+    const decision = canDownloadPromoArt("zip", liveBefore);
     if (!decision.allowed) {
       const msg = decision.reason ?? PROMO_ART_LOADING_MESSAGE;
       setErrorMessage(msg);
@@ -523,11 +554,17 @@ export function VehiclePromoKitModal({
       return;
     }
 
+    const capturedKeys: PromoDownloadKeySnapshot = {
+      expectedNonStoryKey: liveBefore.expectedNonStoryKey,
+      expectedStoryKey: liveBefore.expectedStoryKey,
+    };
+
     setErrorMessage(null);
     setBusyAction("zip");
     try {
       const fontOk = await revalidateStoryFontBeforeExport();
       if (!fontOk) return;
+      if (abortIfDownloadStale("zip", capturedKeys)) return;
 
       const entries = [];
       for (const kind of PROMO_ART_ORDER) {
@@ -536,10 +573,12 @@ export function VehiclePromoKitModal({
           throw new Error("Arte não disponível.");
         }
         const blob = await canvasToPngBlob(canvas);
+        if (abortIfDownloadStale("zip", capturedKeys)) return;
         if (!blob) {
           throw new Error("Falha ao exportar PNG.");
         }
         const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (abortIfDownloadStale("zip", capturedKeys)) return;
         entries.push({
           name: buildPromoFileName(vehicle, kind),
           data: bytes,
@@ -577,6 +616,7 @@ export function VehiclePromoKitModal({
   }
 
   const zipAllowed = canDownloadPromoArt("zip", readinessState).allowed;
+  const isBusy = busyAction !== null;
 
   return (
     <div
@@ -655,10 +695,11 @@ export function VehiclePromoKitModal({
                         <button
                           key={idx}
                           type="button"
+                          disabled={isBusy}
                           aria-pressed={active}
                           aria-label={`Foto ${idx + 1}`}
                           onClick={() => updateOverrides({ photoIdx: idx })}
-                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                          className={`min-h-[48px] min-w-[48px] border px-4 font-display text-base font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation ${
                             active
                               ? "border-brand bg-brand text-white"
                               : "border-white/20 bg-asphalt text-cream hover:border-white/40"
@@ -685,9 +726,10 @@ export function VehiclePromoKitModal({
                   <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
+                      disabled={isBusy}
                       aria-pressed={activeDetailIdx === null}
                       onClick={() => updateOverrides({ detailIdx: null })}
-                      className={`min-h-[48px] border px-4 font-display text-base font-semibold transition touch-manipulation ${
+                      className={`min-h-[48px] border px-4 font-display text-base font-semibold transition disabled:cursor-not-allowed disabled:opacity-40 touch-manipulation ${
                         activeDetailIdx === null
                           ? "border-brand bg-brand text-white"
                           : "border-white/20 bg-asphalt text-cream hover:border-white/40"
@@ -702,7 +744,7 @@ export function VehiclePromoKitModal({
                         <button
                           key={idx}
                           type="button"
-                          disabled={isMainPhoto}
+                          disabled={isBusy || isMainPhoto}
                           aria-pressed={active}
                           aria-label={`Foto do painel ${idx + 1}`}
                           title={
@@ -727,11 +769,17 @@ export function VehiclePromoKitModal({
             ) : null}
 
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex min-h-[48px] cursor-pointer items-center gap-3 border border-white/20 bg-asphalt px-4 font-display text-base font-semibold text-cream transition hover:border-white/40 touch-manipulation">
+              <label
+                className={`inline-flex min-h-[48px] items-center gap-3 border border-white/20 bg-asphalt px-4 font-display text-base font-semibold text-cream transition touch-manipulation ${
+                  isSold || isBusy
+                    ? "cursor-not-allowed opacity-60"
+                    : "cursor-pointer hover:border-white/40"
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={arrivalTagEnabled}
-                  disabled={isSold}
+                  disabled={isSold || isBusy}
                   aria-describedby={
                     isSold ? "promo-arrival-sold-hint" : undefined
                   }

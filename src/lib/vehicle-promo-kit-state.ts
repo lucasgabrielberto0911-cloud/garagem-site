@@ -44,8 +44,26 @@ export type PromoDownloadDecision = {
   reason?: string;
 };
 
+export type PromoDownloadKeySnapshot = {
+  expectedNonStoryKey: string;
+  expectedStoryKey: string;
+};
+
+export type PromoDownloadLiveKeys = {
+  readyNonStoryKey: string | null;
+  readyStoryKey: string | null;
+};
+
+export type PromoDownloadAbortDecision = {
+  abort: boolean;
+  reason?: string;
+};
+
 export const PROMO_ART_LOADING_MESSAGE =
   "Aguarde a arte terminar de carregar antes de baixar.";
+
+export const PROMO_DOWNLOAD_ABORTED_MESSAGE =
+  "A seleção mudou durante o download. Aguarde a atualização e tente novamente.";
 
 /** Chave determinística para Feed e Capa (não depende de painel, selo nem Archivo). */
 export function buildPromoNonStoryRenderKey(
@@ -119,4 +137,42 @@ export function canDownloadPromoArt(
     return { allowed: false, reason: PROMO_ART_LOADING_MESSAGE };
   }
   return { allowed: true };
+}
+
+/**
+ * Revalida após cada `await` durante um download (revalidação de fonte,
+ * geração de PNG/bytes) se as chaves prontas continuam idênticas às chaves
+ * capturadas no início do download.
+ *
+ * Se o veículo, a foto, o painel, o selo ou a fonte mudou (ou o modal fechou),
+ * aborta com aviso para nunca baixar uma arte em branco ou divergente.
+ */
+export function shouldAbortPromoDownload(
+  target: PromoDownloadTarget,
+  captured: PromoDownloadKeySnapshot,
+  live: PromoDownloadLiveKeys,
+): PromoDownloadAbortDecision {
+  const nonStoryMatches =
+    captured.expectedNonStoryKey !== "" &&
+    live.readyNonStoryKey === captured.expectedNonStoryKey;
+  const storyMatches =
+    captured.expectedStoryKey !== "" &&
+    live.readyStoryKey === captured.expectedStoryKey;
+
+  if (target === "feed" || target === "cover") {
+    return nonStoryMatches
+      ? { abort: false }
+      : { abort: true, reason: PROMO_DOWNLOAD_ABORTED_MESSAGE };
+  }
+
+  if (target === "story") {
+    return storyMatches
+      ? { abort: false }
+      : { abort: true, reason: PROMO_DOWNLOAD_ABORTED_MESSAGE };
+  }
+
+  // target === "zip"
+  return nonStoryMatches && storyMatches
+    ? { abort: false }
+    : { abort: true, reason: PROMO_DOWNLOAD_ABORTED_MESSAGE };
 }
