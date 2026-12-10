@@ -36,22 +36,36 @@ test("rascunho permite valores, vendedor, condições, financiamento e carta de 
   assert.doesNotMatch(JSON.stringify(stored), /11144477735|RG fictício|Rua Fictícia|27999990000/);
 });
 
-test("rascunho mascara CPF, telefone brasileiro e sequências longas em conditions e preserva texto normal", () => {
-  const sensitive =
-    "Cliente CPF 529.982.247-25 ou 11144477735, contato (27) 99999-1234, 27 98888-7777, +55 (27) 9 9123-4567, fixo 3371-1234, protocolo 123456789.";
+test("rascunho mascara CPF, RG, CEP, e-mail, telefone brasileiro e sequências longas em conditions e preserva texto normal", () => {
+  const sensitive = [
+    "Cliente CPF 529.982.247-25, 529 982 247 25 ou 11144477735,",
+    "RG 12.345.678, RG: 1234567, RG MG-12.345.678, doc 12.345.678-9, doc 1.234.567-X,",
+    "CEP 29000-000 e 29900123,",
+    "email cliente.teste@exemplo.com.br,",
+    "contato (27) 99999-1234, 27 98888-7777, 2799999-1234, 27.99999.1234, +55 (27) 9 9123-4567, fixo 3371-1234, protocolo 123456789.",
+  ].join(" ");
   const draftWithSensitive = saleDraftFields({ conditions: sensitive });
   assert.doesNotMatch(
     draftWithSensitive.conditions,
-    /529\.982\.247-25|11144477735|99999-1234|98888-7777|9123-4567|3371-1234|123456789/,
+    /529\.982\.247-25|529 982 247 25|11144477735|12\.345\.678|1234567|1\.234\.567-X|29000-000|29900123|cliente\.teste@exemplo\.com\.br|99999-1234|98888-7777|2799999-1234|27\.99999\.1234|9123-4567|3371-1234|123456789/,
   );
   assert.ok(draftWithSensitive.conditions.includes("[removido]"));
   assert.equal(
     maskDraftConditions("Ligar (27) 99999-1234 · CPF 529.982.247-25"),
     "Ligar [removido] · CPF [removido]",
   );
+  assert.equal(
+    maskDraftConditions("Tel 2799999-1234 / 27.99999.1234 · CPF 529 982 247 25"),
+    "Tel [removido] / [removido] · CPF [removido]",
+  );
+  assert.equal(
+    maskDraftConditions("RG 12.345.678 · CEP 29000-000 · mail joao@garagem.net"),
+    "[removido] · CEP [removido] · mail [removido]",
+  );
 
+  // Sem falsos positivos: valores em reais, datas, parcelas (48x), km, placa e texto normal preservados.
   const normal =
-    "Saldo via carta de crédito de R$ 51.000,00 liberada em 14 dias (previsto 24/12/2026). 48x de R$ 1.890,50. Placa ABC-1234. Tapetes inclusos.";
+    "Entrada de R$ 29.000,00 e saldo via carta de crédito de R$ 51.000,00 liberada em 14 dias (previsto 24/12/2026 ou 2026-12-24). 48x de R$ 1.890,50. Veículo com 120.000 km, placa ABC-1234 e chassi 9BWZZZ377VT004251. RG pendente na entrega. Tapetes inclusos.";
   assert.equal(saleDraftFields({ conditions: normal }).conditions, normal);
 });
 

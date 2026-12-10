@@ -411,6 +411,8 @@ test.describe("fluxo único de venda", () => {
     await documents.getByLabel("Parcelas no cartão").fill("6");
     await documents.locator('input[name="legacyPaymentMethod"][value="financiamento"]').check();
     await documents.getByLabel("Valor · Financiamento").fill("20.000,00");
+    await documents.getByLabel("Banco do financiamento").fill("Santander");
+    await documents.getByLabel("Valor da parcela (R$)").fill("1.050,00");
     await documents.getByLabel("Parcelas do financiamento").fill("24");
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
     await expect(documents.getByText(/Contrato nº/)).toBeVisible();
@@ -418,7 +420,7 @@ test.describe("fluxo único de venda", () => {
     const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
     expect(contract.snapshot).toMatchObject({ saleId: sale.id, signal: { amount: 5000, receiptId: String(receipt.number) }, reservationId: reservation.id, payments: [
       { method: "sinal", amount: 5000 }, { method: "pix", amount: 10000 },
-      { method: "financiamento", amount: 20000, installments: 24 },
+      { method: "financiamento", amount: 20000, bank: "Santander", installments: 24, installmentAmount: 1050 },
       { method: "troca", amount: 20000, tradeVehicle: "Fiat Palio 2015", tradePlate: "ODB4A12" },
       { method: "cartao", amount: 12000, installments: 6 },
     ] });

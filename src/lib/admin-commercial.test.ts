@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { afterSaleMessage, financingSimulationDown, formatCartaCreditoPhrase, hasFinancingDetails, hasInvalidCartaCreditoDate, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments, validateReissueFinancingPayment } from "./admin-commercial";
+import { afterSaleMessage, financingSimulationDown, formatCartaCreditoPhrase, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, formatContractPaymentRow, parseContractPaymentsJson, parseVehicleCustomerIds, resolveIdField, simulateFinancing, suggestPrice, sumContractPayments, summarizeContractPayments, validateReissueFinancingPayment } from "./admin-commercial";
 import { rgAfterCustomerChange } from "./commercial-client";
 import { commercialPdf, expensesPdf, groupExpenseCosts, preparationPdf, PREPARATION_CELL_SIZE, PREPARATION_COLS } from "./commercial-pdf";
 import { parsePreparationForm } from "./preparation";
@@ -525,18 +525,20 @@ test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limita
   assert.equal(parsed[4].bank?.length, 150);
   assert.equal(parsed[5].bank?.length, 160);
 
-  // Sanitização remove caracteres de controle e colapsa quebras de linha/espaços em banco, administradora, veículo e placa.
+  // Sanitização remove caracteres de formato/bidi (\p{Cf}), troca controles (\p{Cc}) por espaço e colapsa quebras de linha/espaços.
   const sanitized = parseContractPaymentsJson(JSON.stringify([
     { method: "financiamento", amount: 30000, bank: "  Banco\r\n\tSantander\u0000\u0007   Brasil  ", installments: 24, installmentAmount: 1500 },
-    { method: "carta_credito", amount: 40000, administrator: "Porto\nSeguro\u0008   Consórcios\t" },
+    { method: "carta_credito", amount: 40000, administrator: "\uFEFFPorto\nSeguro\u0008\u200B   Consórcios\t\u200E" },
     { method: "troca", amount: 10000, tradeVehicle: "Fiat\nPalio\u001F  2018", tradePlate: " ABC\n1D\u000023 " },
   ]));
   assert.ok(sanitized);
   assert.equal(sanitized[0].bank, "Banco Santander Brasil");
   assert.equal(sanitized[1].administrator, "Porto Seguro Consórcios");
   assert.equal(sanitized[2].tradeVehicle, "Fiat Palio 2018");
-  assert.equal(sanitized[2].tradePlate, "ABC 1D23");
+  assert.equal(sanitized[2].tradePlate, "ABC 1D 23");
   assert.equal(sanitizeContractPaymentText("A\r\n\u0000\t  B", 20), "A B");
+  assert.equal(sanitizeContractPaymentText("BV\u0000Financeira", 120), "BV Financeira");
+  assert.equal(sanitizeContractPaymentText("\uFEFF\u200BBV\u200E\u0000Financeira\u202E", 120), "BV Financeira");
 
   // Detector de data inválida para validação no servidor.
   assert.equal(hasInvalidCartaCreditoDate([withDate, withoutDate, { method: "carta_credito", amount: 1000, expectedDate: "" }]), false);
@@ -583,26 +585,50 @@ test("carta de crédito: frase com e sem data, parse seguro, soma, resumo limita
   );
 });
 
-test("reemissão de financiamento: protege contra apagar dados existentes e rejeita preenchimento parcial no legado", () => {
+test("reemissão de financiamento: protege contra apagar dados/parcelas existentes, exige completo no 1º contrato e valida tipos estritos", () => {
   assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, installments: 48 }]), false);
   assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, bank: "Santander" }]), true);
   assert.equal(hasFinancingDetails([{ method: "financiamento", amount: 50000, installmentAmount: 1500 }]), true);
+  assert.equal(hasFinancingInstallments([{ method: "financiamento", amount: 50000, bank: "Santander" }]), false);
+  assert.equal(hasFinancingInstallments([{ method: "financiamento", amount: 50000, installments: 48 }]), true);
 
-  // Contrato anterior tinha banco/parcela: não pode apagar nenhum dos dois.
-  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, true) ?? "", /banco/i);
-  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, true) ?? "", /parcela/i);
-  assert.match(validateReissueFinancingPayment({ bank: "A", installmentAmount: 1500, installments: 48 }, true) ?? "", /mínimo 2/i);
-  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, true), null);
+  // Contrato anterior tinha banco, parcela e parcelas: não pode apagar nenhum dos três.
+  const prevFull = { hasPreviousContract: true, hadDetails: true, hadInstallments: true };
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, prevFull) ?? "", /banco/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, prevFull) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "A", installmentAmount: 1500, installments: 48 }, prevFull) ?? "", /mínimo 2/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 0 }, prevFull) ?? "", /parcelas/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500 }, prevFull) ?? "", /parcelas/i);
+  assert.match(
+    validateReissueFinancingPayment({ bank: "Santander", rawInstallmentAmount: "1.500,00", installmentAmount: 1500, rawInstallments: "", installments: undefined }, prevFull) ?? "",
+    /parcelas/i,
+  );
+  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, prevFull), null);
 
-  // Contrato legado sem banco/parcela: aceita ausência total, mas rejeita parcial.
-  assert.equal(validateReissueFinancingPayment({ bank: "", installmentAmount: 0, installments: 48 }, false), null);
-  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, false) ?? "", /parcela/i);
-  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, false) ?? "", /banco/i);
-  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 12.5 }, false) ?? "", /1 a 120/i);
-  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, false), null);
+  // Contrato legado sem banco/parcela mas com parcelas: aceita ausência de banco/parcela, mas não deixa apagar parcelas nem preenchimento parcial.
+  const prevLegacy = { hasPreviousContract: true, hadDetails: false, hadInstallments: true };
+  assert.equal(validateReissueFinancingPayment({ bank: "", installmentAmount: 0, installments: 48 }, prevLegacy), null);
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 0, installments: 0 }, prevLegacy) ?? "", /parcelas/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, prevLegacy) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 1500, installments: 48 }, prevLegacy) ?? "", /banco/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 12.5 }, prevLegacy) ?? "", /1 a 120/i);
+  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, prevLegacy), null);
+
+  // Primeiro contrato manual (sem contrato anterior): aplica validateNewFinancingPayment (banco, parcelas e valor da parcela).
+  const firstManual = { hasPreviousContract: false, hadDetails: false, hadInstallments: false };
+  assert.match(validateReissueFinancingPayment({ bank: "", installmentAmount: 0, installments: 48 }, firstManual) ?? "", /banco/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 0 }, firstManual) ?? "", /parcelas/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 0, installments: 48 }, firstManual) ?? "", /valor da parcela/i);
+  assert.equal(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: 48 }, firstManual), null);
+
+  // Tipos estritos (achado 6): string/boolean em installmentAmount ou installments são rejeitados.
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: "1500", installments: 48 }, prevFull) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: true, installments: 48 }, prevFull) ?? "", /parcela/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: "48" }, prevFull) ?? "", /parcelas/i);
+  assert.match(validateReissueFinancingPayment({ bank: "Santander", installmentAmount: 1500, installments: true }, prevFull) ?? "", /parcelas/i);
 });
 
-test("guarda de público: src/app público e src/components/site não referenciam installmentAmount nem administrator", () => {
+test("guarda de público: src/app público e src/components/site não referenciam dados internos de pagamento/parcela", () => {
   const root = process.cwd();
   const publicDirs = [path.join(root, "src/app"), path.join(root, "src/components/site")];
   const excludedPrefixes = [path.join(root, "src/app/admin"), path.join(root, "src/app/api/admin")];
@@ -620,12 +646,16 @@ test("guarda de público: src/app público e src/components/site não referencia
       }
       if (!/\.(ts|tsx|js|jsx)$/.test(entry.name)) continue;
       const content = readFileSync(fullPath, "utf8");
-      if (/\b(installmentAmount|administrator)\b/.test(content)) {
+      if (/\b(installmentAmount|administrator|paymentMethod|summarizeContractPayments|formatContractPaymentRow)\b/.test(content)) {
         hits.push(path.relative(root, fullPath));
       }
     }
   }
 
   for (const dir of publicDirs) walk(dir);
-  assert.deepEqual(hits, [], `arquivos públicos não podem referenciar installmentAmount/administrator: ${hits.join(", ")}`);
+  assert.deepEqual(
+    hits,
+    [],
+    `arquivos públicos não podem referenciar installmentAmount/administrator/paymentMethod/summarizeContractPayments/formatContractPaymentRow: ${hits.join(", ")}`,
+  );
 });

@@ -175,6 +175,11 @@ test("venda com PIX + Carta de crédito, condições na etapa Pagamento, ficha d
     exact: true,
   });
   await expect(conditionsField).toBeFocused();
+  expect(
+    await page.evaluate(
+      () => document.activeElement?.getAttribute("data-sale-field") ?? null,
+    ),
+  ).toBe("conditions");
   await conditionsField.fill(
     "Saldo via carta de crédito contemplada em até 14 dias. Tapetes inclusos.",
   );
@@ -365,7 +370,7 @@ test("venda com Financiamento (banco, parcelas e valor da parcela), ficha do ven
     "1.890,50",
   );
 
-  // Reemissão não permite apagar banco nem valor da parcela quando o contrato anterior os tinha.
+  // Reemissão não permite apagar banco, número de parcelas nem valor da parcela quando o contrato anterior os tinha.
   await reissue.getByLabel("Banco do financiamento").fill("");
   await reissue
     .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
@@ -389,8 +394,20 @@ test("venda com Financiamento (banco, parcelas e valor da parcela), ficha do ven
     }),
   ).toBe(1);
 
-  // Restaurando banco e valor da parcela, a nova versão é emitida com sucesso.
   await reissue.getByLabel("Valor da parcela (R$)").fill("1.920,00");
+  await reissue.getByLabel("Parcelas do financiamento").fill("");
+  await reissue
+    .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
+    .click();
+  await expect(reissue.getByRole("status")).toContainText(/parcelas/i);
+  expect(
+    await db.commercialDocument.count({
+      where: { vehicleId: saleData.vehicleId, kind: "contrato" },
+    }),
+  ).toBe(1);
+
+  // Restaurando banco, parcelas e valor da parcela, a nova versão é emitida com sucesso.
+  await reissue.getByLabel("Parcelas do financiamento").fill("48");
   await reissue
     .getByRole("button", { name: "Emitir nova versão do contrato", exact: true })
     .click();
@@ -475,7 +492,7 @@ test("rascunho legado na Revisão volta para Pagamento com foco no campo pendent
   const finCard = page.locator('[data-sale-payment="financiamento"]');
   await expect(finCard.getByLabel("Banco", { exact: true })).toBeFocused();
 
-  // Condições da negociação avisa para não digitar CPF/telefone/endereço e vincula dica + contador em aria-describedby.
+  // Condições da negociação avisa para não digitar CPF/RG/telefone/endereço e vincula dica + contador em aria-describedby.
   const conditionsField = page.getByLabel("Condições da negociação", {
     exact: true,
   });
@@ -484,7 +501,118 @@ test("rascunho legado na Revisão volta para Pagamento com foco no campo pendent
   const ids = (describedBy ?? "").trim().split(/\s+/);
   expect(ids.length).toBe(2);
   await expect(page.locator(`[id="${ids[0]}"]`)).toContainText(
-    /Não digite CPF, telefone ou endereço/i,
+    /Não digite CPF, RG, telefone ou endereço/i,
   );
   await expect(page.locator(`[id="${ids[1]}"]`)).toHaveText("0/3000");
+
+  // Cartão sem parcelas na etapa Pagamento foca o campo Parcelas (document.activeElement).
+  await page.getByRole("button", { name: "✓ Financiamento", exact: true }).click();
+  await page.getByRole("button", { name: "+ Cartão", exact: true }).click();
+  const cardSection = page.locator('[data-sale-payment="cartao"]');
+  await cardSection.getByLabel("Valor", { exact: true }).fill("80.000,00");
+  await cardSection.getByLabel("Valor", { exact: true }).blur();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(
+    page.getByRole("alert").filter({ hasText: /parcelas/i }),
+  ).toBeVisible();
+  const cardInstallments = cardSection.getByLabel("Parcelas", { exact: true });
+  await expect(cardInstallments).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const el = document.activeElement;
+      return {
+        tag: el?.tagName ?? null,
+        payment: el?.closest("[data-sale-payment]")?.getAttribute("data-sale-payment") ?? null,
+        label: el?.closest("label")?.textContent?.trim() ?? null,
+      };
+    }),
+  ).toEqual({ tag: "INPUT", payment: "cartao", label: "Parcelas" });
+});
+
+test("carta de crédito sem administradora voltando da Revisão foca Administradora em document.activeElement", async ({
+  page,
+  saleData,
+}) => {
+  test.setTimeout(90_000);
+  await db.adminDraft.upsert({
+    where: {
+      adminId_key: {
+        adminId: saleData.adminId,
+        key: `sale:${saleData.vehicleId}:${saleData.customerId}`,
+      },
+    },
+    create: {
+      adminId: saleData.adminId,
+      key: `sale:${saleData.vehicleId}:${saleData.customerId}`,
+      expiresAt: new Date(Date.now() + 86_400_000),
+      payload: {
+        fields: {
+          vehicleId: saleData.vehicleId,
+          customerId: saleData.customerId,
+          stage: 2,
+          total: "80.000,00",
+          seller: "",
+          commission: "",
+          signal: false,
+          includeProposal: false,
+          conditions: "",
+          payments: [
+            { method: "carta_credito", amount: 80000 },
+          ],
+        },
+      },
+    },
+    update: {
+      expiresAt: new Date(Date.now() + 86_400_000),
+      payload: {
+        fields: {
+          vehicleId: saleData.vehicleId,
+          customerId: saleData.customerId,
+          stage: 2,
+          total: "80.000,00",
+          seller: "",
+          commission: "",
+          signal: false,
+          includeProposal: false,
+          conditions: "",
+          payments: [
+            { method: "carta_credito", amount: 80000 },
+          ],
+        },
+      },
+    },
+  });
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Revisar e gerar contrato", exact: true }),
+  ).toBeVisible();
+
+  await page
+    .getByRole("button", { name: "Gerar contrato e registrar venda" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Pagamento", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: /administradora/i }),
+  ).toBeVisible();
+  const cartaCard = page.locator('[data-sale-payment="carta_credito"]');
+  await expect(
+    cartaCard.getByLabel("Administradora", { exact: true }),
+  ).toBeFocused();
+  expect(
+    await page.evaluate(() => {
+      const el = document.activeElement;
+      return {
+        tag: el?.tagName ?? null,
+        payment: el?.closest("[data-sale-payment]")?.getAttribute("data-sale-payment") ?? null,
+        label: el?.closest("label")?.textContent?.trim() ?? null,
+      };
+    }),
+  ).toEqual({
+    tag: "INPUT",
+    payment: "carta_credito",
+    label: "Administradora",
+  });
 });

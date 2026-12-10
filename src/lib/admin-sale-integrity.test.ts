@@ -19,7 +19,7 @@ let state: ReturnType<typeof fixture>;
 function fixture() {
   const data = {
     vehicles: [vehicle()], sales: [] as Sale[], reservation: null as Reservation | null,
-    documents: [] as { kind: string; snapshot: Record<string, unknown> }[],
+    documents: [] as { id?: string; vehicleId?: string; createdAt?: Date; kind: string; snapshot: Record<string, unknown> }[],
     calls: [] as string[], writes: [] as { model: string; args: unknown }[], cache: [] as unknown[],
     onLock: () => {},
     customer: { id: "cliente", name: "Cliente de teste", phone: "27999991234", chassis: null, renavam: null, rg: null },
@@ -66,17 +66,43 @@ function fixture() {
     vehiclePriceHistory: { count: async () => 1 },
     adminAudit: { create: write("audit") },
     commercialDocument: {
-      findFirst: async (args?: { where?: { kind?: string; snapshot?: { path?: string[]; equals?: unknown } } }) => {
+      findFirst: async (args?: {
+        where?: { vehicleId?: string; kind?: string; snapshot?: { path?: string[]; equals?: unknown } };
+        orderBy?: Record<string, "asc" | "desc"> | Record<string, "asc" | "desc">[];
+      }) => {
+        const vehicleFilter = args?.where?.vehicleId;
         const kind = args?.where?.kind;
         const pathKey = args?.where?.snapshot?.path?.[0];
         const equals = args?.where?.snapshot?.equals;
-        return (
-          data.documents.find((doc) => {
+        const matched = data.documents
+          .map((doc, idx) => ({ doc, idx }))
+          .filter(({ doc }) => {
+            if (vehicleFilter && doc.vehicleId && doc.vehicleId !== vehicleFilter) return false;
             if (kind && doc.kind !== kind) return false;
             if (pathKey && doc.snapshot[pathKey] !== equals) return false;
             return true;
-          }) ?? null
-        );
+          });
+        if (!matched.length) return null;
+        const orderEntries = (Array.isArray(args?.orderBy) ? args.orderBy : args?.orderBy ? [args.orderBy] : [])
+          .flatMap((entry) => Object.entries(entry));
+        if (orderEntries.length) {
+          matched.sort((a, b) => {
+            for (const [field, dir] of orderEntries) {
+              const mult = dir === "desc" ? -1 : 1;
+              if (field === "createdAt") {
+                const ta = a.doc.createdAt?.getTime() ?? a.idx;
+                const tb = b.doc.createdAt?.getTime() ?? b.idx;
+                if (ta !== tb) return (ta - tb) * mult;
+              } else if (field === "id") {
+                const ia = a.doc.id ?? String(a.idx).padStart(6, "0");
+                const ib = b.doc.id ?? String(b.idx).padStart(6, "0");
+                if (ia !== ib) return ia.localeCompare(ib) * mult;
+              }
+            }
+            return 0;
+          });
+        }
+        return matched[0].doc;
       },
       create: write("document", { id: "documento", number: 1 }),
     },
@@ -190,7 +216,7 @@ test("recibo parcial ligado à venda não exige valor integral", async () => {
   addSale();
   assert.equal((await commercial.saveCommercial(vehicleId, documentForm("1.000,00", "recibo"))).ok, true);
 });
-test("reemissão valida carta de crédito (administradora obrigatória e data opcional válida) e mantém compatibilidade com financiamento antigo sem banco", async () => {
+test("reemissão valida carta de crédito, 1º contrato manual, legado sem banco, proteção de parcelas, sem vehicle.sale e tipos estritos", async () => {
   addSale(80000);
   const badAdmin = form({
     operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
@@ -215,13 +241,53 @@ test("reemissão valida carta de crédito (administradora obrigatória e data op
   const r3 = await commercial.saveCommercial(vehicleId, okCarta);
   assert.equal(r3.ok, true, r3.message);
 
-  // Financiamento legado sem banco nem valor da parcela continua podendo reemitir normalmente.
+  // Primeiro contrato manual (sem documento anterior): aplica validateNewFinancingPayment (exige banco, parcelas e valor da parcela).
+  const firstManualIncomplete = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, installments: 48 }]),
+  });
+  const rFirstFail = await commercial.saveCommercial(vehicleId, firstManualIncomplete);
+  assert.equal(rFirstFail.ok, false);
+  assert.match(rFirstFail.message, /banco/i);
+
+  const firstManualOk = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "Santander", installments: 48, installmentAmount: 1890.5 }]),
+  });
+  const rFirstOk = await commercial.saveCommercial(vehicleId, firstManualOk);
+  assert.equal(rFirstOk.ok, true, rFirstOk.message);
+
+  // Contrato anterior legado (sem banco nem valor da parcela, mas com 48 parcelas).
+  state.documents.push({
+    id: "doc-1-legado",
+    vehicleId,
+    createdAt: new Date("2026-10-01T12:00:00Z"),
+    kind: "contrato",
+    snapshot: {
+      saleId: "venda",
+      customerId: "cliente",
+      payments: [{ method: "financiamento", amount: 80000, installments: 48 }],
+    },
+  });
+
+  // Legado sem banco/parcela mantém compatibilidade quando conserva as parcelas.
   const okLegacyFin = form({
     operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
     payments: JSON.stringify([{ method: "financiamento", amount: 80000, installments: 48 }]),
   });
   const r4 = await commercial.saveCommercial(vehicleId, okLegacyFin);
   assert.equal(r4.ok, true, r4.message);
+
+  // Mesmo no legado, apagar/zerar o número de parcelas que existia no contrato anterior é rejeitado.
+  const writesBeforeEraseInst = state.writes.length;
+  const eraseLegacyInstallments = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, installments: 0 }]),
+  });
+  const rEraseLegacyInst = await commercial.saveCommercial(vehicleId, eraseLegacyInstallments);
+  assert.equal(rEraseLegacyInst.ok, false);
+  assert.match(rEraseLegacyInst.message, /parcelas/i);
+  assert.equal(state.writes.length, writesBeforeEraseInst);
 
   // Legado sem banco/parcela rejeita preenchimento parcial (só banco ou só valor da parcela).
   const partialOnlyBank = form({
@@ -240,8 +306,11 @@ test("reemissão valida carta de crédito (administradora obrigatória e data op
   assert.equal(r6.ok, false);
   assert.match(r6.message, /banco/i);
 
-  // Quando o contrato anterior da venda tinha financiamento com banco e/ou parcela, a reemissão não pode apagá-los.
+  // Novo contrato mais recente COM banco/parcela/parcelas: orderBy desc deve escolher este em vez do legado antigo.
   state.documents.push({
+    id: "doc-2-completo",
+    vehicleId,
+    createdAt: new Date("2026-10-20T12:00:00Z"),
     kind: "contrato",
     snapshot: {
       saleId: "venda",
@@ -265,14 +334,92 @@ test("reemissão valida carta de crédito (administradora obrigatória e data op
   assert.equal(r8.ok, false);
   assert.match(r8.message, /parcela/i);
 
+  const eraseInstallmentCount = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "BV Financeira", installmentAmount: 1890.5 }]),
+  });
+  const r8b = await commercial.saveCommercial(vehicleId, eraseInstallmentCount);
+  assert.equal(r8b.ok, false);
+  assert.match(r8b.message, /parcelas/i);
+
+  // Tipos inválidos (string/boolean) em installmentAmount ou installments são rejeitados sem gravar documento.
+  const writesBeforeInvalidTypes = state.writes.length;
+  for (const badPayload of [
+    { method: "financiamento", amount: 80000, bank: "BV Financeira", installments: 48, installmentAmount: "1890.5" },
+    { method: "financiamento", amount: 80000, bank: "BV Financeira", installments: 48, installmentAmount: true },
+    { method: "financiamento", amount: 80000, bank: "BV Financeira", installments: "48", installmentAmount: 1890.5 },
+    { method: "financiamento", amount: 80000, bank: "BV Financeira", installments: true, installmentAmount: 1890.5 },
+  ]) {
+    const badTypeForm = form({
+      operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
+      payments: JSON.stringify([badPayload]),
+    });
+    const badRes = await commercial.saveCommercial(vehicleId, badTypeForm);
+    assert.equal(badRes.ok, false, `esperava rejeição para ${JSON.stringify(badPayload)}`);
+  }
+  assert.equal(state.writes.length, writesBeforeInvalidTypes);
+
   const keepBothSanitized = form({
     operation: "document", customerId: "cliente", kind: "contrato", amount: "80.000,00",
-    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "BV\nFinanceira\u0000", installments: 48, installmentAmount: 1950 }]),
+    payments: JSON.stringify([{ method: "financiamento", amount: 80000, bank: "\uFEFFBV\u0000Financeira\u200B", installments: 48, installmentAmount: 1950 }]),
   });
   const r9 = await commercial.saveCommercial(vehicleId, keepBothSanitized);
   assert.equal(r9.ok, true, r9.message);
   const lastWrite = [...state.writes].reverse().find((w) => w.model === "document")!.args as { data: { snapshot: { payments: { bank?: string }[] } } };
   assert.equal(lastWrite.data.snapshot.payments[0].bank, "BV Financeira");
+});
+
+test("reemissão sem vehicle.sale localiza contrato anterior mais recente por veículo/cliente e protege financiamento", async () => {
+  state.vehicles[0].status = "disponivel";
+  // Documento antigo sem detalhes + documento mais recente com banco, parcelas e valor da parcela (sem saleId).
+  state.documents.push(
+    {
+      id: "doc-sem-sale-1",
+      vehicleId,
+      createdAt: new Date("2026-10-05T12:00:00Z"),
+      kind: "contrato",
+      snapshot: {
+        customerId: "cliente",
+        payments: [{ method: "financiamento", amount: 50000, installments: 36 }],
+      },
+    },
+    {
+      id: "doc-sem-sale-2",
+      vehicleId,
+      createdAt: new Date("2026-10-15T12:00:00Z"),
+      kind: "contrato",
+      snapshot: {
+        customerId: "cliente",
+        payments: [{ method: "financiamento", amount: 50000, bank: "Itaú", installments: 36, installmentAmount: 1750 }],
+      },
+    },
+  );
+
+  // Tentar apagar banco ou parcelas sem vehicle.sale deve ser bloqueado.
+  const eraseBankNoSale = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "50.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 50000, installments: 36 }]),
+  });
+  const r1 = await commercial.saveCommercial(vehicleId, eraseBankNoSale);
+  assert.equal(r1.ok, false);
+  assert.match(r1.message, /banco/i);
+  untouched();
+
+  const eraseInstallmentsNoSale = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "50.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 50000, bank: "Itaú", installmentAmount: 1750 }]),
+  });
+  const r2 = await commercial.saveCommercial(vehicleId, eraseInstallmentsNoSale);
+  assert.equal(r2.ok, false);
+  assert.match(r2.message, /parcelas/i);
+  untouched();
+
+  const keepAllNoSale = form({
+    operation: "document", customerId: "cliente", kind: "contrato", amount: "50.000,00",
+    payments: JSON.stringify([{ method: "financiamento", amount: 50000, bank: "Itaú", installments: 36, installmentAmount: 1750 }]),
+  });
+  const r3 = await commercial.saveCommercial(vehicleId, keepAllNoSale);
+  assert.equal(r3.ok, true, r3.message);
 });
 
 async function patch(body: unknown = {}) {
