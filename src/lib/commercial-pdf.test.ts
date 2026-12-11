@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, PDFPage } from "pdf-lib";
 import { commercialPdf, preparationPdf, PDF_STORE, type DocumentSnapshot } from "./commercial-pdf";
+import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_LINES, COMPANY_STAMP_WIDTH } from "./company-stamp";
 
 const base: DocumentSnapshot = {
   customer: "Maria Souza", cpf: "52998224725", phone: "27999999999", vehicle: "Fiat Argo", plate: "ABC1D23",
@@ -118,4 +119,77 @@ test("reimpressão usa identificação da loja preservada na emissão", async ()
   const text = drawn.join(" ");
   for (const expected of ["Loja Fictícia Original", "Sede Fictícia Original", "Rua Fictícia, 1", "original@local.test", "Cidade Fictícia"]) assert.ok(text.includes(expected), expected);
   assert.ok(!text.includes(PDF_STORE.legalName));
+});
+
+test("contrato desenha as 5 linhas do carimbo sobre a assinatura da vendedora sem aumentar páginas", async () => {
+  const drawn: { text: string; x: number; y: number }[] = [];
+  const lines: { startX: number; startY: number; endX: number; endY: number }[] = [];
+  const origText = PDFPage.prototype.drawText;
+  const origLine = PDFPage.prototype.drawLine;
+  PDFPage.prototype.drawText = function (text, options) {
+    drawn.push({ text, x: options?.x ?? 0, y: options?.y ?? 0 });
+    return origText.call(this, text, options);
+  };
+  PDFPage.prototype.drawLine = function (options) {
+    lines.push({ startX: options.start.x, startY: options.start.y, endX: options.end.x, endY: options.end.y });
+    return origLine.call(this, options);
+  };
+  let pageCount = 0;
+  try {
+    const bytes = await commercialPdf("contrato", { ...base, amount: 50000, total: 50000, warranty: "3 meses de motor e câmbio" }, "id-carimbo", 1);
+    pageCount = (await PDFDocument.load(bytes)).getPageCount();
+  } finally {
+    PDFPage.prototype.drawText = origText;
+    PDFPage.prototype.drawLine = origLine;
+  }
+
+  assert.equal(pageCount, 3, "contrato continua com 3 páginas, igual à main");
+
+  const vendedora = drawn.find((item) => item.text === "VENDEDORA");
+  const dateLine = drawn.find((item) => item.text.startsWith(`${PDF_STORE.city}/${PDF_STORE.stateCode},`));
+  assert.ok(vendedora, "rótulo VENDEDORA desenhado");
+  assert.ok(dateLine, "linha de local e data desenhada");
+
+  // Coluna da VENDEDORA: MARGIN = 44 até 44 + (507.28 - 40) / 2 = 277.64
+  const vendedoraMaxX = 44 + (595.28 - 88 - 40) / 2;
+  const sigLineY = vendedora.y + 14;
+  for (const stampLine of COMPANY_STAMP_LINES) {
+    const match = drawn.find((item) => item.text === stampLine);
+    assert.ok(match, `linha do carimbo ausente: ${stampLine}`);
+    assert.ok(match.x >= 44 && match.x <= vendedoraMaxX, `carimbo fora da coluna da VENDEDORA: ${stampLine}`);
+    assert.ok(match.y > sigLineY && match.y < dateLine.y - 4, `carimbo fora do vão entre data e linha: ${stampLine}`);
+  }
+
+  // Confirma que os 8 segmentos (4 colchetes em L) foram desenhados dentro da caixa do carimbo.
+  const stampX = 44 + (vendedoraMaxX - 44 - COMPANY_STAMP_WIDTH) / 2;
+  const stampY = sigLineY + 4;
+  const bracketLines = lines.filter(
+    (l) =>
+      Math.min(l.startX, l.endX) >= stampX - 1 &&
+      Math.max(l.startX, l.endX) <= stampX + COMPANY_STAMP_WIDTH + 1 &&
+      Math.min(l.startY, l.endY) >= stampY - 1 &&
+      Math.max(l.startY, l.endY) <= stampY + COMPANY_STAMP_HEIGHT + 1,
+  );
+  assert.equal(bracketLines.length, 8, "4 colchetes em L (8 traços) desenhados em vetor");
+});
+
+test("recibo e proposta não desenham o carimbo da loja", async () => {
+  for (const kind of ["recibo", "proposta"] as const) {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      drawn.push(text);
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(kind, { ...base, amount: 1000, total: 50000 }, `id-${kind}`, 2);
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    const fullText = drawn.join(" ");
+    for (const stampLine of COMPANY_STAMP_LINES) {
+      assert.ok(!fullText.includes(stampLine), `${kind} não deve conter linha do carimbo: ${stampLine}`);
+    }
+    assert.ok(!fullText.includes("Insc. Est.:"), `${kind} não deve conter Insc. Est.:`);
+  }
 });
