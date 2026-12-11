@@ -182,6 +182,122 @@ function hydrateSale(sale: SaleRow): SaleRow {
   };
 }
 
+type FilterFocusControlId =
+  | "sales-filter-period"
+  | "sales-filter-payment"
+  | "sales-filter-seller"
+  | "sales-search";
+
+const PENDING_FILTER_FOCUS_KEY = "garagem:admin-vendas:pending-filter-focus";
+const PENDING_FILTER_FOCUS_TTL_MS = 10_000;
+const FILTER_FOCUS_CONTROL_IDS = new Set<string>([
+  "sales-filter-period",
+  "sales-filter-payment",
+  "sales-filter-seller",
+  "sales-search",
+]);
+
+type PendingFilterFocus = {
+  id: FilterFocusControlId;
+  at: number;
+};
+
+let pendingFilterFocusFallback: PendingFilterFocus | null = null;
+
+function isFilterFocusControlId(value: unknown): value is FilterFocusControlId {
+  return typeof value === "string" && FILTER_FOCUS_CONTROL_IDS.has(value);
+}
+
+function savePendingFilterFocus(id: FilterFocusControlId) {
+  if (typeof window === "undefined") return;
+  const payload: PendingFilterFocus = { id, at: Date.now() };
+  pendingFilterFocusFallback = payload;
+  try {
+    window.sessionStorage.setItem(
+      PENDING_FILTER_FOCUS_KEY,
+      JSON.stringify(payload),
+    );
+  } catch {
+    // sessionStorage indisponível; o fallback em memória cobre a mesma aba.
+  }
+}
+
+function clearPendingFilterFocus() {
+  pendingFilterFocusFallback = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PENDING_FILTER_FOCUS_KEY);
+  } catch {
+    // ignora indisponibilidade de sessionStorage
+  }
+}
+
+function consumePendingFilterFocus(): FilterFocusControlId | null {
+  let payload = pendingFilterFocusFallback;
+  if (!payload && typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_FILTER_FOCUS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { id?: unknown; at?: unknown };
+        if (
+          isFilterFocusControlId(parsed.id) &&
+          typeof parsed.at === "number"
+        ) {
+          payload = { id: parsed.id, at: parsed.at };
+        }
+      }
+    } catch {
+      payload = null;
+    }
+  }
+  clearPendingFilterFocus();
+  if (!payload) return null;
+  if (Date.now() - payload.at > PENDING_FILTER_FOCUS_TTL_MS) return null;
+  return payload.id;
+}
+
+function canRestoreFilterFocus(target: HTMLElement): boolean {
+  if (!target.isConnected || target.offsetParent === null) return false;
+  if (
+    (target instanceof HTMLSelectElement || target instanceof HTMLInputElement) &&
+    target.disabled
+  ) {
+    return false;
+  }
+  // Evita abrir o teclado virtual no celular ao restaurar foco em campo de texto.
+  if (target instanceof HTMLInputElement && typeof window !== "undefined") {
+    const isDesktopViewport = window.matchMedia("(min-width: 768px)").matches;
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    if (!isDesktopViewport || isCoarsePointer) return false;
+  }
+  return true;
+}
+
+function restorePendingFilterFocus() {
+  if (typeof document === "undefined") return;
+  const controlId = consumePendingFilterFocus();
+  if (!controlId) return;
+  const active = document.activeElement;
+  if (
+    active &&
+    active !== document.body &&
+    active !== document.documentElement
+  ) {
+    return;
+  }
+  const target = document.getElementById(controlId);
+  if (target && canRestoreFilterFocus(target)) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  if (controlId !== "sales-search") {
+    const fallback = document.getElementById("sales-search");
+    if (fallback && canRestoreFilterFocus(fallback)) {
+      fallback.focus({ preventScroll: true });
+    }
+  }
+}
+
 export function SalesManager({
   sales,
   salesTotal,
@@ -281,13 +397,23 @@ export function SalesManager({
     );
   }
 
-  function navigateWithFilters(overrides: {
-    period?: Period;
-    q?: string;
-    payment?: string;
-    seller?: string;
-    lowPrice?: boolean;
-  }) {
+  function navigateWithFilters(
+    overrides: {
+      period?: Period;
+      q?: string;
+      payment?: string;
+      seller?: string;
+      lowPrice?: boolean;
+    },
+    focusControlId?: FilterFocusControlId,
+  ) {
+    const currentQs = buildSalesFilterParams({
+      period,
+      q: query,
+      payment: paymentFilter,
+      seller: sellerFilter,
+      lowPrice: onlyLowPrice,
+    }).toString();
     const params = buildSalesFilterParams({
       period: overrides.period ?? period,
       q: overrides.q !== undefined ? overrides.q : query,
@@ -296,38 +422,47 @@ export function SalesManager({
       lowPrice: overrides.lowPrice !== undefined ? overrides.lowPrice : onlyLowPrice,
     });
     const qs = params.toString();
+    if (focusControlId && qs !== currentQs) {
+      savePendingFilterFocus(focusControlId);
+    }
     router.push(qs ? `/admin/vendas?${qs}` : "/admin/vendas", { scroll: false });
   }
 
   function handlePeriodChange(next: Period) {
-    navigateWithFilters({ period: next });
+    navigateWithFilters({ period: next }, "sales-filter-period");
   }
 
   function handlePaymentFilterChange(next: string) {
-    navigateWithFilters({ payment: next });
+    navigateWithFilters({ payment: next }, "sales-filter-payment");
   }
 
   function handleSellerFilterChange(next: string) {
-    navigateWithFilters({ seller: next });
+    navigateWithFilters({ seller: next }, "sales-filter-seller");
   }
 
   function handleToggleLowPrice() {
-    navigateWithFilters({ lowPrice: !onlyLowPrice });
+    const focusControl =
+      typeof document !== "undefined" &&
+      document.activeElement?.id === "sales-search"
+        ? "sales-search"
+        : undefined;
+    navigateWithFilters({ lowPrice: !onlyLowPrice }, focusControl);
   }
 
   function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    navigateWithFilters({ q: normalizeSalesQuery(term) });
+    navigateWithFilters({ q: normalizeSalesQuery(term) }, "sales-search");
   }
 
   function handleClearQuery() {
     setTerm("");
-    navigateWithFilters({ q: "" });
+    navigateWithFilters({ q: "" }, "sales-search");
   }
 
   function handleClearAllFilters() {
     setTerm("");
     if (hasActiveFilters) {
+      savePendingFilterFocus("sales-search");
       router.push("/admin/vendas", { scroll: false });
     }
     if (typeof document !== "undefined") {
@@ -415,6 +550,10 @@ export function SalesManager({
     setLoadingMore(false);
     setLoadError(false);
     setExpandedSaleIds([]);
+    const frame = requestAnimationFrame(() => {
+      restorePendingFilterFocus();
+    });
+    return () => cancelAnimationFrame(frame);
   }, [period, query, paymentFilter, sellerFilter, onlyLowPrice]);
 
   useEffect(() => {

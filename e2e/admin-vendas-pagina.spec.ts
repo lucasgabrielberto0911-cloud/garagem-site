@@ -449,9 +449,7 @@ test.describe("página /admin/vendas", () => {
       await expect(corollaRow).toBeVisible();
       // Foco permanece no select de período e painel mobile permanece aberto!
       await expect(periodSelect).toBeVisible();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-period",
-      );
+      await expect(periodSelect).toBeFocused();
 
       // Busca via Enter preserva foco no input #sales-search
       const searchInput = page.locator("#sales-search");
@@ -462,7 +460,7 @@ test.describe("página /admin/vendas", () => {
       await expect(page).toHaveURL(/q=/);
       await expect(hb20Row).toBeVisible();
       await expect(corollaRow).toHaveCount(0);
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("sales-search");
+      await expect(searchInput).toBeFocused();
 
       // Chip de filtro ativo no mobile tem alvo >= 44px
       const queryChip = page.getByRole("button", { name: /Busca:/ });
@@ -478,7 +476,7 @@ test.describe("página /admin/vendas", () => {
       await expect(page).not.toHaveURL(/[?&]q=/);
       await expect(corollaRow).toBeVisible();
       await expect(hb20Row).toBeVisible();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("sales-search");
+      await expect(searchInput).toBeFocused();
 
       // Estado vazio filtrado deve ter EXATAMENTE 1 botão "Limpar filtros"
       await searchInput.fill(`inexistente-${suffix}`);
@@ -856,15 +854,14 @@ test.describe("página /admin/vendas", () => {
 
       // 1. Vendedor da 2ª página: encontra no servidor, preserva foco e mantém painel mobile aberto
       const sellerSelect = page.getByLabel("Filtrar por vendedor");
+      await expect(sellerSelect).toBeVisible();
       await sellerSelect.focus();
       await sellerSelect.selectOption(page2Seller);
       await expect(page).toHaveURL(/seller=/);
       await expect(targetRow).toBeVisible();
       await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
       await expect(sellerSelect).toBeVisible();
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-seller",
-      );
+      await expect(sellerSelect).toBeFocused();
 
       // 2. Colisão de prefixo ("Lucas <suffix>" NÃO pode trazer "Lucas <suffix> Gabriel")
       await sellerSelect.selectOption(prefixBaseSeller);
@@ -877,9 +874,7 @@ test.describe("página /admin/vendas", () => {
       await expect(poloRow).toBeVisible();
       await expect(virtusRow).toHaveCount(0);
       await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-seller",
-      );
+      await expect(sellerSelect).toBeFocused();
 
       // 3. Vendedor com % e _ não casa isca wildcard ("AnaX1000")
       await sellerSelect.selectOption(specialSeller);
@@ -916,7 +911,7 @@ test.describe("página /admin/vendas", () => {
       await searchInput.fill(suffix);
       await searchInput.press("Enter");
       await expect(page).toHaveURL(new RegExp(`q=${suffix}`));
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe("sales-search");
+      await expect(searchInput).toBeFocused();
 
       await sellerSelect.focus();
       await sellerSelect.selectOption("__sem_vendedor__");
@@ -933,9 +928,7 @@ test.describe("página /admin/vendas", () => {
           .filter({ hasText: `Argo Lote ${suffix} 0` }),
       ).toBeVisible();
       await expect(poloRow).toHaveCount(0);
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-seller",
-      );
+      await expect(sellerSelect).toBeFocused();
 
       // 6. Pagamento combinado e variantes acentuadas/sem acento (mantendo foco no select)
       await sellerSelect.selectOption("");
@@ -947,17 +940,13 @@ test.describe("página /admin/vendas", () => {
       await expect(page).toHaveURL(/payment=/);
       await expect(targetRow).toBeVisible();
       await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-payment",
-      );
+      await expect(paymentSelect).toBeFocused();
 
       // Filtro "Consórcio" (acentuado) encontra registro salvo sem acento ("Consorcio")
       await paymentSelect.selectOption("Consórcio");
       await expect(kicksSpecialRow).toBeVisible();
       await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-payment",
-      );
+      await expect(paymentSelect).toBeFocused();
 
       // Filtros "Cartão" e "Promissória" (acentuados) encontram o pagamento combinado
       await paymentSelect.selectOption("Cartão");
@@ -967,9 +956,39 @@ test.describe("página /admin/vendas", () => {
       await paymentSelect.selectOption("Promissória");
       await expect(kicksDecoyRow).toBeVisible();
       await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
-      expect(await page.evaluate(() => document.activeElement?.id)).toBe(
-        "sales-filter-payment",
-      );
+      await expect(paymentSelect).toBeFocused();
+
+      // 6b. Navegação lenta (RSC atrasado): restaura foco se caiu no body e não rouba se usuário mudou de controle
+      await paymentSelect.selectOption("");
+      await expect(page.getByTestId("sales-result-count")).toContainText("28 venda(s)");
+      const slowRscHandler = async (route: import("@playwright/test").Route) => {
+        if (route.request().headers()["rsc"]) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+        await route.continue();
+      };
+      await page.route("**/admin/vendas?*", slowRscHandler);
+      try {
+        await sellerSelect.focus();
+        await sellerSelect.selectOption(page2Seller);
+        // Simula perda de foco para o body enquanto o RSC lento está em voo
+        await page.evaluate(() => {
+          (document.activeElement as HTMLElement | null)?.blur();
+        });
+        await expect(page).toHaveURL(/seller=/);
+        await expect(targetRow).toBeVisible();
+        await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
+        await expect(sellerSelect).toBeFocused();
+
+        // Se o usuário mover o foco para outro campo durante o RSC lento, não rouba o foco
+        await sellerSelect.selectOption(prefixBaseSeller);
+        await searchInput.focus();
+        await expect(poloRow).toBeVisible();
+        await expect(page.getByTestId("sales-result-count")).toContainText("1 venda(s)");
+        await expect(searchInput).toBeFocused();
+      } finally {
+        await page.unroute("**/admin/vendas?*", slowRscHandler);
+      }
 
       // 7. CSV autenticado respeita vendedor (inclusive legado e Sem vendedor) e pagamento
       const csvBySeller = await page.request.get(
