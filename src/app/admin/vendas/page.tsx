@@ -1,4 +1,5 @@
 import { formatAdminMoney as formatCurrencyBRL } from "@/lib/admin-money";
+import { businessMonthLabel } from "@/lib/admin-date";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { SalesManager } from "@/components/admin/SalesManager";
@@ -8,16 +9,28 @@ import {
   adminStatGrid,
 } from "@/components/admin/ui";
 import {
+  getAdminMonthSalesForGoal,
   getAdminSalesPage,
+  getAdminSalesSellerOptions,
   getAdminSalesTotals,
   parseSalesPeriod,
 } from "@/lib/admin-vehicles";
 import { getSession } from "@/lib/auth";
-import { normalizeSalesQuery } from "@/lib/admin-sales-search";
+import {
+  normalizeSalesQuery,
+  parseSalesLowPriceFilter,
+  parseSalesPaymentFilter,
+  parseSalesSellerFilter,
+} from "@/lib/admin-sales-search";
 import { DashboardSalesGoal } from "@/components/admin/DashboardSalesGoal";
-import { computeMonthlySalesGoal, computeSalesLeaderboard } from "@/lib/sales-goals";
+import { computeMonthlyGoalAndLeaderboard } from "@/lib/sales-goals";
 
 export const dynamic = "force-dynamic";
+
+function formatKpiMoney(value: number): string {
+  const full = formatCurrencyBRL(value);
+  return full.endsWith(",00") ? full.slice(0, -3) : full;
+}
 
 export default async function VendasPage({
   searchParams,
@@ -26,6 +39,9 @@ export default async function VendasPage({
     period?: string | string[];
     vehicle?: string | string[];
     q?: string | string[];
+    payment?: string | string[];
+    seller?: string | string[];
+    lowPrice?: string | string[];
     venda?: string | string[];
     contrato?: string | string[];
   }>;
@@ -34,7 +50,8 @@ export default async function VendasPage({
   if (!session) redirect("/admin/login");
 
   const params = await searchParams;
-  const first = (value?: string | string[]) => Array.isArray(value) ? value[0] : value;
+  const first = (value?: string | string[]) =>
+    Array.isArray(value) ? value[0] : value;
   const periodParam = first(params.period);
   const vehicleId = first(params.vehicle);
   const saleId = first(params.venda);
@@ -43,16 +60,35 @@ export default async function VendasPage({
     contratoParam !== undefined &&
     contratoParam !== "0" &&
     contratoParam.toLowerCase() !== "false";
-  if (vehicleId && !saleId) redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
+  if (vehicleId && !saleId)
+    redirect(`/admin/vendas/nova?veiculo=${encodeURIComponent(vehicleId)}`);
   const query = normalizeSalesQuery(first(params.q));
   const period = parseSalesPeriod(periodParam);
+  const payment = parseSalesPaymentFilter(first(params.payment));
+  const seller = parseSalesSellerFilter(first(params.seller));
+  const lowPrice = parseSalesLowPriceFilter(first(params.lowPrice));
+  const hasExtraListFilters = Boolean(query || payment || seller || lowPrice);
+  const now = new Date();
 
-  const [list, totals, monthTotals] = await Promise.all([
-    getAdminSalesPage({ page: 1, period, q: query, id: saleId }),
+  const [list, totals, monthSales, sellerOptions] = await Promise.all([
+    getAdminSalesPage({
+      page: 1,
+      period,
+      q: query,
+      payment,
+      seller,
+      lowPrice,
+      id: saleId,
+    }),
     getAdminSalesTotals(period),
-    period === "month" ? Promise.resolve(null) : getAdminSalesTotals("month"),
+    getAdminMonthSalesForGoal(now),
+    getAdminSalesSellerOptions(period, now),
   ]);
-  const goalTotals = monthTotals ?? totals;
+
+  const { salesGoal, leaderboard } = computeMonthlyGoalAndLeaderboard(
+    monthSales,
+    { now },
+  );
   const revenue = totals.revenue;
   const count = totals.count;
   const knownProfit = totals.profit;
@@ -67,56 +103,66 @@ export default async function VendasPage({
           : `Últimos ${period} dias`;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <AdminPageHeader
         title="Vendas"
-        subtitle="Acompanhe e edite vendas. Para um novo negócio do estoque, use o fluxo integrado."
+        subtitle="Acompanhe vendas, margens e documentos. Para vender um carro do estoque, use Iniciar venda."
       />
 
-      <p className="text-xs text-muted">
-        Indicadores: {label}.{query ? " A busca filtra a lista e a exportação; os indicadores mostram todo o período." : ""} Consignados contam no faturamento, sem
-        apuração de lucro.
-      </p>
-      <section className={adminStatGrid}>
-        <StatCard label="Vendas registradas" value={count} />
-        <StatCard
-          label="Faturamento no período"
-          value={formatCurrencyBRL(revenue)}
-          tone={revenue > 0 ? "success" : "default"}
-        />
-        <StatCard
-          label="Ticket médio"
-          value={count > 0 ? formatCurrencyBRL(revenue / count) : "—"}
-        />
-        <StatCard
-          label="Lucro apurado"
-          value={knownProfitCount ? formatCurrencyBRL(knownProfit) : "—"}
-          hint={`${knownProfitCount} venda(s) com base completa · ${totals.incomplete} sem compra informada`}
-        />
+      <section aria-label="Indicadores do período" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+          <p>
+            Indicadores do período:{" "}
+            <span className="font-medium text-cream">{label}</span>
+            {hasExtraListFilters
+              ? " (busca e filtros abaixo aplicam apenas à lista e ao CSV)"
+              : ""}{" "}
+            · Consignados entram no faturamento sem lucro.
+          </p>
+          {saleId ? (
+            <Link
+              href="/admin/vendas"
+              className="inline-flex min-h-[44px] items-center text-xs font-medium text-cream underline underline-offset-4 hover:text-brand"
+            >
+              Voltar a todas as vendas
+            </Link>
+          ) : null}
+        </div>
+        <div className={adminStatGrid}>
+          <StatCard label="Vendas registradas" value={count} />
+          <StatCard
+            label={`Faturamento (${label.toLowerCase()})`}
+            value={formatKpiMoney(revenue)}
+            tone={revenue > 0 ? "success" : "default"}
+          />
+          <StatCard
+            label="Ticket médio"
+            value={count > 0 ? formatKpiMoney(revenue / count) : "—"}
+          />
+          <StatCard
+            label="Lucro apurado"
+            value={knownProfitCount ? formatKpiMoney(knownProfit) : "—"}
+            hint={`${knownProfitCount} com compra · ${totals.incomplete} sem compra`}
+          />
+        </div>
       </section>
 
-      {totals.reviewCount > 0 ? (
-        <p
-          role="status"
-          className="border border-brand/40 bg-brand/10 p-4 text-sm"
-        >
-          {totals.reviewCount} venda(s) abaixo de R$ 1.000 neste período.
-          Confira os lançamentos; nenhum valor foi alterado automaticamente.
-        </p>
-      ) : null}
-      {saleId ? <Link href="/admin/vendas" className="inline-flex min-h-11 items-center text-sm underline underline-offset-4">Voltar a todas as vendas</Link> : null}
-
       <DashboardSalesGoal
-        salesGoal={computeMonthlySalesGoal({
-          salesCount: goalTotals.count,
-          salesRevenue: goalTotals.revenue,
-        })}
-        leaderboard={computeSalesLeaderboard(list.sales)}
+        salesGoal={salesGoal}
+        leaderboard={leaderboard}
+        monthLabel={businessMonthLabel(now)}
+        listPeriod={period}
+        listScopeLabel={label}
       />
 
       <SalesManager
-        key={`${period}:${query}:${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
+        key={`${saleId ?? ""}:${initialOpenContract ? "1" : "0"}`}
         query={query}
+        paymentFilter={payment}
+        sellerFilter={seller}
+        onlyLowPrice={lowPrice}
+        sellerOptions={sellerOptions.sellers}
+        hasUnassignedSellers={sellerOptions.hasUnassigned}
         initialSaleId={saleId}
         initialOpenContract={initialOpenContract}
         sales={list.sales}
@@ -124,6 +170,7 @@ export default async function VendasPage({
         pageSize={list.pageSize}
         period={period}
         periodRevenue={revenue}
+        reviewCount={totals.reviewCount}
       />
     </div>
   );

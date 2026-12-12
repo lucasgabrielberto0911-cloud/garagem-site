@@ -56,6 +56,26 @@ export function businessPeriodStart(
     `${period === "month" ? day.slice(0, 7) : `${day.slice(0, 4)}-01`}-01T00:00:00-03:00`,
   );
 }
+export function businessNextMonthStart(now = new Date()) {
+  const day = localDateInput(now);
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7));
+  const nextYear = month === 12 ? year + 1 : year;
+  const nextMonth = month === 12 ? 1 : month + 1;
+  return new Date(
+    `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01T00:00:00-03:00`,
+  );
+}
+export function businessMonthLabel(now = new Date()) {
+  const parts = new Intl.DateTimeFormat("pt-BR", {
+    timeZone: ADMIN_TIME_ZONE,
+    month: "long",
+    year: "numeric",
+  }).formatToParts(now);
+  const month = parts.find((p) => p.type === "month")?.value ?? "";
+  const year = parts.find((p) => p.type === "year")?.value ?? "";
+  return month && year ? `${month}/${year}` : localDateInput(now).slice(0, 7);
+}
 export function adminDate(
   date: Date,
   options: Intl.DateTimeFormatOptions = { dateStyle: "short" },
