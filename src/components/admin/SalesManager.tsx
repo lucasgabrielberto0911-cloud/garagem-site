@@ -65,6 +65,7 @@ export const PAYMENT_METHODS = [
   "À vista (Pix/dinheiro)",
   "Financiamento",
   "Consórcio",
+  "Carta de crédito",
   "Cartão",
   "Troca + valor",
   "Histórico",

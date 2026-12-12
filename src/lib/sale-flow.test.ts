@@ -38,9 +38,34 @@ test("soma, total e veículo", () => {
 
 test("forma de pagamento repetida e incompleta", () => {
   assert.equal(message(parse({ payments: [{ method: "pix", amount: 25000 }, { method: "pix", amount: 25000 }] })), "Selecione cada forma de pagamento uma única vez.");
-  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000 }] })), "Complete os campos da forma de pagamento selecionada.");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000 }] })), "Financiamento: informe o banco (mínimo 2 caracteres).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "A", installments: 48, installmentAmount: 1200 }] })), "Financiamento: informe o banco (mínimo 2 caracteres).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "B".repeat(121), installments: 48, installmentAmount: 1200 }] })), "Financiamento: informe o banco com até 120 caracteres.");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander" }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 12.5, installmentAmount: 1200 }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 121, installmentAmount: 1200 }] })), "Financiamento: informe o número de parcelas (inteiro de 1 a 120).");
+  assert.equal(message(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 48 }] })), "Financiamento: informe o valor da parcela.");
+  assert.ok(parse({ payments: [{ method: "financiamento", amount: 50000, bank: "Santander", installments: 48, installmentAmount: 1450.5 }] }).ok);
   assert.equal(message(parse({ payments: [{ method: "cartao", amount: 50000 }] })), "Complete os campos da forma de pagamento selecionada.");
   assert.equal(message(parse({ payments: [{ method: "troca", amount: 50000, tradeVehicle: "Gol" }] })), "Complete os campos da forma de pagamento selecionada.");
+  assert.equal(message(parse({ payments: [{ method: "carta_credito", amount: 50000, administrator: "X" }] })), "Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+  assert.equal(message(parse({ payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro", expectedDate: "2026-02-30" }] })), "Carta de crédito: informe uma data prevista de liberação válida.");
+  assert.equal(message(parse({ payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro", expectedDate: "24/12/2026" }] })), "Carta de crédito: informe uma data prevista de liberação válida.");
+  const okCarta = parse({
+    total: 80000,
+    payments: [
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+    ],
+  });
+  assert.ok(okCarta.ok);
+  assert.equal(okCarta.value.payments[1].administrator, "Porto Seguro Consórcios");
+  assert.equal(okCarta.value.payments[1].expectedDate, "2026-12-24");
+  const okCartaSemData = parse({
+    payments: [{ method: "carta_credito", amount: 50000, administrator: "Bradesco Consórcios" }],
+  });
+  assert.ok(okCartaSemData.ok);
+  assert.equal(okCartaSemData.value.payments[0].expectedDate, undefined);
 });
 
 test("comprador, comissão, CPF e identificadores", () => {

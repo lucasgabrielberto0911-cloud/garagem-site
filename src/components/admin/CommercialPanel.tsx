@@ -3,7 +3,7 @@
 import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveCommercial } from "@/app/admin/veiculos/commercial-actions";
-import { ENTRY_ITEMS, FINANCE_STATUSES, suggestPrice } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, suggestPrice, type ContractPaymentItem } from "@/lib/admin-commercial";
 import { formatAdminMoney as brl, moneyInput, parseMoneyBR } from "@/lib/admin-money";
 import { whatsappUrl } from "@/lib/leads";
 import { SearchSelect } from "./SearchSelect";
@@ -15,7 +15,7 @@ type Props = {
   reservation: { customerId: string; customer: string; phone: string; deadline: string | null; deposit: number; expiresAt: string; status: string } | null;
   assessment: { items: { label: string; status: string }[]; notes: string; offer: number; approved: boolean } | null;
   simulations: { id: string; customerName: string; bank: string; installment: number; months: number; rate: number; status: string }[];
-  documents: { id: string; kind: string; number: number; date: string; saleId?: string | null; customerId?: string | null; customer?: string; cpf?: string; conditions?: string; signal?: { amount?: number; receiptId?: string; date?: string }; payments?: { method: string; amount: number; bank?: string; installmentAmount?: number; tradeVehicle?: string; tradePlate?: string; installments?: number; downPayment?: number }[] }[];
+  documents: { id: string; kind: string; number: number; date: string; saleId?: string | null; customerId?: string | null; customer?: string; cpf?: string; conditions?: string; signal?: { amount?: number; receiptId?: string; date?: string }; payments?: ContractPaymentItem[] }[];
   history: { price: number; date: string }[];
 };
 

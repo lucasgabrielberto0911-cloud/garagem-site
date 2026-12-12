@@ -9,7 +9,13 @@ import {
 } from "@/app/admin/vendas/actions";
 import { CustomerSelect } from "@/components/admin/CommercialPanel";
 import { btn, inputClass } from "@/components/admin/ui";
-import type { ContractPaymentItem } from "@/lib/admin-commercial";
+import {
+  hasFinancingDetails,
+  hasFinancingInstallments,
+  sanitizeContractPaymentText,
+  validateReissueFinancingPayment,
+  type ContractPaymentItem,
+} from "@/lib/admin-commercial";
 import {
   formatAdminMoney as brl,
   moneyInput,
@@ -24,6 +30,7 @@ import {
 const CONTRACT_METHODS = [
   { id: "pix", label: "À vista/PIX" },
   { id: "financiamento", label: "Financiamento" },
+  { id: "carta_credito", label: "Carta de crédito" },
   { id: "troca", label: "Troca" },
   { id: "cartao", label: "Cartão" },
 ] as const;
@@ -34,12 +41,14 @@ function Field({
   value,
   type = "text",
   required = false,
+  maxLength,
 }: {
   label: string;
   name: string;
   value?: string | number;
   type?: string;
   required?: boolean;
+  maxLength?: number;
 }) {
   return (
     <label className="block space-y-1 text-sm">
@@ -49,7 +58,7 @@ function Field({
         type={type}
         defaultValue={value}
         required={required}
-        maxLength={type === "text" ? 200 : undefined}
+        maxLength={maxLength ?? (type === "text" ? 200 : undefined)}
         className={inputClass}
       />
     </label>
@@ -189,6 +198,34 @@ export function SaleContractReissue({
     const selectedMethods = new Set(
       form.getAll("legacyPaymentMethod").map(String),
     );
+    if (selectedMethods.has("financiamento")) {
+      const rawInstAmount = String(form.get("legacyInstallmentAmount") ?? "");
+      const parsedInstAmount = parseMoneyBR(rawInstAmount);
+      const rawInstCount = String(
+        form.get("legacyInstallments_financiamento") ?? "",
+      );
+      const parsedInstCount = rawInstCount.trim()
+        ? Number(rawInstCount)
+        : undefined;
+      const finError = validateReissueFinancingPayment(
+        {
+          bank: form.get("legacyBank"),
+          rawInstallmentAmount: rawInstAmount,
+          installmentAmount: parsedInstAmount ?? undefined,
+          rawInstallments: rawInstCount,
+          installments: parsedInstCount,
+        },
+        {
+          hasPreviousContract: Boolean(previousContract || hasSaleContract),
+          hadDetails: hasFinancingDetails(previousPayments),
+          hadInstallments: hasFinancingInstallments(previousPayments),
+        },
+      );
+      if (finError) {
+        setMessage(finError);
+        return;
+      }
+    }
     const manualPayments: ContractPaymentItem[] = CONTRACT_METHODS.filter(
       ({ id }) => selectedMethods.has(id),
     ).map(({ id }) => ({
@@ -196,8 +233,14 @@ export function SaleContractReissue({
       amount: parseMoneyBR(form.get(`legacyPaymentAmount_${id}`)) ?? 0,
       ...(id === "troca"
         ? {
-            tradeVehicle: String(form.get("legacyTradeVehicle") ?? ""),
-            tradePlate: String(form.get("legacyTradePlate") ?? ""),
+            tradeVehicle: sanitizeContractPaymentText(
+              form.get("legacyTradeVehicle"),
+              120,
+            ),
+            tradePlate: sanitizeContractPaymentText(
+              form.get("legacyTradePlate"),
+              16,
+            ),
           }
         : {}),
       ...(id === "cartao"
@@ -205,11 +248,25 @@ export function SaleContractReissue({
         : {}),
       ...(id === "financiamento"
         ? {
-            bank: String(form.get("legacyBank") ?? ""),
+            bank: sanitizeContractPaymentText(form.get("legacyBank"), 160),
             downPayment: parseMoneyBR(form.get("legacyDownPayment")) ?? 0,
-            installments: Number(form.get("legacyInstallments_financiamento")),
+            installments: String(
+              form.get("legacyInstallments_financiamento") ?? "",
+            ).trim()
+              ? Number(form.get("legacyInstallments_financiamento"))
+              : undefined,
             installmentAmount:
-              parseMoneyBR(form.get("legacyInstallmentAmount")) ?? 0,
+              parseMoneyBR(form.get("legacyInstallmentAmount")) ?? undefined,
+          }
+        : {}),
+      ...(id === "carta_credito"
+        ? {
+            administrator: sanitizeContractPaymentText(
+              form.get("legacyAdministrator"),
+              120,
+            ),
+            expectedDate:
+              String(form.get("legacyExpectedDate") ?? "").trim() || undefined,
           }
         : {}),
     }));
@@ -491,6 +548,7 @@ export function SaleContractReissue({
                               label="Banco do financiamento"
                               name="legacyBank"
                               value={payment?.bank}
+                              maxLength={120}
                             />
                             <Field
                               label="Valor da parcela (R$)"
@@ -507,6 +565,22 @@ export function SaleContractReissue({
                               name="legacyInstallments_financiamento"
                               type="number"
                               value={payment?.installments}
+                            />
+                          </>
+                        ) : null}
+                        {id === "carta_credito" ? (
+                          <>
+                            <Field
+                              label="Administradora da carta de crédito"
+                              name="legacyAdministrator"
+                              value={payment?.administrator}
+                              maxLength={120}
+                            />
+                            <Field
+                              label="Data prevista de liberação"
+                              name="legacyExpectedDate"
+                              type="date"
+                              value={payment?.expectedDate}
                             />
                           </>
                         ) : null}

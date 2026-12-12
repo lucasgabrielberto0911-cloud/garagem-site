@@ -121,6 +121,98 @@ test("reimpressão usa identificação da loja preservada na emissão", async ()
   assert.ok(!text.includes(PDF_STORE.legalName));
 });
 
+test("contrato e recibo exibem a frase da carta de crédito com e sem data prevista sem deslocar fuso", async () => {
+  const drawn: string[] = [];
+  const original = PDFPage.prototype.drawText;
+  PDFPage.prototype.drawText = function (text, options) { drawn.push(text); return original.call(this, text, options); };
+  try {
+    await commercialPdf("contrato", {
+      ...base,
+      amount: 80000,
+      total: 80000,
+      payment: "À vista/PIX (R$ 29.000,00) + Carta de crédito (R$ 51.000,00)",
+      payments: [
+        { method: "pix", amount: 29000 },
+        { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+      ],
+    }, "contrato-carta-com-data", 10);
+    const withDateText = drawn.join(" ").replace(/\s+/g, " ");
+    assert.ok(
+      withDateText.includes("R$ 51.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 24/12/2026"),
+      withDateText,
+    );
+
+    drawn.length = 0;
+    await commercialPdf("contrato", {
+      ...base,
+      amount: 50000,
+      total: 50000,
+      payment: "Carta de crédito (R$ 50.000,00)",
+      payments: [
+        { method: "carta_credito", amount: 50000, administrator: "Bradesco Consórcios" },
+      ],
+    }, "contrato-carta-sem-data", 11);
+    const withoutDateText = drawn.join(" ").replace(/\s+/g, " ");
+    assert.ok(
+      withoutDateText.includes("R$ 50.000,00 mediante carta de crédito de consórcio contemplada, administradora Bradesco Consórcios"),
+      withoutDateText,
+    );
+    assert.ok(!withoutDateText.includes("liberação prevista em"));
+
+    drawn.length = 0;
+    await commercialPdf("recibo", {
+      ...base,
+      amount: 5000,
+      total: 80000,
+      payment: "Sinal (R$ 5.000,00)",
+      payments: [
+        { method: "sinal", amount: 5000 },
+        { method: "carta_credito", amount: 75000, administrator: "Porto Seguro Consórcios", expectedDate: "2027-01-01" },
+      ],
+    }, "recibo-carta", 12);
+    const receiptText = drawn.join(" ").replace(/\s+/g, " ");
+    assert.ok(
+      receiptText.includes("Saldo da venda: R$ 75.000,00 mediante carta de crédito de consórcio contemplada, administradora Porto Seguro Consórcios, liberação prevista em 01/01/2027."),
+      receiptText,
+    );
+  } finally {
+    PDFPage.prototype.drawText = original;
+  }
+});
+
+test("contrato exibe banco e parcela do financiamento e preserva formato para financiamento antigo sem banco/parcela", async () => {
+  const drawn: string[] = [];
+  const original = PDFPage.prototype.drawText;
+  PDFPage.prototype.drawText = function (text, options) { drawn.push(text); return original.call(this, text, options); };
+  try {
+    await commercialPdf("contrato", {
+      ...base,
+      amount: 60000,
+      total: 60000,
+      payment: "Financiamento Santander 48x de R$ 1.234,56 (R$ 50.000,00)",
+      payments: [
+        { method: "financiamento", amount: 50000, downPayment: 10000, bank: "Santander", installments: 48, installmentAmount: 1234.56 },
+      ],
+    }, "contrato-fin-novo", 13);
+    const newText = drawn.join(" ").replace(/\s+/g, " ");
+    assert.ok(newText.includes("Financiamento (Santander, 48x de R$ 1.234,56)"), newText);
+
+    drawn.length = 0;
+    await commercialPdf("contrato", {
+      ...base,
+      amount: 60000,
+      total: 60000,
+      payment: "Financiamento 24x (R$ 50.000,00)",
+      payments: [
+        { method: "financiamento", amount: 50000, downPayment: 10000, installments: 24 },
+      ],
+    }, "contrato-fin-legado", 14);
+    const legacyText = drawn.join(" ").replace(/\s+/g, " ");
+    assert.ok(legacyText.includes("Financiamento (24x)"), legacyText);
+  } finally {
+    PDFPage.prototype.drawText = original;
+  }
+});
 test("contrato desenha as 5 linhas do carimbo sobre a assinatura da vendedora sem aumentar páginas", async () => {
   const drawn: { text: string; x: number; y: number }[] = [];
   const lines: { startX: number; startY: number; endX: number; endY: number }[] = [];

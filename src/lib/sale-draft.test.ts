@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canPersistSaleDraft,
+  maskDraftConditions,
   resolveRestoredSaleStage,
   resolveSaleDraftStatus,
   restoreSaleDraftState,
@@ -9,22 +10,81 @@ import {
   saleDraftFields,
 } from "./sale-draft";
 
-test("rascunho permite valores, vendedor e etapas, sem copiar cliente, documentos ou texto livre", () => {
+test("rascunho permite valores, vendedor, condições, financiamento e carta de crédito sem copiar dados pessoais do cliente", () => {
   const source = {
-    stage: 2, total: "10.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    stage: 2, total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    conditions: "Carta contemplada liberada em 14 dias.\nTapetes inclusos.",
     customer: { cpf: "11144477735", rg: "RG fictício", address: "Rua Fictícia", phone: "27999990000" },
-    ids: { rg: "RG fictício" }, phone: "27999990000", conditions: "Rua Fictícia",
+    ids: { rg: "RG fictício" }, phone: "27999990000",
     vehicle: { reservedCustomer: { phone: "27999990000" } },
-    payments: [{ method: "financiamento", amount: 10000, installments: 12, bank: "Rua Fictícia", phone: "27999990000" }],
+    payments: [
+      { method: "financiamento", amount: 10000, installments: 12, installmentAmount: 980.5, bank: "Santander", phone: "27999990000" },
+      { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24", phone: "27999990000" },
+    ],
   };
   assert.deepEqual(saleDraftFields(source), {
     vehicleId: null, customerId: null,
-    stage: 2, total: "10.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
-    payments: [{ method: "financiamento", amount: 10000, installments: 12 }],
+    stage: 2, total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    conditions: "Carta contemplada liberada em 14 dias.\nTapetes inclusos.",
+    payments: [
+      { method: "financiamento", amount: 10000, installments: 12, installmentAmount: 980.5, bank: "Santander" },
+      { method: "carta_credito", amount: 51000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+    ],
   });
   const stored = safeAdminDraftPayload("sale:new:any", { fields: source, cpf: "11144477735" });
   assert.deepEqual(stored, { fields: saleDraftFields(source) });
   assert.doesNotMatch(JSON.stringify(stored), /11144477735|RG fictício|Rua Fictícia|27999990000/);
+});
+
+test("rascunho mascara CPF, RG, CEP, e-mail, telefone brasileiro e sequências longas em conditions e preserva texto normal", () => {
+  const sensitive = [
+    "Cliente CPF 529.982.247-25, 529 982 247 25 ou 11144477735,",
+    "RG 12.345.678, RG: 1234567, RG MG-12.345.678, doc 12.345.678-9, doc 1.234.567-X,",
+    "CEP 29000-000 e 29900123,",
+    "email cliente.teste@exemplo.com.br,",
+    "contato (27) 99999-1234, 27 98888-7777, 2799999-1234, 27.99999.1234, +55 (27) 9 9123-4567, fixo 3371-1234, protocolo 123456789.",
+  ].join(" ");
+  const draftWithSensitive = saleDraftFields({ conditions: sensitive });
+  assert.doesNotMatch(
+    draftWithSensitive.conditions,
+    /529\.982\.247-25|529 982 247 25|11144477735|12\.345\.678|1234567|1\.234\.567-X|29000-000|29900123|cliente\.teste@exemplo\.com\.br|99999-1234|98888-7777|2799999-1234|27\.99999\.1234|9123-4567|3371-1234|123456789/,
+  );
+  assert.ok(draftWithSensitive.conditions.includes("[removido]"));
+  assert.equal(
+    maskDraftConditions("Ligar (27) 99999-1234 · CPF 529.982.247-25"),
+    "Ligar [removido] · CPF [removido]",
+  );
+  assert.equal(
+    maskDraftConditions("Tel 2799999-1234 / 27.99999.1234 · CPF 529 982 247 25"),
+    "Tel [removido] / [removido] · CPF [removido]",
+  );
+  assert.equal(
+    maskDraftConditions("RG 12.345.678 · CEP 29000-000 · mail joao@garagem.net"),
+    "[removido] · CEP [removido] · mail [removido]",
+  );
+
+  // Sem falsos positivos: valores em reais, datas, parcelas (48x), km, placa e texto normal preservados.
+  const normal =
+    "Entrada de R$ 29.000,00 e saldo via carta de crédito de R$ 51.000,00 liberada em 14 dias (previsto 24/12/2026 ou 2026-12-24). 48x de R$ 1.890,50. Veículo com 120.000 km, placa ABC-1234 e chassi 9BWZZZ377VT004251. RG pendente na entrega. Tapetes inclusos.";
+  assert.equal(saleDraftFields({ conditions: normal }).conditions, normal);
+});
+
+test("rascunho antigo sem conditions, banco ou campos da carta de crédito continua abrindo e descarta data inválida", () => {
+  const legacy = saleDraftFields({
+    vehicleId: "veh-old",
+    customerId: "cust-old",
+    stage: 1,
+    total: "50.000,00",
+    payments: [
+      { method: "financiamento", amount: 40000, downPayment: 10000, installments: 24 },
+      { method: "carta_credito", amount: 10000, administrator: "  Bradesco\nConsórcios ", expectedDate: "2026-02-30" },
+    ],
+  });
+  assert.equal(legacy.conditions, "");
+  assert.deepEqual(legacy.payments, [
+    { method: "financiamento", amount: 40000, downPayment: 10000, installments: 24 },
+    { method: "carta_credito", amount: 10000, administrator: "Bradesco Consórcios" },
+  ]);
 });
 
 test("rascunho conserva IDs de veículo/cliente, vendedor e resumo das notas sem copiar dados pessoais", () => {
@@ -82,7 +142,11 @@ test("restoreSaleDraftState restaura veículo, cliente e vendedor via resolveEnt
     commission: "1.200,00",
     signal: true,
     includeProposal: true,
-    payments: [{ method: "pix", amount: 65000 }],
+    conditions: "Saldo em carta de crédito.",
+    payments: [
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 36000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+    ],
   });
 
   const restored = await restoreSaleDraftState(saved, {
@@ -103,6 +167,13 @@ test("restoreSaleDraftState restaura veículo, cliente e vendedor via resolveEnt
   assert.equal(restored.stage, 2);
   assert.equal(restored.seller, "Lucas");
   assert.equal(restored.commission, "1.200,00");
+  assert.equal(restored.conditions, "Saldo em carta de crédito.");
+  assert.deepEqual(restored.payments[1], {
+    method: "carta_credito",
+    amount: 36000,
+    administrator: "Porto Seguro Consórcios",
+    expectedDate: "2026-12-24",
+  });
   assert.deepEqual(restored.ids, {
     chassis: "9BWZZZ377VT004251",
     renavam: "12345678901",

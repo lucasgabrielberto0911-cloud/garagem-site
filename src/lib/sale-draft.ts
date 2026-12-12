@@ -1,13 +1,54 @@
-import { CONTRACT_PAYMENT_METHODS, type ContractPaymentItem } from "./admin-commercial";
+import {
+  CONTRACT_PAYMENT_METHODS,
+  isValidIsoCivilDate,
+  sanitizeContractPaymentText,
+  type ContractPaymentItem,
+} from "./admin-commercial";
 
-/** Lista fechada: nunca copia cliente, documentos, contatos ou texto livre. */
+const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+const CPF_RE = /(?<!\d)\d{3}[.\s]\d{3}[.\s]\d{3}[.\s-]\d{2}(?!\d)/g;
+const BR_PHONE_PARENS_RE = /(?:\+?55[\s.-]*)?\(0?\d{2}\)\s*(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_DDD_RE = /(?<!\d)(?:\+?55[\s.-]+)?0?\d{2}[\s.-]+(?:9[\s.-]?)?\d{4}[\s.-]?\d{4}(?!\d)/g;
+const BR_PHONE_DDD_GLUED_RE = /(?<!\d)(?:\+?55)?0?\d{2}9?\d{4}[.-]\d{4}(?!\d)/g;
+const BR_PHONE_LOCAL_RE = /(?<!\d)(?:9[\s.-]?)?\d{4}[.-]\d{4}(?!\d)/g;
+const BR_PHONE_INTL_PLAIN_RE = /(?<!\d)\+55\d{10,11}(?!\d)/g;
+const RG_LABELED_RE = /\b[Rr][Gg]\b\s*(?:[:nº°.-]+\s*)?(?:[A-Z]{2}[\s.-]+)?\d(?:[\d.-]|\s(?=\d)){3,14}[\dxX]?(?!\d)/g;
+const RG_UNLABELED_RE = /(?<!\d)\d{1,2}\.?\d{3}\.?\d{3}-?[\dxX](?![\dA-Za-z])(?!,\d)|(?<!\d)\d{2}\.\d{3}\.\d{3}(?!\d)(?!,\d)/g;
+const CEP_RE = /(?<!\d)\d{2}\.?\d{3}-?\d{3}(?!\d)(?!,\d)/g;
+const LONG_DIGITS_RE = /(?<!\d)\d{9,}(?!\d)/g;
+
+/**
+ * Mascara padrões de CPF, RG, CEP, e-mail, telefone brasileiro e sequências longas de dígitos (≥ 9)
+ * apenas na cópia salva em rascunho; o contrato/snapshot guarda o texto original digitado.
+ */
+export function maskDraftConditions(value: string): string {
+  return value
+    .replace(EMAIL_RE, "[removido]")
+    .replace(CPF_RE, "[removido]")
+    .replace(BR_PHONE_PARENS_RE, "[removido]")
+    .replace(BR_PHONE_DDD_RE, "[removido]")
+    .replace(BR_PHONE_DDD_GLUED_RE, "[removido]")
+    .replace(BR_PHONE_LOCAL_RE, "[removido]")
+    .replace(BR_PHONE_INTL_PLAIN_RE, "[removido]")
+    .replace(RG_LABELED_RE, "[removido]")
+    .replace(RG_UNLABELED_RE, "[removido]")
+    .replace(CEP_RE, "[removido]")
+    .replace(LONG_DIGITS_RE, "[removido]");
+}
+
+/**
+ * Lista fechada: nunca copia dados pessoais do cliente (CPF, RG, telefone, endereço)
+ * e mascara padrões de CPF/telefone/sequências longas em `conditions`.
+ */
 export function saleDraftFields(value: unknown) {
   const source = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const money = (value: unknown) => typeof value === "string" && /^[\d.,\s]*$/.test(value) ? value : "";
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
-  const seller =
-    typeof source.seller === "string"
-      ? source.seller.replace(/[\r\n]+/g, " ").trim().slice(0, 80)
+  const shortText = (value: unknown, max: number) => sanitizeContractPaymentText(value, max);
+  const seller = shortText(source.seller, 80);
+  const conditions =
+    typeof source.conditions === "string"
+      ? maskDraftConditions(source.conditions).slice(0, 3000)
       : "";
   const payments: ContractPaymentItem[] = [];
   if (Array.isArray(source.payments)) for (const item of source.payments) {
@@ -15,6 +56,16 @@ export function saleDraftFields(value: unknown) {
     const payment: ContractPaymentItem = { method: item.method, amount: Number.isFinite(item.amount) ? item.amount : 0 };
     for (const key of ["downPayment", "installments", "installmentAmount"] as const) {
       if (typeof item[key] === "number" && Number.isFinite(item[key])) payment[key] = item[key];
+    }
+    if (item.method === "financiamento") {
+      const bank = shortText(item.bank, 120);
+      if (bank) payment.bank = bank;
+    }
+    if (item.method === "carta_credito") {
+      const administrator = shortText(item.administrator, 120);
+      if (administrator) payment.administrator = administrator;
+      const expectedDate = typeof item.expectedDate === "string" ? item.expectedDate.trim() : "";
+      if (expectedDate && isValidIsoCivilDate(expectedDate)) payment.expectedDate = expectedDate;
     }
     if (Array.isArray(item.noteIds)) payment.noteIds = item.noteIds.filter((id: unknown): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id));
     if (Array.isArray(item.notes)) payment.notes = item.notes.flatMap((note: Record<string, unknown> | null) => {
@@ -31,6 +82,7 @@ export function saleDraftFields(value: unknown) {
     stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
     total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
+    conditions,
     payments,
   };
 }
@@ -150,6 +202,7 @@ export async function restoreSaleDraftState<
     seller: saved.seller,
     commission: saved.commission,
     includeProposal: saved.includeProposal,
+    conditions: saved.conditions,
   };
 }
 

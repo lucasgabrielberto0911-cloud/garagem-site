@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, parseVehicleCustomerIds, resolveIdField, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -138,7 +138,93 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         const renavam = resolveIdField(form.has("renavam"), ids.renavam, vehicle.renavam);
         const rg = resolveIdField(form.has("rg"), ids.rg, customer.rg);
         const isContract = kind === "proposta" || kind === "contrato";
-        const parsedPayments = isContract ? parseContractPaymentsJson(text("payments")) : undefined;
+        const rawPaymentsText = isContract ? text("payments") : "";
+        let rawPaymentsList: unknown;
+        if (rawPaymentsText) {
+          try {
+            rawPaymentsList = JSON.parse(rawPaymentsText);
+          } catch {
+            rawPaymentsList = undefined;
+          }
+        }
+        if (isContract && hasInvalidCartaCreditoDate(rawPaymentsList)) {
+          throw new CommercialError("Carta de crédito: informe uma data prevista de liberação válida.");
+        }
+        if (isContract && Array.isArray(rawPaymentsList)) {
+          let previousContractFound = false;
+          let previousHadFinancingDetails = false;
+          let previousHadFinancingInstallments = false;
+          if (
+            rawPaymentsList.some(
+              (entry) =>
+                entry &&
+                typeof entry === "object" &&
+                (entry as Record<string, unknown>).method === "financiamento",
+            )
+          ) {
+            const previousContractDoc =
+              (vehicle.sale
+                ? await tx.commercialDocument.findFirst({
+                    where: {
+                      vehicleId,
+                      kind: "contrato",
+                      snapshot: { path: ["saleId"], equals: vehicle.sale.id },
+                    },
+                    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                    select: { snapshot: true },
+                  })
+                : null) ??
+              (await tx.commercialDocument.findFirst({
+                where: {
+                  vehicleId,
+                  kind: "contrato",
+                  snapshot: { path: ["customerId"], equals: customer.id },
+                },
+                orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+                select: { snapshot: true },
+              }));
+            previousContractFound = Boolean(previousContractDoc);
+            const prevSnapshot = previousContractDoc?.snapshot as { payments?: unknown } | null;
+            const prevPayments = prevSnapshot?.payments
+              ? parseContractPaymentsJson(JSON.stringify(prevSnapshot.payments))
+              : undefined;
+            previousHadFinancingDetails = hasFinancingDetails(prevPayments);
+            previousHadFinancingInstallments = hasFinancingInstallments(prevPayments);
+          }
+
+          for (const entry of rawPaymentsList) {
+            if (!entry || typeof entry !== "object") continue;
+            const obj = entry as Record<string, unknown>;
+            if (obj.method === "carta_credito") {
+              const amountNum = Number(obj.amount ?? 0);
+              if (!Number.isFinite(amountNum) || amountNum <= 0) {
+                throw new CommercialError("Carta de crédito: informe um valor maior que zero.");
+              }
+              const adminText = sanitizeContractPaymentText(obj.administrator, 120);
+              if (adminText.length < 2) {
+                throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+              }
+            }
+            if (obj.method === "financiamento") {
+              const finError = validateReissueFinancingPayment(
+                {
+                  bank: obj.bank,
+                  installments: obj.installments,
+                  installmentAmount: obj.installmentAmount,
+                },
+                {
+                  hasPreviousContract: previousContractFound,
+                  hadDetails: previousHadFinancingDetails,
+                  hadInstallments: previousHadFinancingInstallments,
+                },
+              );
+              if (finError) {
+                throw new CommercialError(finError);
+              }
+            }
+          }
+        }
+        const parsedPayments = isContract ? parseContractPaymentsJson(rawPaymentsText) : undefined;
         const promissoryItem = parsedPayments?.find((payment) => payment.method === "promissoria");
         if (promissoryItem) {
           if (kind !== "contrato" || !vehicle.sale) {

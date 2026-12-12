@@ -332,10 +332,12 @@ test.describe("fluxo único de venda", () => {
       if (!withSignal) await page.getByRole("button", { name: /Houve sinal/ }).click();
       await expect(page.getByLabel("Valor do sinal", { exact: true })).toHaveCount(withSignal ? 1 : 0);
       await page.getByRole("button", { name: /Financiamento/ }).click();
-      await expect(page.getByLabel(/taxa|juros|valor da parcela/i)).toHaveCount(0);
+      await expect(page.getByLabel(/taxa|juros/i)).toHaveCount(0);
+      await page.getByLabel("Banco", { exact: true }).fill("Santander");
       await page.getByLabel("Entrada adicional").fill("10.000,00");
       await page.getByLabel("Valor financiado").fill(withSignal ? "45.000,00" : "50.000,00");
       await page.getByLabel("Número de parcelas").fill("24");
+      await page.getByLabel("Valor da parcela", { exact: true }).fill("2.250,00");
       await page.getByRole("button", { name: "Continuar" }).click();
       await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
       await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
@@ -343,11 +345,11 @@ test.describe("fluxo único de venda", () => {
       await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
       await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
       const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
-      const snapshot = contract.snapshot as { total: number; signal?: { amount: number }; payments: { method: string; amount: number; downPayment?: number; installments?: number; installmentAmount?: number; rate?: number }[] };
+      const snapshot = contract.snapshot as { total: number; signal?: { amount: number }; payments: { method: string; amount: number; bank?: string; downPayment?: number; installments?: number; installmentAmount?: number; rate?: number }[] };
       expect(snapshot.total).toBe(60000);
       expect(snapshot.signal?.amount).toBe(withSignal ? 5000 : undefined);
       expect(snapshot.payments.filter((payment) => payment.method === "sinal")).toHaveLength(withSignal ? 1 : 0);
-      expect(snapshot.payments.find((payment) => payment.method === "financiamento")).toEqual({ method: "financiamento", amount: withSignal ? 45000 : 50000, downPayment: 10000, installments: 24 });
+      expect(snapshot.payments.find((payment) => payment.method === "financiamento")).toEqual({ method: "financiamento", amount: withSignal ? 45000 : 50000, bank: "Santander", downPayment: 10000, installments: 24, installmentAmount: 2250 });
       expect(await db.commercialDocument.count({ where: { vehicleId: flowVehicleId, kind: "recibo" } })).toBe(withSignal ? 1 : 0);
       expect(await db.financeSimulation.count({ where: { vehicleId: flowVehicleId } })).toBe(0);
     });
@@ -409,6 +411,8 @@ test.describe("fluxo único de venda", () => {
     await documents.getByLabel("Parcelas no cartão").fill("6");
     await documents.locator('input[name="legacyPaymentMethod"][value="financiamento"]').check();
     await documents.getByLabel("Valor · Financiamento").fill("20.000,00");
+    await documents.getByLabel("Banco do financiamento").fill("Santander");
+    await documents.getByLabel("Valor da parcela (R$)").fill("1.050,00");
     await documents.getByLabel("Parcelas do financiamento").fill("24");
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
     await expect(documents.getByText(/Contrato nº/)).toBeVisible();
@@ -416,7 +420,7 @@ test.describe("fluxo único de venda", () => {
     const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
     expect(contract.snapshot).toMatchObject({ saleId: sale.id, signal: { amount: 5000, receiptId: String(receipt.number) }, reservationId: reservation.id, payments: [
       { method: "sinal", amount: 5000 }, { method: "pix", amount: 10000 },
-      { method: "financiamento", amount: 20000, installments: 24 },
+      { method: "financiamento", amount: 20000, bank: "Santander", installments: 24, installmentAmount: 1050 },
       { method: "troca", amount: 20000, tradeVehicle: "Fiat Palio 2015", tradePlate: "ODB4A12" },
       { method: "cartao", amount: 12000, installments: 6 },
     ] });

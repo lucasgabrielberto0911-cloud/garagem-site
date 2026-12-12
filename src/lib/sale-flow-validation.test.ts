@@ -77,10 +77,78 @@ test("etapa 1: pagamento — total, forma, campos da forma e soma com diferença
   );
 });
 
-test("financiamento soma entrada adicional ao valor financiado", () => {
+test("financiamento exige banco (2 a 120 chars), parcelas inteiras (1 a 120) e valor da parcela e soma entrada adicional ao financiado", () => {
   assert.equal(
     stage(SALE_STAGE.payment, {
-      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48 }],
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, installments: 48, installmentAmount: 1150 }],
+    }),
+    "Financiamento: informe o banco (mínimo 2 caracteres).",
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "A", installments: 48, installmentAmount: 1150 }],
+    }),
+    "Financiamento: informe o banco (mínimo 2 caracteres).",
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "B".repeat(121), installments: 48, installmentAmount: 1150 }],
+    }),
+    "Financiamento: informe o banco com até 120 caracteres.",
+  );
+  for (const invalidInstallments of [undefined, 0, -5, 12.5, 121]) {
+    assert.equal(
+      stage(SALE_STAGE.payment, {
+        payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: invalidInstallments, installmentAmount: 1150 }],
+      }),
+      "Financiamento: informe o número de parcelas (inteiro de 1 a 120).",
+    );
+  }
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48 }],
+    }),
+    "Financiamento: informe o valor da parcela.",
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 40000, downPayment: 10000, bank: "Santander", installments: 48, installmentAmount: 1150 }],
+    }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "financiamento", amount: 50000, bank: "BV", installments: 120, installmentAmount: 850 }],
+    }),
+    null,
+  );
+});
+
+test("carta de crédito exige administradora (mín. 2 chars), aceita sem data e rejeita data inválida", () => {
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "A" }],
+    }) ?? "",
+    /administradora/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro", expectedDate: "2026-02-30" }],
+    }) ?? "",
+    /data prevista/i,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [{ method: "carta_credito", amount: 50000, administrator: "Porto Seguro" }],
+    }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.payment, {
+      payments: [
+        { method: "pix", amount: 20000 },
+        { method: "carta_credito", amount: 30000, administrator: "Porto Seguro Consórcios", expectedDate: "2026-12-24" },
+      ],
     }),
     null,
   );
@@ -255,6 +323,30 @@ test("lastMethodEligibleForRemaining e applyMoneyDraftsToPayments respeitam prom
     { troca: "15.000," },
   );
   assert.equal(computeRemainingForPayment(50000, withDrafts, "pix"), 35000);
+
+  // Carta de crédito é elegível para "Usar o restante" e respeita digitação sem blur.
+  assert.equal(
+    lastMethodEligibleForRemaining([
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 0, administrator: "Porto Seguro" },
+    ]),
+    "carta_credito",
+  );
+  const cartaWithDraft = applyMoneyDraftsToPayments(
+    [
+      { method: "pix", amount: 0 },
+      { method: "carta_credito", amount: 0, administrator: "Porto Seguro" },
+    ],
+    { pix: "29.000," },
+  );
+  assert.equal(computeRemainingForPayment(80000, cartaWithDraft, "carta_credito"), 51000);
+
+  // Valor da parcela em digitação sem blur é aplicado no financiamento.
+  const finWithDraft = applyMoneyDraftsToPayments(
+    [{ method: "financiamento", amount: 40000, bank: "Santander", installments: 48 }],
+    { parcela: "1.234,56" },
+  );
+  assert.equal(finWithDraft[0].installmentAmount, 1234.56);
 });
 
 test("resolveHeldDeposit e hasReservationCustomerMismatch só aplicam sinal ao titular da reserva", () => {
