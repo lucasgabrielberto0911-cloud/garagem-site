@@ -1,0 +1,6 @@
+id_interno;marca;modelo;data_entrada;data_venda;dias_ate_venda;preco_venda_brl;preco_compra_brl;custos_brl;resultado_brl;canal
+s-201;Hyundai;HB20;2026-07-02;2026-07-28;26;44800;40100;1600;3100;varejo
+s-202;Chevrolet;Onix;2026-06-10;2026-08-04;55;51200;47000;1900;2300;varejo
+s-203;Fiat;Strada;2026-08-01;2026-08-19;18;77500;70500;2200;4800;varejo
+s-204;Volkswagen;Gol;2026-05-12;2026-07-22;71;32900;30100;800;2000;repasse
+s-205;Honda;Fit;2026-07-15;2026-08-20;36;42900;39200;1100;2600;varejo
