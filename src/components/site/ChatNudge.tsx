@@ -38,6 +38,8 @@ export function ChatNudge() {
   const vehicleId = vehicle && !vehicle.sold ? vehicle.id : null;
   useEffect(() => {
     if (!vehicleId || alreadyShown()) return;
+    // No celular a barra de WhatsApp já é o CTA. O balão do chat não compete com ela.
+    if (window.matchMedia("(max-width: 1023px)").matches) return;
     const startedAt = Date.now();
     const check = () => {
       const scrollable = document.documentElement.scrollHeight - window.innerHeight;
@@ -72,7 +74,7 @@ export function ChatNudge() {
     <div
       role="status"
       data-chat-nudge=""
-      className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[55] ml-auto flex max-w-xs items-start gap-2 border border-white/15 bg-ink p-3 shadow-xl lg:bottom-24 lg:right-6"
+      className="fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom,0px))] left-4 right-4 z-[55] ml-auto hidden max-w-xs items-start gap-2 border border-white/15 bg-ink p-3 shadow-xl lg:flex lg:bottom-24 lg:right-6"
     >
       <button
         type="button"
