@@ -139,7 +139,9 @@ export function soldVehicleHeaderFacts(vehicle: {
 
 export function commercialDocumentKindLabel(kind: string): string {
   if (kind === "contrato") return "Contrato";
+  if (kind === "contrato-repasse") return "Contrato de repasse";
   if (kind === "recibo") return "Recibo";
+  if (kind === "recibo-repasse") return "Recibo de repasse";
   if (kind === "proposta") return "Proposta";
   return kind;
 }

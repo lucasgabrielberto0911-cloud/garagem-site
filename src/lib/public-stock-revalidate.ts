@@ -1,6 +1,7 @@
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import { vehiclePath, type VehiclePathInput } from "@/lib/vehicle-slug";
 import { VEHICLES_PUBLIC_CACHE_TAG } from "@/lib/vehicles";
 
@@ -10,6 +11,8 @@ const SLUG_SELECT = {
   model: true,
   version: true,
   yearModel: true,
+  status: true,
+  historical: true,
 } as const;
 
 /**
@@ -68,7 +71,7 @@ export async function revalidatePublicStock(
     where: { id: vehicle },
     select: SLUG_SELECT,
   });
-  if (row) revalidateSlug(row, seen);
+  if (row && !row.historical && !isRepasseVehicle(row)) revalidateSlug(row, seen);
 }
 
 /** Vários ids conhecidos (status em lote): cada slug, sem derrubar as outras fichas. */
@@ -80,7 +83,9 @@ export async function revalidatePublicStockMany(ids: string[]) {
     select: SLUG_SELECT,
   });
   const seen = new Set<string>();
-  for (const row of rows) revalidateSlug(row, seen);
+  for (const row of rows) {
+    if (!row.historical && !isRepasseVehicle(row)) revalidateSlug(row, seen);
+  }
 }
 
 /**

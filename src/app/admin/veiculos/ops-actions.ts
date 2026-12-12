@@ -12,6 +12,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 import { isInternalAdminFileUrl } from "@/lib/supabase";
 import {
   docKindLabel,
@@ -55,11 +56,12 @@ export async function updateVehicleOps(
   }
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const blocked = await prisma.$transaction(async (tx) => {
       const previous = await tx.vehicle.findUniqueOrThrow({
         where: { id: vehicleId },
-        select: { purchasePrice: true },
+        select: { purchasePrice: true, status: true },
       });
+      if (isRepasseVehicle(previous)) return true;
       await tx.vehicle.update({
         where: { id: vehicleId },
         data: {
@@ -82,7 +84,9 @@ export async function updateVehicleOps(
             },
           },
         );
+      return false;
     });
+    if (blocked) return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
   } catch (error) {
     console.error(error);
     return { ok: false, message: "Não foi possível salvar a operação." };
@@ -126,8 +130,13 @@ export async function addVehicleCost(
   }
 
   try {
-    await withAdminStorageLock((tx) =>
-      tx.vehicleCost.create({
+    const blocked = await withAdminStorageLock(async (tx) => {
+      const vehicle = await tx.vehicle.findUnique({
+        where: { id: vehicleId },
+        select: { status: true },
+      });
+      if (isRepasseVehicle(vehicle)) return true;
+      await tx.vehicleCost.create({
         data: {
           vehicleId,
           kind,
@@ -137,8 +146,10 @@ export async function addVehicleCost(
           receiptUrl,
           receiptName,
         },
-      }),
-    );
+      });
+      return false;
+    });
+    if (blocked) return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
   } catch (error) {
     console.error(error);
     return { ok: false, message: "Não foi possível registrar o custo." };
@@ -155,6 +166,13 @@ export async function deleteVehicleCost(
   await requireAdmin();
 
   try {
+    const vehicle = await prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: { status: true },
+    });
+    if (isRepasseVehicle(vehicle)) {
+      return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+    }
     const existing = await prisma.vehicleCost.findFirst({
       where: { id: costId, vehicleId },
       select: { id: true, receiptUrl: true },
@@ -197,8 +215,13 @@ export async function addVehicleDocument(
   }
 
   try {
-    await withAdminStorageLock((tx) =>
-      tx.vehicleDocument.create({
+    const blocked = await withAdminStorageLock(async (tx) => {
+      const vehicle = await tx.vehicle.findUnique({
+        where: { id: vehicleId },
+        select: { status: true },
+      });
+      if (isRepasseVehicle(vehicle)) return true;
+      await tx.vehicleDocument.create({
         data: {
           vehicleId,
           kind,
@@ -207,8 +230,10 @@ export async function addVehicleDocument(
           fileName,
           notes,
         },
-      }),
-    );
+      });
+      return false;
+    });
+    if (blocked) return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
   } catch (error) {
     console.error(error);
     return { ok: false, message: "Não foi possível salvar o documento." };
@@ -225,6 +250,13 @@ export async function deleteVehicleDocument(
   await requireAdmin();
 
   try {
+    const vehicle = await prisma.vehicle.findUnique({
+      where: { id: vehicleId },
+      select: { status: true },
+    });
+    if (isRepasseVehicle(vehicle)) {
+      return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+    }
     const existing = await prisma.vehicleDocument.findFirst({
       where: { id: documentId, vehicleId },
       select: { id: true, fileUrl: true },

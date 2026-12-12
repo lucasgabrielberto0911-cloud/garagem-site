@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import { csvDocument, csvMoney } from "@/lib/admin-csv";
 import { adminDate } from "@/lib/admin-date";
 import {
@@ -85,7 +86,11 @@ export async function GET(request: Request) {
                       ),
                     )
                   : "Base incompleta / N/A",
-                s.vehicle.historical ? "Histórica" : "Estoque",
+                isRepasseVehicle(s.vehicle)
+                  ? "Repasse"
+                  : s.vehicle.historical
+                    ? "Histórica"
+                    : "Estoque",
                 s.notes,
               ]);
           }

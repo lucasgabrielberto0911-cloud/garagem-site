@@ -1,3 +1,21 @@
+import {
+  NON_REPASSE_PUBLIC_VEHICLE_WHERE,
+  NON_REPASSE_SALE_WHERE,
+  PUBLIC_INTEREST_VEHICLE_WHERE,
+  REPASSE_STATUS,
+  isRepasseStatus,
+  isRepasseVehicle,
+} from "@/lib/repasse";
+
+export {
+  NON_REPASSE_PUBLIC_VEHICLE_WHERE,
+  NON_REPASSE_SALE_WHERE,
+  PUBLIC_INTEREST_VEHICLE_WHERE,
+  REPASSE_STATUS,
+  isRepasseStatus,
+  isRepasseVehicle,
+};
+
 /**
  * Critério único do estoque público: só o que o visitante consegue abrir
  * na listagem. Sitemap, ISR e redirects de anúncio morto usam isto.
@@ -20,8 +38,15 @@ export type PublicStockVehicle = {
 
 export function isPublicStockVehicle(vehicle: PublicStockVehicle) {
   return (
-    vehicle.status === PUBLIC_STOCK_STATUS && vehicle.historical !== true
+    vehicle.status === PUBLIC_STOCK_STATUS &&
+    vehicle.historical !== true &&
+    !isRepasseStatus(vehicle.status)
   );
+}
+
+/** Veículo que pode aparecer em rotas públicas (incluindo ficha vendida), nunca histórico nem repasse. */
+export function isPublicVisibleVehicle(vehicle: PublicStockVehicle) {
+  return vehicle.historical !== true && !isRepasseStatus(vehicle.status);
 }
 
 export function isAwaitingDeliveryStatus(status?: string | null) {

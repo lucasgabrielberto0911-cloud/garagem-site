@@ -49,6 +49,8 @@ type StoredVehicle = {
   model: string;
   version: string | null;
   yearModel: number;
+  status?: string;
+  historical?: boolean;
 };
 
 const originalSecret = process.env.CLAW_LEADS_SECRET;
@@ -90,6 +92,19 @@ function setupInMemoryDb(
 
   const tx = {
     vehicle: {
+      findFirst: async (args: {
+        where: { id: string; historical?: boolean; status?: { not?: string } };
+      }) =>
+        vehicles.find((v) => {
+          if (v.id !== args.where.id) return false;
+          if (args.where.historical !== undefined && Boolean(v.historical) !== args.where.historical) {
+            return false;
+          }
+          if (args.where.status?.not && (v.status ?? "disponivel") === args.where.status.not) {
+            return false;
+          }
+          return true;
+        }) ?? null,
       findUnique: async (args: { where: { id: string } }) =>
         vehicles.find((v) => v.id === args.where.id) ?? null,
     },
@@ -296,6 +311,56 @@ test("cria lead novo com origem whatsapp-claw, nome vazio permitido e nota do Cl
   assert.equal(db.activities[0]!.adminId, null);
   assert.match(db.activities[0]!.note, /Kicks amanhã/);
   assert.equal(fetchSpy.mock.callCount(), 0);
+});
+
+test("ignora interestVehicleId quando o veículo é de repasse ou histórico", async (t) => {
+  const db = setupInMemoryDb(t, {
+    vehicles: [
+      {
+        id: "veh-repasse-1",
+        brand: "Volkswagen",
+        model: "Gol",
+        version: "1.6",
+        yearModel: 2018,
+        status: "repasse",
+        historical: true,
+      },
+      {
+        id: "veh-hist-1",
+        brand: "Fiat",
+        model: "Uno",
+        version: "1.0",
+        yearModel: 2016,
+        status: "vendido",
+        historical: true,
+      },
+    ],
+  });
+
+  const resRepasse = await POST(
+    clawRequest({
+      name: "Lead Repasse",
+      phone: "27999994444",
+      waChatId: "5527999994444@s.whatsapp.net",
+      interestVehicleId: "veh-repasse-1",
+      note: "Quero saber sobre o carro",
+    }),
+  );
+  assert.equal(resRepasse.status, 201);
+  assert.equal(db.leads[0]!.interestVehicleId, null);
+  assert.equal(db.leads[0]!.vehicleInfo, "Interesse via WhatsApp da loja");
+
+  const resHist = await POST(
+    clawRequest({
+      name: "Lead Historico",
+      phone: "27999995555",
+      waChatId: "5527999995555@s.whatsapp.net",
+      interestVehicleId: "veh-hist-1",
+      note: "Outro contato",
+    }),
+  );
+  assert.equal(resHist.status, 201);
+  assert.equal(db.leads[1]!.interestVehicleId, null);
 });
 
 test("atualiza lead aberto de compra com mesmo phoneNormalized sem duplicar e preserva nome já preenchido", async (t) => {

@@ -5,6 +5,7 @@ import {
   loadGalleryJpeg,
 } from "@/lib/photo-archive-download";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/public-stock";
 import { checkPhotoJpgRateLimit } from "@/lib/rate-limit";
 import { extractVehicleIdFromParam } from "@/lib/vehicle-slug";
 
@@ -48,7 +49,7 @@ export async function GET(
   }
 
   const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, historical: false },
+    where: { id: vehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
     select: {
       brand: true,
       model: true,

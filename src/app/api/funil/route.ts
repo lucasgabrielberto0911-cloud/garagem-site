@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { isSameOriginRequest } from "@/lib/admin-request-origin";
 import { checkDistributedRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/public-stock";
 import { parseSiteFunnel } from "@/lib/site-funnel";
 
 const headers = { "Cache-Control": "private, no-store" };
@@ -66,7 +67,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    if (body.vehicleId && !await prisma.vehicle.findFirst({ where: { id: body.vehicleId, historical: false }, select: { id: true } }))
+    if (body.vehicleId && !await prisma.vehicle.findFirst({ where: { id: body.vehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE }, select: { id: true } }))
       return NextResponse.json({}, { status: 400, headers });
     // Diário existente, namespace reservado: dispensa DDL em produção e não altera auditorias administrativas.
     await prisma.adminAudit.create({ data: { adminId: `site:${body.origin}`, entityId: body.vehicleId || "site", action: `site:${body.event}`, changes: {} } });

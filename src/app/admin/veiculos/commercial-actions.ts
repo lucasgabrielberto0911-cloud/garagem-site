@@ -20,6 +20,7 @@ import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import { resolveSaleVehiclePlate } from "@/lib/sale-flow";
 import { extractPublicSaleNotes } from "@/lib/sales-goals";
 import { normalizePromissoryNoteIds } from "@/lib/sold-vehicle-view";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 
 class CommercialError extends Error {}
 
@@ -84,6 +85,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
       // Todas as operações comerciais do veículo compartilham a mesma trava.
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
       const vehicle = await tx.vehicle.findUniqueOrThrow({ where: { id: vehicleId }, include: { costs: true, sale: true } });
+      if (isRepasseVehicle(vehicle)) throw new CommercialError(REPASSE_ADMIN_BLOCK_MESSAGE);
       const operation = text("operation");
       if (operation === "reserve") {
         const customer = await tx.customer.findUnique({ where: { id: text("customerId") } });

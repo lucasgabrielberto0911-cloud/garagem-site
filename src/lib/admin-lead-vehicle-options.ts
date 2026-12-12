@@ -1,4 +1,5 @@
 import { prisma } from "./prisma";
+import { NON_REPASSE_VEHICLE_WHERE } from "./repasse";
 import type { Prisma } from "@prisma/client";
 
 export const LEAD_VEHICLE_SELECT = {
@@ -15,7 +16,7 @@ export async function findLeadVehicleOptions(options: { q?: string; id?: string;
   const page = Number.isFinite(options.page) ? Math.min(1_000_000, Math.max(1, Math.trunc(options.page!))) : 1;
   const q = (options.q || "").trim().slice(0, 120);
   const items = await prisma.vehicle.findMany({
-    where: options.id ? { id: options.id } : {
+    where: options.id ? { id: options.id, ...NON_REPASSE_VEHICLE_WHERE } : {
       historical: false, status: { in: ["disponivel", "reservado"] },
       ...(q ? { AND: q.split(/\s+/).map(term => ({
         OR: ["brand", "model", "version", "plate"].map(field => ({ [field]: { contains: term, mode: "insensitive" } })),

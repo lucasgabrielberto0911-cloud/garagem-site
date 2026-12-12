@@ -12,6 +12,11 @@ import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { ADMIN_DATA_TAG } from "@/lib/admin-cache";
 import { prisma } from "@/lib/prisma";
+import {
+  NON_REPASSE_SALE_WHERE,
+  NON_REPASSE_VEHICLE_WHERE,
+  REPASSE_STATUS,
+} from "@/lib/repasse";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { investedTotal } from "@/lib/vehicle-ops";
 import { DEFAULT_VEHICLE_LOCATION_CITY } from "@/lib/vehicle-location";
@@ -214,6 +219,7 @@ export const ADMIN_SALE_LIST_INCLUDE = {
       plate: true,
       chassis: true,
       renavam: true,
+      status: true,
       historical: true,
       purchasePrice: true,
       consigned: true,
@@ -638,7 +644,8 @@ export function buildAdminSalesWhere(
   } & SalesFilterValues,
 ): Prisma.SaleWhereInput {
   const period = options?.period ?? "all";
-  const clauses = [
+  const clauses: Prisma.SaleWhereInput[] = [
+    NON_REPASSE_SALE_WHERE,
     salesPeriodWhere(period, options?.now),
     salesExtraFiltersWhere({
       q: options?.q,
@@ -648,7 +655,6 @@ export function buildAdminSalesWhere(
     }),
   ].filter((clause) => Object.keys(clause).length > 0);
 
-  if (clauses.length === 0) return {};
   if (clauses.length === 1) return clauses[0];
   return { AND: clauses };
 }
@@ -679,7 +685,9 @@ export async function resolveAdminSalesWhere(
     const malformedRows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT s.id
       FROM "Sale" s
-      WHERE s.notes ILIKE '%[vendedor:%'
+      JOIN "Vehicle" v ON v.id = s."vehicleId"
+      WHERE v.status <> ${REPASSE_STATUS}
+        AND s.notes ILIKE '%[vendedor:%'
         ${periodAndSql}
         AND ${EXTRACTED_SALE_SELLER_SQL} IS NULL
     `);
@@ -695,14 +703,17 @@ export async function resolveAdminSalesWhere(
     const matchedRows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT s.id
       FROM "Sale" s
-      WHERE s.notes ILIKE '%[vendedor:%'
+      JOIN "Vehicle" v ON v.id = s."vehicleId"
+      WHERE v.status <> ${REPASSE_STATUS}
+        AND s.notes ILIKE '%[vendedor:%'
         ${periodAndSql}
         AND lower(${EXTRACTED_SALE_SELLER_SQL}) = lower(${seller})
     `);
     sellerClause = { id: { in: matchedRows.map((row) => row.id) } };
   }
 
-  const clauses = [
+  const clauses: Prisma.SaleWhereInput[] = [
+    NON_REPASSE_SALE_WHERE,
     salesPeriodWhere(period, now),
     salesExtraFiltersWhere({
       q: options?.q,
@@ -712,7 +723,6 @@ export async function resolveAdminSalesWhere(
     sellerClause,
   ].filter((clause) => Object.keys(clause).length > 0);
 
-  if (clauses.length === 0) return {};
   if (clauses.length === 1) return clauses[0];
   return { AND: clauses };
 }
@@ -731,7 +741,7 @@ export async function getAdminSalesPage(options?: {
   const page = finiteInteger(options?.page, 1, 1_000_000);
   const period = options?.period ?? "all";
   const where = options?.id
-    ? { id: options.id }
+    ? { id: options.id, ...NON_REPASSE_SALE_WHERE }
     : await resolveAdminSalesWhere({
         period,
         q: options?.q,
@@ -809,7 +819,7 @@ export async function getSellableVehicles(options?: {
   const vehicles = await prisma.vehicle.findMany({
     where: {
       AND: [
-        { sale: null, historical: false },
+        { sale: null, historical: false, ...NON_REPASSE_VEHICLE_WHERE },
         adminVehiclesSearchWhere(options?.q ?? ""),
       ],
     },
@@ -857,7 +867,9 @@ export async function getAdminSalesSellerOptions(
       WITH scoped AS (
         SELECT s.notes
         FROM "Sale" s
-        WHERE s.notes ILIKE '%[vendedor:%'
+        JOIN "Vehicle" v ON v.id = s."vehicleId"
+        WHERE v.status <> ${REPASSE_STATUS}
+          AND s.notes ILIKE '%[vendedor:%'
           ${periodAndSql}
         ORDER BY s."saleDate" DESC
         LIMIT ${SELLER_OPTIONS_SCAN_LIMIT}
@@ -883,11 +895,13 @@ export async function getAdminSalesSellerOptions(
       SELECT EXISTS (
         SELECT 1
         FROM "Sale" s
-        WHERE (
-          s.notes IS NULL
-          OR s.notes NOT ILIKE '%[vendedor:%'
-          OR ${EXTRACTED_SALE_SELLER_SQL} IS NULL
-        )
+        JOIN "Vehicle" v ON v.id = s."vehicleId"
+        WHERE v.status <> ${REPASSE_STATUS}
+          AND (
+            s.notes IS NULL
+            OR s.notes NOT ILIKE '%[vendedor:%'
+            OR ${EXTRACTED_SALE_SELLER_SQL} IS NULL
+          )
         ${periodAndSql}
       ) AS "hasUnassigned"
     `),
@@ -911,7 +925,7 @@ export async function getAdminMonthSalesForGoal(now = new Date()) {
   const start = businessPeriodStart("month", now);
   const end = businessNextMonthStart(now);
   return prisma.sale.findMany({
-    where: { saleDate: { gte: start, lt: end } },
+    where: { saleDate: { gte: start, lt: end }, ...NON_REPASSE_SALE_WHERE },
     select: {
       id: true,
       salePrice: true,
@@ -928,11 +942,11 @@ export async function getAdminSalesTotals(period: SalesPeriod) {
     "saleDate" in where && where.saleDate && "lt" in where.saleDate
       ? where.saleDate.lt
       : null;
-  const filter =
+  const periodSql =
     start && end
-      ? Prisma.sql`WHERE s."saleDate" >= ${start} AND s."saleDate" < ${end}`
+      ? Prisma.sql`AND s."saleDate" >= ${start} AND s."saleDate" < ${end}`
       : start
-        ? Prisma.sql`WHERE s."saleDate" >= ${start}`
+        ? Prisma.sql`AND s."saleDate" >= ${start}`
         : Prisma.empty;
   const [row] = await prisma.$queryRaw<
     Array<{
@@ -952,6 +966,6 @@ export async function getAdminSalesTotals(period: SalesPeriod) {
       count(*) FILTER (WHERE s."salePrice" < 1000)::int AS "reviewCount"
     FROM "Sale" s JOIN "Vehicle" v ON v.id = s."vehicleId"
     LEFT JOIN LATERAL (SELECT sum(round(amount::numeric,2)) AS total FROM "VehicleCost" WHERE "vehicleId" = v.id) c ON true
-    ${filter}`);
+    WHERE v.status <> ${REPASSE_STATUS} ${periodSql}`);
   return row;
 }

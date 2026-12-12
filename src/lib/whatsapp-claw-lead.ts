@@ -6,6 +6,7 @@ import {
 } from "@/lib/leads";
 import { normalizeBrazilPhone } from "@/lib/phone-br";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/repasse";
 
 const CLOSED_LEAD_STATUSES = ["fechado", "perdido"] as const;
 const DEFAULT_CLAW_VEHICLE_INFO = "Interesse via WhatsApp da loja";
@@ -176,8 +177,8 @@ export async function upsertWhatsAppClawLead(
       let resolvedVehicleId: string | null = null;
       let resolvedVehicleLabel = "";
       if (input.interestVehicleId) {
-        const vehicle = await tx.vehicle.findUnique({
-          where: { id: input.interestVehicleId },
+        const vehicle = await tx.vehicle.findFirst({
+          where: { id: input.interestVehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
           select: { id: true, brand: true, model: true, version: true, yearModel: true },
         });
         if (vehicle) {

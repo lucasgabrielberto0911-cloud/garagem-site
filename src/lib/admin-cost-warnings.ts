@@ -1,8 +1,10 @@
 import type { Prisma } from "@prisma/client";
+import { REPASSE_STATUS } from "@/lib/repasse";
 
-/** Mesma base usada pelo lucro: custos extras zerados não são uma pendência. */
+/** Mesma base usada pelo lucro: custos extras zerados não são uma pendência. Repasse nunca entra. */
 export const MISSING_SALE_COST_WHERE = {
   vehicle: {
+    status: { not: REPASSE_STATUS },
     consigned: false,
     OR: [{ purchasePrice: null }, { purchasePrice: { lte: 0 } }],
   },
