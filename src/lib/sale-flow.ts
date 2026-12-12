@@ -275,6 +275,13 @@ export function validateSaleEditProtections(input: {
   return { ok: true };
 }
 
+export {
+  isSignalReceiptSnapshot,
+  resolveLockedSaleSignal,
+  type ResolvedSaleSignal,
+  type SignalReceiptSnapshotLike,
+} from "./sale-flow-validation";
+
 type Tx = Prisma.TransactionClient;
 
 /** Resolve (e grava) o comprador: cliente existente, cliente da reserva ou novo. Lança DUPLICATE_CUSTOMER, CUSTOMER_INVALID ou RESERVATION_CUSTOMER. */

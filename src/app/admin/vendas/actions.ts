@@ -37,11 +37,14 @@ import {
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import {
   digitsOnly,
+  isSignalReceiptSnapshot,
   parseSaleDateInput,
   parseSaleFlowInput,
   resolveBuyer,
+  resolveLockedSaleSignal,
   resolveSaleVehiclePlate,
   resolveSignal,
+  type ResolvedSaleSignal,
   validateSaleEditProtections,
   validateSalePayments,
 } from "@/lib/sale-flow";
@@ -97,6 +100,7 @@ export type SaleContractContext = {
     amount: number;
     date: string;
   } | null;
+  signalLock: ResolvedSaleSignal;
   hasSaleContract: boolean;
   previousContract: SaleContractPreviousSummary | null;
   preservedPromissory: ReissuePreservedPromissory | null;
@@ -104,6 +108,62 @@ export type SaleContractContext = {
   documentsTotal: number;
   pinnedOlderContract: boolean;
 };
+
+async function findSaleSignalProtection(
+  db: Pick<Prisma.TransactionClient, "vehicleReservation" | "commercialDocument">,
+  params: { vehicleId: string; saleId: string; customerId: string | null },
+) {
+  const reservation = await db.vehicleReservation.findFirst({
+    where: {
+      vehicleId: params.vehicleId,
+      status: { in: ["ativa", "convertida"] },
+      ...(params.customerId ? { customerId: params.customerId } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, customerId: true, deposit: true, status: true },
+  });
+
+  const receiptCandidates = await db.commercialDocument.findMany({
+    where: {
+      vehicleId: params.vehicleId,
+      kind: "recibo",
+      OR: [
+        { snapshot: { path: ["saleId"], equals: params.saleId } },
+        ...(reservation
+          ? [{ snapshot: { path: ["reservationId"], equals: reservation.id } }]
+          : []),
+      ],
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: 25,
+    select: { id: true, number: true, createdAt: true, snapshot: true },
+  });
+
+  const existingSignalReceipt =
+    receiptCandidates.find((doc) => isSignalReceiptSnapshot(doc.snapshot)) ?? null;
+  const existingReceiptAmount = existingSignalReceipt
+    ? Number((existingSignalReceipt.snapshot as { amount?: number } | null)?.amount ?? 0)
+    : 0;
+
+  const signalLock = resolveLockedSaleSignal({
+    reservationDeposit: reservation ? Number(reservation.deposit) : 0,
+    receipt:
+      existingSignalReceipt && existingReceiptAmount > 0
+        ? {
+            amount: existingReceiptAmount,
+            number: existingSignalReceipt.number,
+            date: existingSignalReceipt.createdAt.toISOString(),
+          }
+        : null,
+  });
+
+  return {
+    reservation,
+    existingSignalReceipt,
+    existingReceiptAmount,
+    signalLock,
+  };
+}
 
 /** Busca uma venda específica por ID (usado quando o deep-link aponta para uma venda fora da lista carregada). */
 export async function getAdminSaleById(saleId: string) {
@@ -140,16 +200,12 @@ export async function getSaleContractContext(
     },
   });
   if (!sale || sale.vehicle.historical) return null;
-  const [reservation, docs, documentsTotal, saleLatestContract, linkedDbNotes] =
+  const [signalProtection, docs, documentsTotal, saleLatestContract, linkedDbNotes] =
     await Promise.all([
-      prisma.vehicleReservation.findFirst({
-        where: {
-          vehicleId: sale.vehicleId,
-          status: { in: ["ativa", "convertida"] },
-          ...(sale.customerId ? { customerId: sale.customerId } : {}),
-        },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, customerId: true, deposit: true, status: true },
+      findSaleSignalProtection(prisma, {
+        vehicleId: sale.vehicleId,
+        saleId: sale.id,
+        customerId: sale.customerId,
       }),
       prisma.commercialDocument.findMany({
         where: { vehicleId: sale.vehicleId },
@@ -317,21 +373,12 @@ export async function getSaleContractContext(
     }
   }
 
-  const latestSignalReceiptDoc = rawDocs.find((d) => {
-    if (d.kind !== "recibo") return false;
-    const snap = d.snapshot as {
-      saleId?: string | null;
-      reservationId?: string | null;
-      amount?: number;
-    } | null;
-    if (!snap || !(Number(snap.amount) > 0)) return false;
-    if (snap.saleId === sale.id) return true;
-    if (reservation?.id && snap.reservationId === reservation.id) return true;
-    return false;
-  });
-  const latestSignalReceiptSnap = latestSignalReceiptDoc?.snapshot as {
-    amount?: number;
-  } | null;
+  const {
+    reservation,
+    existingSignalReceipt: latestSignalReceiptDoc,
+    existingReceiptAmount: latestSignalReceiptAmount,
+    signalLock,
+  } = signalProtection;
 
   return {
     vehicle: {
@@ -367,14 +414,15 @@ export async function getSaleContractContext(
         }
       : null,
     existingSignalReceipt:
-      latestSignalReceiptDoc && latestSignalReceiptSnap?.amount
+      latestSignalReceiptDoc && latestSignalReceiptAmount > 0
         ? {
             id: latestSignalReceiptDoc.id,
             number: latestSignalReceiptDoc.number,
-            amount: Number(latestSignalReceiptSnap.amount),
+            amount: latestSignalReceiptAmount,
             date: latestSignalReceiptDoc.createdAt.toISOString(),
           }
         : null,
+    signalLock,
     hasSaleContract: Boolean(saleContract),
     previousContract: previous
       ? {
@@ -1084,6 +1132,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
 
   let createdContractId: string | undefined;
   let createdReceiptId: string | undefined;
+  let skippedContractNoBuyer = false;
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -1210,31 +1259,21 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       const finalRenavam = resolveIdField(renavamSent, renavam, nextVehicle.renavam);
 
       // Proteções de promissórias vinculadas e sinal de reserva/recibo na edição estruturada.
-      const heldOrConvertedReservation = await tx.vehicleReservation.findFirst({
-        where: {
-          vehicleId: nextVehicleId,
-          status: { in: ["ativa", "convertida"] },
-          ...(finalCustomerId ? { customerId: finalCustomerId } : {}),
-        },
-        orderBy: { createdAt: "desc" },
+      const {
+        reservation: heldOrConvertedReservation,
+        signalLock,
+      } = await findSaleSignalProtection(tx, {
+        vehicleId: nextVehicleId,
+        saleId,
+        customerId: finalCustomerId,
       });
 
-      const existingSignalReceipt = await tx.commercialDocument.findFirst({
-        where: {
-          vehicleId: nextVehicleId,
-          kind: "recibo",
-          OR: [
-            { snapshot: { path: ["saleId"], equals: saleId } },
-            ...(heldOrConvertedReservation
-              ? [{ snapshot: { path: ["reservationId"], equals: heldOrConvertedReservation.id } }]
-              : []),
-          ],
-        },
-        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      });
-      const existingReceiptSnap = existingSignalReceipt?.snapshot as { amount?: number } | null;
-
+      let resolvedBuyer: Awaited<ReturnType<typeof tx.customer.findUnique>> = null;
       if (structuredPayments) {
+        if (signalLock.status === "conflict") {
+          throw new SaleEditError(signalLock.message, "paymentMethod");
+        }
+
         const linkedDbNotes = await tx.promissoryNote.findMany({
           where: { saleId, status: { not: "cancelada" } },
           omit: PROMISSORY_COMPAT_OMIT,
@@ -1244,12 +1283,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
             linkedDbNotes.reduce((sum, note) => sum + Number(note.amount), 0) * 100,
           ) / 100;
         const lockedSignalAmount =
-          (heldOrConvertedReservation && Number(heldOrConvertedReservation.deposit) > 0
-            ? Number(heldOrConvertedReservation.deposit)
-            : 0) ||
-          (existingReceiptSnap?.amount && Number(existingReceiptSnap.amount) > 0
-            ? Number(existingReceiptSnap.amount)
-            : 0);
+          signalLock.status === "locked" ? signalLock.amount : 0;
 
         const protection = validateSaleEditProtections({
           total: salePrice,
@@ -1262,18 +1296,41 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
           throw new SaleEditError(protection.message, "paymentMethod");
         }
 
+        if (finalCustomerId) {
+          resolvedBuyer = await tx.customer.findUnique({ where: { id: finalCustomerId } });
+          if (!resolvedBuyer) {
+            throw new SaleEditError(
+              "Comprador não encontrado. Selecione um cliente válido para salvar a venda e gerar a nova versão do contrato.",
+              "customerId",
+            );
+          }
+        } else {
+          const existingSaleContract = await tx.commercialDocument.findFirst({
+            where: {
+              vehicleId: { in: [...new Set([existing.vehicleId, nextVehicleId])] },
+              kind: "contrato",
+              snapshot: { path: ["saleId"], equals: saleId },
+            },
+            select: { id: true },
+          });
+          if (existingSaleContract || existing.customerId) {
+            throw new SaleEditError(
+              "Esta venda já possui comprador ou contrato emitido. Informe o comprador para salvar a edição e gerar a nova versão do contrato.",
+              "customerId",
+            );
+          }
+          skippedContractNoBuyer = true;
+        }
+
         if (structuredPayments.some((p) => p.method === "promissoria")) {
-          const buyer = finalCustomerId
-            ? await tx.customer.findUnique({ where: { id: finalCustomerId } })
-            : null;
-          if (!buyer) {
+          if (!resolvedBuyer) {
             throw new SaleEditError(
               "Esta venda possui promissórias vinculadas e exige o comprador original vinculado.",
               "customerId",
             );
           }
           try {
-            await attachPromissorySnapshot(tx, structuredPayments, buyer, saleId);
+            await attachPromissorySnapshot(tx, structuredPayments, resolvedBuyer, saleId);
           } catch {
             throw new SaleEditError(
               "As promissórias vinculadas não conferem com o comprador atual da venda.",
@@ -1319,86 +1376,23 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       });
       await tx.vehicleReservation.updateMany({ where: { vehicleId: nextVehicleId, status: "ativa" }, data: { status: "convertida" } });
 
-      // Gera nova versão do contrato no histórico (sem sobrescrever documentos antigos)
-      // para persistir os pagamentos estruturados e refletir a edição nos PDFs.
-      if (structuredPayments && finalCustomerId) {
-        const buyer = await tx.customer.findUnique({ where: { id: finalCustomerId } });
-        if (buyer) {
-          const conditionsText = publicNotes;
+      // Gera nova versão do contrato (e do recibo de sinal, quando houver) no histórico,
+      // preservando os documentos antigos intactos e refletindo a edição e a data escolhida nos PDFs.
+      if (structuredPayments && resolvedBuyer) {
+        const buyer = resolvedBuyer;
+        const conditionsText = publicNotes;
 
-          let receiptForSignal = existingSignalReceipt;
-          let signalSnapshot: { amount: number; receiptId?: string; date?: string } | undefined;
-          if (signalPayment && signalPayment.amount > 0) {
-            const prevReceiptSnap = existingSignalReceipt?.snapshot as {
-              conditions?: string;
-              amount?: number;
-              total?: number;
-              plate?: string;
-              customerId?: string;
-              date?: string;
-            } | null;
-            const receiptNeedsNewVersion =
-              !receiptForSignal ||
-              extractPublicSaleNotes(prevReceiptSnap?.conditions) !== conditionsText ||
-              Number(prevReceiptSnap?.total ?? 0) !== salePrice ||
-              String(prevReceiptSnap?.plate ?? "") !== resolvedPlate.plate ||
-              String(prevReceiptSnap?.customerId ?? "") !== buyer.id;
-            if (!receiptForSignal || receiptNeedsNewVersion) {
-              receiptForSignal = await tx.commercialDocument.create({
-                data: {
-                  vehicleId: nextVehicleId,
-                  kind: "recibo",
-                  snapshot: {
-                    store: commercialStoreSnapshot(),
-                    address: buyer.address ?? "",
-                    signal: { amount: signalPayment.amount },
-                    payments: [{ method: "sinal", amount: signalPayment.amount }],
-                    customer: buyer.name,
-                    customerId: buyer.id,
-                    cpf: buyer.cpf ?? "",
-                    rg: buyer.rg ?? "",
-                    chassis: finalChassis,
-                    renavam: finalRenavam,
-                    phone: buyer.phone,
-                    vehicle: [nextVehicle.brand, nextVehicle.model, nextVehicle.version].filter(Boolean).join(" "),
-                    year: nextVehicle.year,
-                    yearModel: nextVehicle.yearModel,
-                    color: nextVehicle.color ?? "",
-                    warranty: nextVehicle.warranty ?? undefined,
-                    km: nextVehicle.km,
-                    total: salePrice,
-                    plate: resolvedPlate.plate,
-                    amount: signalPayment.amount,
-                    conditions: conditionsText,
-                    payment: "Sinal",
-                    seller: "Garagem",
-                    responsibleSeller: sellerName ?? "",
-                    commission,
-                    date: saleDate.toISOString(),
-                    reservationId: heldOrConvertedReservation?.id ?? null,
-                    saleId,
-                  },
-                },
-              });
-              createdReceiptId = receiptForSignal.id;
-            }
-            signalSnapshot = {
-              amount: signalPayment.amount,
-              receiptId: String(receiptForSignal.number),
-              date: receiptForSignal.createdAt.toISOString(),
-            };
-          }
-
-          const contractDoc = await tx.commercialDocument.create({
+        let signalSnapshot: { amount: number; receiptId?: string; date?: string } | undefined;
+        if (signalPayment && signalPayment.amount > 0) {
+          const receiptForSignal = await tx.commercialDocument.create({
             data: {
               vehicleId: nextVehicleId,
-              kind: "contrato",
+              kind: "recibo",
               snapshot: {
                 store: commercialStoreSnapshot(),
                 address: buyer.address ?? "",
-                signal: signalSnapshot,
-                payments: structuredPayments,
-                ...(earlyRelease ? { earlyRelease } : {}),
+                signal: { amount: signalPayment.amount },
+                payments: [{ method: "sinal", amount: signalPayment.amount }],
                 customer: buyer.name,
                 customerId: buyer.id,
                 cpf: buyer.cpf ?? "",
@@ -1414,9 +1408,9 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
                 km: nextVehicle.km,
                 total: salePrice,
                 plate: resolvedPlate.plate,
-                amount: salePrice,
+                amount: signalPayment.amount,
                 conditions: conditionsText,
-                payment: paymentMethod,
+                payment: "Sinal",
                 seller: "Garagem",
                 responsibleSeller: sellerName ?? "",
                 commission,
@@ -1426,8 +1420,52 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
               },
             },
           });
-          createdContractId = contractDoc.id;
+          createdReceiptId = receiptForSignal.id;
+          signalSnapshot = {
+            amount: signalPayment.amount,
+            receiptId: String(receiptForSignal.number),
+            date: saleDate.toISOString(),
+          };
         }
+
+        const contractDoc = await tx.commercialDocument.create({
+          data: {
+            vehicleId: nextVehicleId,
+            kind: "contrato",
+            snapshot: {
+              store: commercialStoreSnapshot(),
+              address: buyer.address ?? "",
+              signal: signalSnapshot,
+              payments: structuredPayments,
+              ...(earlyRelease ? { earlyRelease } : {}),
+              customer: buyer.name,
+              customerId: buyer.id,
+              cpf: buyer.cpf ?? "",
+              rg: buyer.rg ?? "",
+              chassis: finalChassis,
+              renavam: finalRenavam,
+              phone: buyer.phone,
+              vehicle: [nextVehicle.brand, nextVehicle.model, nextVehicle.version].filter(Boolean).join(" "),
+              year: nextVehicle.year,
+              yearModel: nextVehicle.yearModel,
+              color: nextVehicle.color ?? "",
+              warranty: nextVehicle.warranty ?? undefined,
+              km: nextVehicle.km,
+              total: salePrice,
+              plate: resolvedPlate.plate,
+              amount: salePrice,
+              conditions: conditionsText,
+              payment: paymentMethod,
+              seller: "Garagem",
+              responsibleSeller: sellerName ?? "",
+              commission,
+              date: saleDate.toISOString(),
+              reservationId: heldOrConvertedReservation?.id ?? null,
+              saleId,
+            },
+          },
+        });
+        createdContractId = contractDoc.id;
       }
 
       await scheduleAfterSale(tx, { id: saleId, saleDate, customerId: finalCustomerId });
@@ -1473,9 +1511,13 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
   }
   return {
     ok: true,
-    message: createdContractId
-      ? "Venda atualizada e nova versão do contrato gerada."
-      : "Venda atualizada.",
+    message: createdContractId && createdReceiptId
+      ? "Venda atualizada e nova versão do contrato e do recibo gerada."
+      : createdContractId
+        ? "Venda atualizada e nova versão do contrato gerada."
+        : skippedContractNoBuyer
+          ? "Venda atualizada. Nenhum contrato foi gerado porque não há comprador vinculado; informe um cliente para emitir o contrato."
+          : "Venda atualizada.",
     contractId: createdContractId,
     receiptId: createdReceiptId,
   };

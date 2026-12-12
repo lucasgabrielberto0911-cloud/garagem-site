@@ -12,6 +12,21 @@ const localDatabase =
 
 const db = new PrismaClient();
 
+/** Calcula data civil (AAAA-MM-DD) deslocada em dias em relação a hoje em America/Sao_Paulo. */
+function spCivilDateOffset(daysOffset: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const y = Number(parts.find((p) => p.type === "year")!.value);
+  const m = Number(parts.find((p) => p.type === "month")!.value);
+  const d = Number(parts.find((p) => p.type === "day")!.value);
+  const shifted = new Date(Date.UTC(y, m - 1, d + daysOffset));
+  return shifted.toISOString().slice(0, 10);
+}
+
 type Fixture = {
   adminId: string;
   customerId: string;
@@ -109,6 +124,9 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
     fx,
   }, testInfo) => {
     test.setTimeout(90_000);
+    const pastSaleDate = spCivilDateOffset(-3);
+    const futureSaleDate = spCivilDateOffset(30);
+    const expectedLetterDate = spCivilDateOffset(5);
 
     // 1. Criação da venda (/admin/vendas/nova) com veículo e cliente pré-selecionados
     await page.goto(
@@ -133,14 +151,14 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
     await cartaBox.getByLabel("Valor", { exact: true }).fill("38000");
     await cartaBox.getByLabel("Valor total da carta (opcional)").fill("70000");
     await cartaBox.getByLabel("Administradora").fill("Banco Exemplo");
-    await cartaBox.getByLabel("Data prevista de liberação").fill("2026-12-14");
+    await cartaBox.getByLabel("Data prevista de liberação").fill(expectedLetterDate);
 
     await expect(page.getByText(/fechou/i)).toBeVisible();
 
     // Liberação antecipada do veículo
     const earlyBox = page.locator('[data-sale-section="early-release"]');
     await earlyBox.locator('[data-sale-field="earlyReleaseEnabled"]').check();
-    await earlyBox.locator('[data-sale-field="earlyReleaseDate"]').fill("2026-12-09");
+    await earlyBox.locator('[data-sale-field="earlyReleaseDate"]').fill(pastSaleDate);
     await expect(earlyBox.getByTestId("early-release-remaining")).toContainText("38.000,00");
     await earlyBox.locator('[data-sale-field="earlyReleaseFallbackDays"]').fill("5");
 
@@ -151,19 +169,19 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
 
     await page.getByRole("button", { name: "Continuar" }).click();
 
-    // Etapa 3: Revisão — bloqueia data futura e aceita data passada 2026-12-09
+    // Etapa 3: Revisão — bloqueia data futura e aceita data passada relativa a hoje
     await expect(
       page.getByRole("heading", { level: 2, name: "Revisar e gerar contrato" }),
     ).toBeVisible();
 
     const saleDateInput = page.locator('[data-sale-field="saleDate"]');
-    await saleDateInput.fill("2099-01-15");
+    await saleDateInput.fill(futureSaleDate);
     await page
       .getByRole("button", { name: "Gerar contrato e registrar venda" })
       .click();
     await expect(page.locator('p[role="alert"]')).toContainText(/não pode ser futura/i);
 
-    await saleDateInput.fill("2026-12-09");
+    await saleDateInput.fill(pastSaleDate);
     await page.locator("[data-sale-seller-details] summary").click();
     await page.getByLabel("Responsável comercial").fill("Vendedor Ficticio");
     await page.getByLabel("Comissão (R$)").fill("1200");
@@ -181,7 +199,7 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
       where: { vehicleId: fx.vehicleId },
     });
     expect(createdSale).not.toBeNull();
-    expect(createdSale!.saleDate.toISOString().slice(0, 10)).toBe("2026-12-09");
+    expect(createdSale!.saleDate.toISOString().slice(0, 10)).toBe(pastSaleDate);
     expect(createdSale!.notes ?? "").toContain("Veículo entregue com manual e chave reserva.");
     expect(createdSale!.notes ?? "").toContain("[vendedor: Vendedor Ficticio | comissao: 1200]");
 
@@ -192,9 +210,9 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
     expect(contractsV1).toHaveLength(1);
     const snapV1 = contractsV1[0].snapshot as Record<string, unknown>;
     expect(snapV1.conditions).toBe("Veículo entregue com manual e chave reserva.");
-    expect(String(snapV1.date)).toContain("2026-12-09");
+    expect(String(snapV1.date)).toContain(pastSaleDate);
     expect(snapV1.earlyRelease).toMatchObject({
-      releaseDate: "2026-12-09",
+      releaseDate: pastSaleDate,
       paidAmount: 29000,
       remainingAmount: 38000,
       retainCrvUntilSettlement: true,
@@ -223,13 +241,13 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
     const notesTextarea = page.locator('textarea[name="notes"]');
     await expect(notesTextarea).toHaveValue("Veículo entregue com manual e chave reserva.");
 
-    // Captura print da tela "Editar venda" quando solicitado (desktop)
+    // Captura print da tela "Editar venda" apenas quando solicitado via env (padrão em test-results)
     if (
-      process.env.CAPTURE_EDIT_SCREENSHOT === "1" &&
+      (process.env.CAPTURE_EDIT_SCREENSHOT === "1" || process.env.EDIT_SCREENSHOT_PATH) &&
       testInfo.project.name === "desktop"
     ) {
       await page.screenshot({
-        path: "/workspace/prog/entregas/venda-placa/print-editar-venda.png",
+        path: process.env.EDIT_SCREENSHOT_PATH || testInfo.outputPath("editar-venda.png"),
         fullPage: true,
       });
     }

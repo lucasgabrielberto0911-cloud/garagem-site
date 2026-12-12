@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import { btn, inputClass } from "@/components/admin/ui";
 import { formatAdminMoney } from "@/lib/admin-money";
 import type {
@@ -24,10 +25,9 @@ export type MoneyFieldFactory = (
   update: (amount: number) => void,
 ) => MoneyFieldProps;
 
-export type LockedSignalInfo = {
-  amount: number;
-  reason: string;
-};
+export type LockedSignalInfo =
+  | { status: "locked"; amount: number; reason: string }
+  | { status: "conflict"; reason: string };
 
 export type LockedPromissoryInfo =
   | { status: "preserved"; payment: ContractPaymentItem; reason: string }
@@ -310,6 +310,9 @@ export function SalePaymentEditor({
   onUseRemaining: (method: ContractPaymentMethod, amount: number) => void;
   renderPromissorySlot?: (payment: ContractPaymentItem) => React.ReactNode;
 }) {
+  const baseId = useId();
+  const signalReasonId = `${baseId}-signal-lock-reason`;
+  const promissoryReasonId = `${baseId}-promissory-lock-reason`;
   const editablePayments = payments.filter(
     (p) => p.method !== "sinal" && p.method !== "promissoria",
   );
@@ -320,6 +323,8 @@ export function SalePaymentEditor({
   );
   const promissoryLocked = lockedPromissory !== null;
   const signalLocked = lockedSignal !== null;
+  const signalHasLockedAmount = lockedSignal?.status === "locked";
+  const signalHasConflict = lockedSignal?.status === "conflict";
 
   return (
     <div className="space-y-3" data-testid="sale-payment-editor">
@@ -346,6 +351,11 @@ export function SalePaymentEditor({
               className={btn.outline}
               disabled={isDisabled}
               aria-pressed={pressed}
+              aria-describedby={
+                isPromissory && lockedPromissory
+                  ? promissoryReasonId
+                  : undefined
+              }
               title={
                 isPromissory && lockedPromissory
                   ? lockedPromissory.reason
@@ -365,19 +375,31 @@ export function SalePaymentEditor({
           type="button"
           className={btn.outline}
           disabled={disabled || signalLocked}
-          aria-pressed={signal || signalLocked}
+          aria-pressed={signalHasConflict ? false : signal || signalHasLockedAmount}
+          aria-describedby={lockedSignal ? signalReasonId : undefined}
           title={lockedSignal?.reason}
           onClick={() => onToggle("sinal")}
         >
-          {signal || signalLocked
-            ? signalLocked
-              ? "✓ Sinal (bloqueado)"
-              : "✓ Houve sinal"
-            : "Houve sinal"}
+          {signalHasConflict
+            ? "Sinal (conflito)"
+            : signal || signalHasLockedAmount
+              ? signalHasLockedAmount
+                ? "✓ Sinal (bloqueado)"
+                : "✓ Houve sinal"
+              : "Houve sinal"}
         </button>
       </div>
 
-      {lockedSignal ? (
+      {lockedSignal?.status === "conflict" ? (
+        <p
+          id={signalReasonId}
+          role="alert"
+          data-testid="edit-signal-conflict"
+          className="rounded border border-red-500/50 bg-red-500/10 p-3 text-sm text-red-300"
+        >
+          {lockedSignal.reason}
+        </p>
+      ) : lockedSignal?.status === "locked" ? (
         <div
           data-sale-payment="sinal"
           className="space-y-1 rounded border border-white/15 bg-asphalt/40 p-3 text-sm"
@@ -385,7 +407,9 @@ export function SalePaymentEditor({
           <p className="font-medium text-cream">
             Sinal já recebido (bloqueado): {formatAdminMoney(lockedSignal.amount)}
           </p>
-          <p className="text-xs text-muted">{lockedSignal.reason}</p>
+          <p id={signalReasonId} className="text-xs text-muted">
+            {lockedSignal.reason}
+          </p>
         </div>
       ) : signal && !hasReservedSignal ? (
         <PaymentControl
@@ -438,10 +462,13 @@ export function SalePaymentEditor({
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted">{lockedPromissory.reason}</p>
+          <p id={promissoryReasonId} className="text-xs text-muted">
+            {lockedPromissory.reason}
+          </p>
         </div>
       ) : lockedPromissory?.status === "blocked" ? (
         <p
+          id={promissoryReasonId}
           role="alert"
           data-testid="edit-blocked-promissory"
           className="rounded border border-red-500/50 bg-red-500/10 p-3 text-sm text-red-300"
@@ -449,7 +476,9 @@ export function SalePaymentEditor({
           {lockedPromissory.reason}
         </p>
       ) : lockedPromissory?.status === "unavailable" ? (
-        <p className="text-xs text-muted">{lockedPromissory.reason}</p>
+        <p id={promissoryReasonId} className="text-xs text-muted">
+          {lockedPromissory.reason}
+        </p>
       ) : renderPromissorySlot ? (
         payments
           .filter((p) => p.method === "promissoria")

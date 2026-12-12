@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  isSignalReceiptSnapshot,
   parseSaleDateInput,
   parseSaleFlowInput,
   resolveBuyer,
+  resolveLockedSaleSignal,
   resolveSaleVehiclePlate,
   resolveSignal,
   validateSaleEditProtections,
@@ -499,4 +501,125 @@ test("parseAndValidateEarlyRelease e totalLetterAmount validam coerência de val
     ).ok,
     false,
   );
+});
+
+test("isSignalReceiptSnapshot diferencia recibo de sinal de recibo comum/quitação e tolera recibo antigo de reserva", () => {
+  // Recibo emitido pela venda com payments sinal -> true
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 5000,
+      payment: "Sinal",
+      payments: [{ method: "sinal", amount: 5000 }],
+      saleId: "venda-1",
+    }),
+    true,
+  );
+  // Recibo emitido pelo painel de reserva com payment "Sinal" -> true
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 2000,
+      payment: "Sinal",
+      reservationId: "res-1",
+    }),
+    true,
+  );
+  // Recibo antigo de reserva (sem payments, payment "PIX", reservationId presente e sem saleId) -> true
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 1500,
+      payment: "PIX",
+      reservationId: "res-1",
+      saleId: null,
+    }),
+    true,
+  );
+  // Recibo com signal.amount correspondente -> true
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 3000,
+      signal: { amount: 3000 },
+      saleId: "venda-1",
+    }),
+    true,
+  );
+  // Recibo de quitação / valor cheio pós-venda (sem "sinal", sem payments sinal) -> false
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 50000,
+      total: 50000,
+      payment: "À vista/PIX",
+      saleId: "venda-1",
+    }),
+    false,
+  );
+  // Recibo pós-venda com reservationId herdado da reserva convertida, mas payment não é sinal -> false
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 50000,
+      total: 50000,
+      payment: "À vista/PIX",
+      reservationId: "res-1",
+      saleId: "venda-1",
+    }),
+    false,
+  );
+  // Recibo com payments preenchido sem method sinal -> false
+  assert.equal(
+    isSignalReceiptSnapshot({
+      amount: 50000,
+      payment: "Sinal",
+      payments: [{ method: "pix", amount: 50000 }],
+      saleId: "venda-1",
+    }),
+    false,
+  );
+  // Valor zerado ou snapshot nulo -> false
+  assert.equal(isSignalReceiptSnapshot(null), false);
+  assert.equal(isSignalReceiptSnapshot({ amount: 0, payment: "Sinal" }), false);
+});
+
+test("resolveLockedSaleSignal consolida reserva e recibo e bloqueia divergência com mensagem clara", () => {
+  assert.deepEqual(resolveLockedSaleSignal({}), { status: "none" });
+  assert.deepEqual(resolveLockedSaleSignal({ reservationDeposit: 2500 }), {
+    status: "locked",
+    amount: 2500,
+    source: "reservation",
+  });
+  assert.deepEqual(
+    resolveLockedSaleSignal({
+      receipt: { amount: 3000, number: 12, date: "2026-12-09T12:00:00.000Z" },
+    }),
+    {
+      status: "locked",
+      amount: 3000,
+      source: "receipt",
+      receiptNumber: 12,
+      receiptDate: "2026-12-09T12:00:00.000Z",
+    },
+  );
+  assert.deepEqual(
+    resolveLockedSaleSignal({
+      reservationDeposit: 3000,
+      receipt: { amount: 3000, number: 12, date: "2026-12-09T12:00:00.000Z" },
+    }),
+    {
+      status: "locked",
+      amount: 3000,
+      source: "both",
+      receiptNumber: 12,
+      receiptDate: "2026-12-09T12:00:00.000Z",
+    },
+  );
+  const conflict = resolveLockedSaleSignal({
+    reservationDeposit: 2000,
+    receipt: { amount: 3000, number: 15 },
+  });
+  assert.equal(conflict.status, "conflict");
+  if (conflict.status === "conflict") {
+    assert.equal(conflict.reservationDeposit, 2000);
+    assert.equal(conflict.receiptAmount, 3000);
+    assert.match(conflict.message, /2000,00/);
+    assert.match(conflict.message, /3000,00/);
+    assert.match(conflict.message, /recibo de sinal nº 15/i);
+  }
 });

@@ -98,6 +98,7 @@ export function SaleEarlyReleaseSection({
   const remainingNum = Math.max(0, Math.round((totalNumber - paidNum) * 100) / 100);
 
   function handleToggle(checked: boolean) {
+    setLetterTotalDraft(null);
     if (checked) {
       const suggestedPaid = defaultEarlyReleasePaidAmount(selectedPayments);
       onChange({

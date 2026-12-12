@@ -305,3 +305,139 @@ export function paymentProblem(total: number, payments: ContractPaymentItem[]): 
   }
   return null;
 }
+
+export type SignalReceiptSnapshotLike = {
+  amount?: unknown;
+  payment?: unknown;
+  payments?: unknown;
+  signal?: unknown;
+  saleId?: unknown;
+  reservationId?: unknown;
+};
+
+/**
+ * Identifica se o snapshot de um documento `kind === "recibo"` representa um recibo de SINAL.
+ * Exige marcação explícita (`payments` com `method: "sinal"` no mesmo valor, `signal.amount`
+ * correspondente ou `payment` mencionando "sinal"), tolerando apenas recibos antigos emitidos
+ * durante uma reserva (`reservationId` preenchido e sem `saleId`). Recibos de quitação/valor
+ * cheio emitidos após a venda não entram como sinal bloqueado.
+ */
+export function isSignalReceiptSnapshot(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== "object" || Array.isArray(snapshot)) {
+    return false;
+  }
+  const snap = snapshot as SignalReceiptSnapshotLike;
+  const amount = Number(snap.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return false;
+
+  if (Array.isArray(snap.payments) && snap.payments.length > 0) {
+    return snap.payments.some((item) => {
+      if (!item || typeof item !== "object") return false;
+      const p = item as { method?: unknown; amount?: unknown };
+      return (
+        p.method === "sinal" &&
+        Number.isFinite(Number(p.amount)) &&
+        Math.abs(Number(p.amount) - amount) <= 0.01
+      );
+    });
+  }
+
+  if (snap.signal && typeof snap.signal === "object") {
+    const sigAmount = Number((snap.signal as { amount?: unknown }).amount);
+    if (
+      Number.isFinite(sigAmount) &&
+      sigAmount > 0 &&
+      Math.abs(sigAmount - amount) <= 0.01
+    ) {
+      return true;
+    }
+  }
+
+  const paymentText =
+    typeof snap.payment === "string" ? snap.payment.trim() : "";
+  if (paymentText && /\bsinal\b/i.test(paymentText)) {
+    return true;
+  }
+
+  // Tolerância para recibos antigos emitidos na reserva (antes da venda e antes de `payments`).
+  if (Boolean(snap.reservationId) && !snap.saleId) {
+    return true;
+  }
+
+  return false;
+}
+
+export type ResolvedSaleSignal =
+  | { status: "none" }
+  | {
+      status: "locked";
+      amount: number;
+      source: "reservation" | "receipt" | "both";
+      receiptNumber?: number;
+      receiptDate?: string;
+    }
+  | {
+      status: "conflict";
+      reservationDeposit: number;
+      receiptAmount: number;
+      receiptNumber?: number;
+      message: string;
+    };
+
+/**
+ * Consolida a trava de sinal entre reserva (`ativa`/`convertida`) e recibo de sinal emitido.
+ * Havendo divergência de valores entre reserva e recibo, retorna `status: "conflict"` com
+ * mensagem clara para bloquear a edição em vez de escolher um valor silenciosamente.
+ */
+export function resolveLockedSaleSignal(input: {
+  reservationDeposit?: number | null;
+  receipt?: { amount: number; number?: number; date?: string } | null;
+}): ResolvedSaleSignal {
+  const deposit =
+    input.reservationDeposit && Number(input.reservationDeposit) > 0
+      ? Math.round(Number(input.reservationDeposit) * 100) / 100
+      : 0;
+  const receiptAmount =
+    input.receipt && Number(input.receipt.amount) > 0
+      ? Math.round(Number(input.receipt.amount) * 100) / 100
+      : 0;
+
+  if (deposit > 0 && receiptAmount > 0) {
+    if (Math.abs(deposit - receiptAmount) > 0.01) {
+      const receiptLabel = input.receipt?.number
+        ? `recibo de sinal nº ${input.receipt.number}`
+        : "recibo de sinal";
+      return {
+        status: "conflict",
+        reservationDeposit: deposit,
+        receiptAmount,
+        receiptNumber: input.receipt?.number,
+        message: `O valor do sinal na reserva (R$ ${deposit.toFixed(2).replace(".", ",")}) diverge do ${receiptLabel} (R$ ${receiptAmount.toFixed(2).replace(".", ",")}). Regularize a reserva ou o recibo antes de editar o pagamento desta venda.`,
+      };
+    }
+    return {
+      status: "locked",
+      amount: deposit,
+      source: "both",
+      receiptNumber: input.receipt?.number,
+      receiptDate: input.receipt?.date,
+    };
+  }
+  if (deposit > 0) {
+    return {
+      status: "locked",
+      amount: deposit,
+      source: "reservation",
+    };
+  }
+  if (receiptAmount > 0) {
+    return {
+      status: "locked",
+      amount: receiptAmount,
+      source: "receipt",
+      receiptNumber: input.receipt?.number,
+      receiptDate: input.receipt?.date,
+    };
+  }
+  return { status: "none" };
+}

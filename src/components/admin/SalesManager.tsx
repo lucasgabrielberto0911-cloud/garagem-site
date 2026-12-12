@@ -64,6 +64,7 @@ import {
   applyMoneyDraftsToPayments,
   parseMoneyDraftBR,
   paymentProblem,
+  resolveLockedSaleSignal,
 } from "@/lib/sale-flow-validation";
 import {
   cleanSaleNotes,
@@ -427,23 +428,47 @@ export function SalesManager({
     ? (rows.find((sale) => sale.id === editingId) ?? null)
     : null;
 
-  const editLockedSignal: LockedSignalInfo | null = (() => {
-    if (!isEditingStock || !editCtx) return null;
-    const heldDeposit =
+  const editSignalLock = (() => {
+    if (!isEditingStock || !editCtx) return { status: "none" as const };
+    const originalCustomerId = editCtx.sale.customerId ?? "";
+    if (customerId === originalCustomerId) {
+      return editCtx.signalLock;
+    }
+    const reservationMatchesCustomer = Boolean(
       editCtx.reservation &&
-      editCtx.reservation.deposit > 0 &&
-      (!customerId || customerId === "novo" || editCtx.reservation.customerId === customerId)
-        ? editCtx.reservation.deposit
-        : 0;
-    const receiptAmount = editCtx.existingSignalReceipt?.amount ?? 0;
-    const amount = heldDeposit || receiptAmount;
-    if (!(amount > 0)) return null;
-    return {
-      amount,
-      reason: editCtx.existingSignalReceipt
-        ? `Sinal vinculado ao recibo nº ${editCtx.existingSignalReceipt.number}. Para não divergir do documento já emitido, não pode ser apagado nem alterado aqui.`
-        : "Sinal vinculado à reserva do veículo. Não pode ser apagado nem alterado na edição da venda.",
-    };
+        editCtx.reservation.deposit > 0 &&
+        (!customerId ||
+          customerId === "novo" ||
+          editCtx.reservation.customerId === customerId),
+    );
+    return resolveLockedSaleSignal({
+      reservationDeposit: reservationMatchesCustomer
+        ? editCtx.reservation!.deposit
+        : 0,
+      receipt: editCtx.existingSignalReceipt
+        ? {
+            amount: editCtx.existingSignalReceipt.amount,
+            number: editCtx.existingSignalReceipt.number,
+            date: editCtx.existingSignalReceipt.date,
+          }
+        : null,
+    });
+  })();
+
+  const editLockedSignal: LockedSignalInfo | null = (() => {
+    if (editSignalLock.status === "conflict") {
+      return { status: "conflict", reason: editSignalLock.message };
+    }
+    if (editSignalLock.status === "locked") {
+      return {
+        status: "locked",
+        amount: editSignalLock.amount,
+        reason: editSignalLock.receiptNumber
+          ? `Sinal vinculado ao recibo nº ${editSignalLock.receiptNumber}. Para não divergir do documento já emitido, não pode ser apagado nem alterado aqui.`
+          : "Sinal vinculado à reserva do veículo. Não pode ser apagado nem alterado na edição da venda.",
+      };
+    }
+    return null;
   })();
 
   const editLockedPromissory: LockedPromissoryInfo | null = (() => {
@@ -475,16 +500,18 @@ export function SalesManager({
     let list = editPayments.filter(
       (p) => p.method !== "sinal" && p.method !== "promissoria",
     );
-    if (editLockedSignal) {
+    if (editLockedSignal?.status === "locked") {
       list = [
         ...list,
         {
           method: "sinal",
           amount: editLockedSignal.amount,
-          signalDate: editCtx?.previousContract?.signal?.date,
+          signalDate:
+            editCtx?.existingSignalReceipt?.date ??
+            editCtx?.previousContract?.signal?.date,
         },
       ];
-    } else if (editSignal) {
+    } else if (editSignal && editLockedSignal?.status !== "conflict") {
       const existingSignal = editPayments.find((p) => p.method === "sinal");
       list = [...list, { method: "sinal", amount: existingSignal?.amount ?? 0 }];
     }
@@ -1030,10 +1057,7 @@ export function SalesManager({
           );
           const hasPreservedPromissory =
             ctx.preservedPromissory?.status === "preserved";
-          const hasLockedSignal = Boolean(
-            (ctx.reservation && ctx.reservation.deposit > 0) ||
-              (ctx.existingSignalReceipt && ctx.existingSignalReceipt.amount > 0),
-          );
+          const hasLockedSignal = ctx.signalLock.status === "locked";
           if (prevPayments.length > 0 || hasPreservedPromissory) {
             const withoutPromissory = prevPayments.filter(
               (p) => p.method !== "promissoria",
@@ -1106,7 +1130,18 @@ export function SalesManager({
       }
       if (editLockedPromissory?.status === "blocked") {
         problems.paymentMethod = editLockedPromissory.reason;
+      } else if (editStructuredActive && editLockedSignal?.status === "conflict") {
+        problems.paymentMethod = editLockedSignal.reason;
       } else if (editStructuredActive) {
+        if (
+          isNewCustomer &&
+          !customerName.trim() &&
+          !phone.trim() &&
+          (editCtx?.hasSaleContract || Boolean(editCtx?.sale.customerId))
+        ) {
+          problems.customerId =
+            "Esta venda já possui comprador ou contrato emitido. Informe o comprador para salvar a edição e gerar a nova versão do contrato.";
+        }
         const payErr = paymentProblem(amount ?? 0, editSelectedPayments);
         if (payErr) problems.paymentMethod = payErr;
         else if (editEarlyReleaseDraft.enabled) {
@@ -1493,6 +1528,7 @@ export function SalesManager({
                 <Field
                   label="Cliente"
                   hint="Opcional — busque pelo nome ou deixe em sem cliente."
+                  error={errors.customerId}
                   as="div"
                 >
                   <SearchSelect
