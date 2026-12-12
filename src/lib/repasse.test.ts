@@ -13,7 +13,9 @@ import {
   validateRepasseVehicleInput,
 } from "./repasse";
 import {
+  detachRepassePromissoriesForDelete,
   formatCpfOrCnpjBR,
+  hasMatchingRepasseUpdatedAt,
   isValidCnpj,
   parseRepasseFlowInput,
 } from "./repasse-flow";
@@ -162,6 +164,7 @@ test("parseRepasseFlowInput valida pagamento dividido, data futura, CNPJ de loji
       customerId: "novo",
       customerName: "Carlos Exemplo",
       customerPhone: "27999990001",
+      cpf: FICTITIOUS_CPF,
       total: 26500,
       payments: [{ method: "pix", amount: 26500 }],
       saleDate: "2026-12-13",
@@ -178,6 +181,7 @@ test("parseRepasseFlowInput valida pagamento dividido, data futura, CNPJ de loji
       customerId: "novo",
       customerName: "Carlos Exemplo",
       customerPhone: "27999990001",
+      cpf: FICTITIOUS_CPF,
       total: 26500,
       payments: [{ method: "pix", amount: 20000 }],
       saleDate: "2026-12-12",
@@ -185,6 +189,155 @@ test("parseRepasseFlowInput valida pagamento dividido, data futura, CNPJ de loji
     now,
   );
   assert.equal(mismatchPayments.ok, false);
+});
+
+test("parseRepasseFlowInput exige CNPJ válido para lojista e CPF válido para consumidor (padrão seguro)", () => {
+  const now = new Date("2026-12-12T15:00:00Z");
+  const basePayload = {
+    vehicle: FICTITIOUS_VEHICLE,
+    customerId: "novo",
+    customerName: "Comprador Fictício",
+    customerPhone: "27999990009",
+    total: 24000,
+    payments: [{ method: "pix", amount: 24000 }],
+    saleDate: "2026-12-12",
+  };
+
+  // Lojista sem documento -> bloqueia
+  const lojistaBlank = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "lojista", cpf: "" }),
+    now,
+  );
+  assert.equal(lojistaBlank.ok, false);
+  if (!lojistaBlank.ok) {
+    assert.equal(lojistaBlank.field, "cpf");
+    assert.match(lojistaBlank.message, /CNPJ válido/i);
+  }
+
+  // Lojista com CPF (pessoa física) -> bloqueia e orienta usar Consumidor final
+  const lojistaWithCpf = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "lojista", cpf: FICTITIOUS_CPF }),
+    now,
+  );
+  assert.equal(lojistaWithCpf.ok, false);
+  if (!lojistaWithCpf.ok) {
+    assert.equal(lojistaWithCpf.field, "cpf");
+    assert.match(lojistaWithCpf.message, /CNPJ/i);
+    assert.match(lojistaWithCpf.message, /Consumidor final/i);
+  }
+
+  // Lojista com CNPJ inválido -> bloqueia
+  const lojistaInvalidCnpj = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "lojista", cpf: "11222333000199" }),
+    now,
+  );
+  assert.equal(lojistaInvalidCnpj.ok, false);
+  if (!lojistaInvalidCnpj.ok) assert.equal(lojistaInvalidCnpj.field, "cpf");
+
+  // Consumidor sem CPF -> bloqueia
+  const consumerBlank = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "consumidor", cpf: "" }),
+    now,
+  );
+  assert.equal(consumerBlank.ok, false);
+  if (!consumerBlank.ok) {
+    assert.equal(consumerBlank.field, "cpf");
+    assert.match(consumerBlank.message, /CPF válido/i);
+  }
+
+  // Consumidor com CNPJ -> bloqueia (precisa CPF válido)
+  const consumerWithCnpj = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "consumidor", cpf: FICTITIOUS_CNPJ }),
+    now,
+  );
+  assert.equal(consumerWithCnpj.ok, false);
+  if (!consumerWithCnpj.ok) assert.equal(consumerWithCnpj.field, "cpf");
+
+  // Perfil desconhecido cai no padrão seguro "consumidor" e exige CPF válido
+  const unknownProfile = parseRepasseFlowInput(
+    JSON.stringify({ ...basePayload, buyerProfile: "outro-qualquer", cpf: FICTITIOUS_CPF }),
+    now,
+  );
+  assert.equal(unknownProfile.ok, true);
+  if (unknownProfile.ok) {
+    assert.equal(unknownProfile.value.buyerProfile, "consumidor");
+  }
+});
+
+test("hasMatchingRepasseUpdatedAt exige token não vazio e igual ao updatedAt atual", () => {
+  const current = new Date("2026-12-12T15:30:00.123Z");
+  assert.equal(hasMatchingRepasseUpdatedAt("", current), false);
+  assert.equal(hasMatchingRepasseUpdatedAt("   ", current), false);
+  assert.equal(hasMatchingRepasseUpdatedAt(null, current), false);
+  assert.equal(hasMatchingRepasseUpdatedAt(undefined, current), false);
+  assert.equal(hasMatchingRepasseUpdatedAt("2026-12-12T15:30:00.000Z", current), false);
+  assert.equal(hasMatchingRepasseUpdatedAt("2026-12-12T15:30:00.123Z", current), true);
+});
+
+test("detachRepassePromissoriesForDelete bloqueia nota paga e desvincula notas vinculadas e canceladas", async () => {
+  // Cenário 1: nota paga bloqueia exclusão
+  const paidNotes = [
+    { id: "n1", saleId: "sale-1", status: "paga" },
+    { id: "n2", saleId: "sale-1", status: "cancelada" },
+  ];
+  await assert.rejects(
+    () =>
+      detachRepassePromissoriesForDelete(
+        {
+          promissoryNote: {
+            findFirst: async ({ where }) =>
+              paidNotes.find((n) => n.saleId === where.saleId && n.status === where.status)
+                ? { id: "n1" }
+                : null,
+            updateMany: async () => ({ count: 0 }),
+          },
+        },
+        "sale-1",
+      ),
+    /PROMISSORY_PAID_LOCK/,
+  );
+
+  // Cenário 2: nota vinculada volta para "emitida" e nota cancelada tem saleId zerado mantendo status "cancelada"
+  const notes: Array<{ id: string; saleId: string | null; status: string }> = [
+    { id: "n-linked", saleId: "sale-2", status: "vinculada" },
+    { id: "n-canceled", saleId: "sale-2", status: "cancelada" },
+    { id: "n-other", saleId: "sale-99", status: "vinculada" },
+  ];
+
+  const outcome = await detachRepassePromissoriesForDelete(
+    {
+      promissoryNote: {
+        findFirst: async ({ where }) => {
+          const found = notes.find(
+            (n) => n.saleId === where.saleId && n.status === where.status,
+          );
+          return found ? { id: found.id } : null;
+        },
+        updateMany: async ({ where, data }) => {
+          let count = 0;
+          for (const note of notes) {
+            if (note.saleId !== where.saleId) continue;
+            const statusOk =
+              typeof where.status === "string"
+                ? note.status === where.status
+                : note.status !== where.status.not;
+            if (!statusOk) continue;
+            note.saleId = data.saleId;
+            if (data.status !== undefined) note.status = data.status;
+            count += 1;
+          }
+          return { count };
+        },
+      },
+    },
+    "sale-2",
+  );
+
+  assert.equal(outcome.releasedLinked, 1);
+  assert.equal(outcome.detachedOthers, 1);
+  assert.deepEqual(notes[0], { id: "n-linked", saleId: null, status: "emitida" });
+  assert.deepEqual(notes[1], { id: "n-canceled", saleId: null, status: "cancelada" });
+  assert.deepEqual(notes[2], { id: "n-other", saleId: "sale-99", status: "vinculada" });
 });
 
 async function renderAndCollectText(kind: string, snapshot: DocumentSnapshot) {
@@ -253,9 +406,25 @@ test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do
   assert.match(fullText, /abaixo do valor de mercado/i);
   assert.match(fullText, /não foi anunciado nem exposto ao público/i);
   assert.match(fullText, /Para-choque traseiro com risco superficial/i);
-  assert.match(fullText, /vistoriou pessoalmente o veículo/i);
+  assert.doesNotMatch(
+    fullText,
+    /vistoriou pessoalmente/i,
+    "Cláusula de vistoria não deve impor declaração potencialmente falsa de vistoria pessoal",
+  );
+  assert.match(fullText, /teve plena oportunidade de vistoriar o veículo/i);
   assert.match(fullText, /mecânico, funileiro ou perito/i);
-  assert.match(fullText, /direitos que a lei assegura de forma irrenunciável/i);
+  assert.match(fullText, /declarando ciência do estado descrito/i);
+  assert.match(
+    fullText,
+    /Permanece apenas a garantia legal que o Código de Defesa do Consumidor/i,
+  );
+  assert.match(fullText, /vícios ocultos não aparentes nem informados/i);
+  assert.match(fullText, /itens de desgaste/i);
+  assert.doesNotMatch(
+    fullText,
+    /90 \(noventa\) dias/i,
+    "Cláusula do consumidor no repasse não deve prometer 90 dias de motor/câmbio",
+  );
   assert.match(fullText, /RPV1A23/);
   assert.match(fullText, /9BWAA05U5JT000123/);
   assert.match(fullText, /01234567890/);
@@ -301,7 +470,9 @@ test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem C
   assert.match(fullText, /não se submete ao Código de Defesa do Consumidor/i);
   assert.match(fullText, /arts\. 441 a 446 do Código Civil/i);
   assert.match(fullText, /sem garantia contratual/i);
-  assert.match(fullText, /CPF\/CNPJ/);
+  assert.match(fullText, /CNPJ sob o nº 11\.222\.333\/0001-81/);
+  assert.doesNotMatch(fullText, /vistoriou pessoalmente/i);
+  assert.match(fullText, /teve plena oportunidade de vistoriar o veículo/i);
   for (const stampLine of COMPANY_STAMP_LINES) {
     assert.ok(fullText.includes(stampLine));
   }

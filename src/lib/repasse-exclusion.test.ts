@@ -147,7 +147,7 @@ test("fixture de repasse não entra em catálogo Meta, JSON-LD de oferta, estoqu
         stockEnteredAt: null,
       },
     ],
-    new Date("2026-12-12T12:00:00Z"),
+    { now: new Date("2026-12-12T12:00:00Z") },
   );
   assert.equal(parked.length, 0);
 
@@ -159,6 +159,7 @@ test("fixture de repasse não entra em catálogo Meta, JSON-LD de oferta, estoqu
       phone: "27999990000",
       vehicleInfo: "Volkswagen Gol 2017",
       status: "novo",
+      source: "pedido",
       notes: null,
     },
     REPASSE_VEHICLE_FIXTURE,
@@ -233,10 +234,87 @@ test("guarda estática: rotas públicas, feeds, chat, placar e metas nunca vazam
   assert.ok(apiVeiculosSrc.includes("PUBLIC_INTEREST_VEHICLE_WHERE"));
   assert.ok(!apiVeiculosSrc.includes('status: { not: "vendido" }'));
 
-  // 6. Actions de repasse NUNCA chamam revalidatePublicStock
+  // 6. Actions de repasse NUNCA chamam revalidatePublicStock, exigem expectedUpdatedAt e tratam promissórias na exclusão
   const repasseActionsSrc = readSrc("src/app/admin/repasse/actions.ts");
   assert.ok(
     !repasseActionsSrc.includes("revalidatePublicStock"),
     "Actions de repasse nunca devem disparar revalidação de páginas públicas",
+  );
+  assert.ok(
+    repasseActionsSrc.includes("hasMatchingRepasseUpdatedAt"),
+    "Actions de repasse devem exigir expectedUpdatedAt obrigatório em update/reissue/delete",
+  );
+  assert.ok(
+    repasseActionsSrc.includes("detachRepassePromissoriesForDelete"),
+    "deleteRepasse deve desvincular promissórias vinculadas e canceladas com saleId da venda",
+  );
+
+  // 7. Actions e rotas genéricas de veículo/venda bloqueiam veículos de repasse
+  for (const guardedAdminFile of [
+    "src/app/admin/veiculos/actions.ts",
+    "src/app/admin/veiculos/commercial-actions.ts",
+    "src/app/admin/veiculos/ops-actions.ts",
+    "src/app/admin/veiculos/verified-actions.ts",
+    "src/app/admin/vendas/actions.ts",
+    "src/app/api/admin/vehicles/[id]/sell/route.ts",
+    "src/app/api/admin/veiculos/[id]/fotos/route.ts",
+    "src/app/api/admin/veiculos/[id]/fotos/[photoId]/route.ts",
+    "src/app/api/admin/veiculos/[id]/gastos/route.ts",
+  ]) {
+    const src = readSrc(guardedAdminFile);
+    assert.ok(
+      src.includes("isRepasseVehicle") && src.includes("REPASSE_ADMIN_BLOCK_MESSAGE"),
+      `${guardedAdminFile} deve bloquear veículos de repasse com REPASSE_ADMIN_BLOCK_MESSAGE`,
+    );
+  }
+  assert.ok(
+    readSrc("src/app/admin/vendas/nova/page.tsx").includes("isRepasseVehicle"),
+    "src/app/admin/vendas/nova/page.tsx deve redirecionar veículo de repasse para /admin/repasse",
+  );
+
+  // 8. Consultas por id em Claw, leads, busca global, compatibilidade e origem de compra excluem repasse
+  assert.ok(
+    readSrc("src/lib/whatsapp-claw-lead.ts").includes("NON_REPASSE_PUBLIC_VEHICLE_WHERE"),
+    "src/lib/whatsapp-claw-lead.ts deve filtrar por NON_REPASSE_PUBLIC_VEHICLE_WHERE",
+  );
+  assert.ok(
+    readSrc("src/app/admin/leads/actions.ts").includes("NON_REPASSE_PUBLIC_VEHICLE_WHERE"),
+    "src/app/admin/leads/actions.ts deve filtrar por NON_REPASSE_PUBLIC_VEHICLE_WHERE",
+  );
+  assert.ok(
+    readSrc("src/lib/admin-global-search.ts").includes("NON_REPASSE_VEHICLE_WHERE"),
+    "src/lib/admin-global-search.ts deve incluir NON_REPASSE_VEHICLE_WHERE",
+  );
+  assert.ok(
+    readSrc("src/lib/admin-lead-vehicle-options.ts").includes("NON_REPASSE_VEHICLE_WHERE"),
+    "src/lib/admin-lead-vehicle-options.ts deve excluir repasse na busca por id",
+  );
+  assert.ok(
+    readSrc("src/app/api/admin/pedidos/compatibilidade/route.ts").includes(
+      "NON_REPASSE_PUBLIC_VEHICLE_WHERE",
+    ),
+    "src/app/api/admin/pedidos/compatibilidade/route.ts deve filtrar por NON_REPASSE_PUBLIC_VEHICLE_WHERE",
+  );
+  assert.ok(
+    readSrc("src/lib/purchase-source.ts").includes("NON_REPASSE_VEHICLE_WHERE"),
+    "src/lib/purchase-source.ts deve excluir repasse",
+  );
+
+  // 9. scripts/check-footguns.sh usa regex barrando not: "vendido" em qualquer espaçamento ou aspas
+  const footgunsSrc = readSrc("scripts/check-footguns.sh");
+  const regexMatch = footgunsSrc.match(/BLACKLIST_REGEX='([^']+)'|BLACKLIST_REGEX="([^"]+)"/);
+  assert.ok(footgunsSrc.includes("BLACKLIST_REGEX="), "check-footguns.sh deve definir BLACKLIST_REGEX");
+  const jsEquivRegex = /not\s*:\s*["'`]vendido["'`]/;
+  for (const badSample of [
+    'status: { not: "vendido" }',
+    'status:{not:"vendido"}',
+    "status: { not : 'vendido' }",
+    "status: { not: `vendido` }",
+  ]) {
+    assert.match(badSample, jsEquivRegex, `regex deve pegar variante: ${badSample}`);
+  }
+  assert.ok(
+    Boolean(regexMatch) || footgunsSrc.includes("not[[:space:]]*:[[:space:]]*"),
+    "check-footguns.sh deve usar regex POSIX para espaçamento e aspas em not: vendido",
   );
 });

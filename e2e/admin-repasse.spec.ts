@@ -12,12 +12,27 @@ const localDatabase =
 
 const db = new PrismaClient();
 
+function randomValidCpf(): string {
+  const digits = Array.from({ length: 9 }, () => randomInt(0, 10));
+  if (digits.every((d) => d === digits[0])) digits[8] = (digits[8] + 1) % 10;
+  const calc = (base: number[]) => {
+    const sum = base.reduce((acc, d, i) => acc + d * (base.length + 1 - i), 0);
+    const mod = (sum * 10) % 11;
+    return mod === 10 ? 0 : mod;
+  };
+  const d1 = calc(digits);
+  const d2 = calc([...digits, d1]);
+  return [...digits, d1, d2].join("");
+}
+
 type RepasseFixture = {
   adminId: string;
   customerId: string;
   customerName: string;
+  customerCpf: string;
   suffix: string;
   createdVehicleIds: string[];
+  createdPromissoryIds: string[];
 };
 
 const test = base.extend<{ repasseData: RepasseFixture }>({
@@ -33,10 +48,11 @@ const test = base.extend<{ repasseData: RepasseFixture }>({
       },
     });
     const customerName = `Comprador Repasse ${suffix}`;
+    const customerCpf = randomValidCpf();
     const customer = await db.customer.create({
       data: {
         name: customerName,
-        cpf: "52998224725",
+        cpf: customerCpf,
         rg: "1234567 ES",
         phone: `279${randomInt(10000000, 99999999)}`,
         address: "Rua Fictícia de Repasse, 250, Linhares/ES",
@@ -44,6 +60,7 @@ const test = base.extend<{ repasseData: RepasseFixture }>({
     });
 
     const createdVehicleIds: string[] = [];
+    const createdPromissoryIds: string[] = [];
 
     try {
       await page.route("**/fotos/**", (route) =>
@@ -75,10 +92,17 @@ const test = base.extend<{ repasseData: RepasseFixture }>({
         adminId: admin.id,
         customerId: customer.id,
         customerName,
+        customerCpf,
         suffix,
         createdVehicleIds,
+        createdPromissoryIds,
       });
     } finally {
+      if (createdPromissoryIds.length > 0) {
+        await db.promissoryNote.deleteMany({
+          where: { id: { in: createdPromissoryIds } },
+        });
+      }
       const salesByCustomer = await db.sale.findMany({
         where: { customerId: customer.id },
         select: { id: true, vehicleId: true },
@@ -121,7 +145,7 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
     await page.goto("/admin/repasse");
     await expect(page.getByRole("heading", { name: "Repasse", exact: true })).toBeVisible();
 
-    // 2. Abre o formulário de novo repasse
+    // 2. Abre o formulário de novo repasse e valida trava de CNPJ para lojista
     await page.getByTestId("new-repasse-btn").click();
     const form = page.getByTestId("repasse-form");
     await expect(form).toBeVisible();
@@ -171,7 +195,15 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
       .locator('textarea[name="repasseConditions"]')
       .fill("Retirada combinada no pátio após confirmação do PIX.");
 
-    // Submete
+    // Verifica que selecionar "Empresa / revendedor (lojista)" com CPF bloqueia finalização
+    await form.getByText("Empresa / revendedor (lojista)").click();
+    await form
+      .getByRole("button", { name: "Registrar repasse e gerar contrato" })
+      .click();
+    await expect(form.getByRole("alert")).toContainText(/CNPJ/i);
+
+    // Volta para Consumidor final (padrão seguro com CPF válido) e conclui
+    await form.getByText("Consumidor final (pessoa física)").click();
     await form
       .getByRole("button", { name: "Registrar repasse e gerar contrato" })
       .click();
@@ -260,5 +292,62 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
     expect(await apiStockRes.text()).not.toContain(vehicle!.id);
     expect(await apiVehiclesRes.text()).not.toContain(vehicle!.id);
     expect(await vendidosRes.text()).not.toContain(modelName);
+
+    // 7. Confirma bloqueio nas rotas admin genéricas de veículo (fotos, gastos, venda rápida e /admin/vendas/nova)
+    const [adminFotosRes, adminGastosRes, adminSellRes] = await Promise.all([
+      page.request.get(`/api/admin/veiculos/${vehicle!.id}/fotos`),
+      page.request.get(`/api/admin/veiculos/${vehicle!.id}/gastos`),
+      page.request.patch(`/api/admin/vehicles/${vehicle!.id}/sell`, {
+        data: {},
+      }),
+    ]);
+    expect(adminFotosRes.status()).toBe(409);
+    expect(await adminFotosRes.text()).toContain("Use a aba Repasse");
+    expect(adminGastosRes.status()).toBe(409);
+    expect(await adminGastosRes.text()).toContain("Use a aba Repasse");
+    expect(adminSellRes.status()).toBe(409);
+    expect(await adminSellRes.text()).toContain("Use a aba Repasse");
+
+    await page.goto(`/admin/vendas/nova?veiculo=${vehicle!.id}`);
+    await expect(page).toHaveURL(/\/admin\/repasse$/);
+
+    // 8. Testa exclusão de repasse com promissória cancelada vinculada à venda (FK real do Postgres)
+    const saleRecord = await db.sale.findUnique({
+      where: { vehicleId: vehicle!.id },
+      select: { id: true },
+    });
+    expect(saleRecord).toBeTruthy();
+    const canceledNote = await db.promissoryNote.create({
+      data: {
+        customerId: repasseData.customerId,
+        issuerName: repasseData.customerName,
+        issuerCpf: repasseData.customerCpf,
+        issuerBirthDate: new Date("1985-05-10T00:00:00Z"),
+        issuerPhone: "27999990001",
+        issuerAddress: "Rua Fictícia de Repasse, 250, Linhares/ES",
+        amount: 1000,
+        dueDate: new Date("2027-02-10T00:00:00Z"),
+        issuedAt: new Date("2026-12-12T00:00:00Z"),
+        issuePlace: "Linhares/ES",
+        paymentPlace: "Linhares/ES",
+        saleId: saleRecord!.id,
+        status: "cancelada",
+      },
+      select: { id: true },
+    });
+    repasseData.createdPromissoryIds.push(canceledNote.id);
+
+    await page.goto(`/admin/repasse?q=${encodeURIComponent(modelName)}`);
+    const targetCard = page.getByTestId("repasse-list").locator("article").filter({ hasText: modelName }).first();
+    await targetCard.getByRole("button", { name: "Detalhes e versões" }).click();
+    await targetCard.getByRole("button", { name: "Excluir repasse" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Excluir repasse" }).click();
+
+    await expect(page.getByText("Nenhum repasse encontrado")).toBeVisible({ timeout: 15_000 });
+    const noteAfterDelete = await db.promissoryNote.findUnique({
+      where: { id: canceledNote.id },
+      select: { saleId: true, status: true },
+    });
+    expect(noteAfterDelete).toEqual({ saleId: null, status: "cancelada" });
   });
 });
