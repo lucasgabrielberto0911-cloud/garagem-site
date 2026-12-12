@@ -50,6 +50,26 @@ test("etapa 0: veículo e cliente (nome, telefone com DDD e CPF válido)", () =>
     stage(SALE_STAGE.vehicleCustomer, { customer: { ...ok.customer!, cpf: "529.982.247-25" } }),
     null,
   );
+  assert.match(
+    stage(SALE_STAGE.vehicleCustomer, { vehicleHasPlate: false, plate: "" }) ?? "",
+    /placa do veículo/i,
+  );
+  assert.match(
+    stage(SALE_STAGE.vehicleCustomer, { vehicleHasPlate: false, plate: "ABC1D234" }) ?? "",
+    /Placa do veículo inválida/i,
+  );
+  assert.equal(
+    stage(SALE_STAGE.vehicleCustomer, { vehicleHasPlate: false, plate: "abc-1234" }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.vehicleCustomer, { vehicleHasPlate: false, plate: "abc1d23" }),
+    null,
+  );
+  assert.equal(
+    stage(SALE_STAGE.vehicleCustomer, { vehicleHasPlate: true, plate: "" }),
+    null,
+  );
 });
 
 test("etapa 1: pagamento — total, forma, campos da forma e soma com diferença em reais", () => {

@@ -308,9 +308,9 @@ export function formatPlateInput(value: string) {
   return `${head}${rest}`;
 }
 
-/** Aceita ABC1234 / ABC-1234 (antigo) ou ABC1D23 (Mercosul). */
+/** Aceita ABC1234 / ABC-1234 (antigo) ou ABC1D23 (Mercosul), sem truncar caracteres extras. */
 export function isValidPlate(value: string) {
-  const plate = normalizePlate(value);
+  const plate = value.toUpperCase().replace(/[-\s]/g, "");
   return (
     /^[A-Z]{3}\d{4}$/.test(plate) || /^[A-Z]{3}\d[A-Z]\d{2}$/.test(plate)
   );

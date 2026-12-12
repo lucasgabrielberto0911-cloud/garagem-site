@@ -147,6 +147,12 @@ export function computeMonthlySalesGoal(input: {
 export const SELLER_NOTE_REGEX =
   /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/i;
 
+const SELLER_NOTE_GLOBAL_REGEX =
+  /\[(?:vendedor:\s*([^\]|]+)(?:\|\s*comissao:\s*([^\]]+))?|comissao:\s*([^\]]+))\]/gi;
+
+const AUTO_SIGNAL_NOTE_LINE_REGEX =
+  /^\s*Sinal recebido:\s*R\$\s*[\d.,]+\s*\(incluído no total da venda\)\.?\s*$/gim;
+
 function normalizeExtractedSeller(value?: string | null): string | null {
   const clean = (value ?? "").replace(/\s+/g, " ").trim();
   return clean || null;
@@ -154,7 +160,42 @@ function normalizeExtractedSeller(value?: string | null): string | null {
 
 /** Remove a tag interna `[vendedor: ... | comissao: ...]` das observações para exibição limpa. */
 export function cleanSaleNotes(notes?: string | null): string {
-  return (notes ?? "").replace(SELLER_NOTE_REGEX, "").trim();
+  return (notes ?? "").replace(SELLER_NOTE_GLOBAL_REGEX, "").trim();
+}
+
+/**
+ * Extrai apenas o texto público de negociação de `Sale.notes` / `conditions`,
+ * removendo metadados internos (`[vendedor: ... | comissao: ...]`) e linhas automáticas de sinal.
+ * Seguro para ir para o contrato, recibo e proposta.
+ */
+export function extractPublicSaleNotes(notes?: string | null): string {
+  return (notes ?? "")
+    .replace(SELLER_NOTE_GLOBAL_REGEX, "")
+    .replace(AUTO_SIGNAL_NOTE_LINE_REGEX, "")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Unifica observações vindas da venda (`Sale.notes`) e das condições do contrato (`conditions`)
+ * sem duplicar texto igual ou já contido, sempre removendo metadados internos.
+ */
+export function mergeContractConditions(
+  primary?: string | null,
+  secondary?: string | null,
+): string {
+  const a = extractPublicSaleNotes(primary);
+  const b = extractPublicSaleNotes(secondary);
+  if (!a) return b;
+  if (!b) return a;
+  const norm = (s: string) => s.replace(/\s+/g, " ").trim().toLowerCase();
+  const normA = norm(a);
+  const normB = norm(b);
+  if (normA === normB) return a;
+  if (normA.includes(normB)) return a;
+  if (normB.includes(normA)) return b;
+  return `${a}\n\n${b}`;
 }
 
 /** Retorna o nome do vendedor identificado ou `null` quando não há vendedor informado. */

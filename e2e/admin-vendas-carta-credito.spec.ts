@@ -44,6 +44,7 @@ const test = base.extend<{ saleData: SaleFixture }>({
         price: 80000,
         fuel: "Flex",
         transmission: "Automático",
+        plate: "ABC1D23",
       },
     });
     try {

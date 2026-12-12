@@ -1,7 +1,16 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { adminDate } from "@/lib/admin-date";
+import { localDateInput } from "@/lib/admin-date";
+import { formatIsoCivilDateBR } from "@/lib/admin-commercial";
+import {
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "./SaleEarlyReleaseSection";
+import {
+  SalePaymentEditor,
+  type MoneyFieldFactory,
+} from "./SalePaymentEditor";
 import { SalePromissoryPayment } from "./SalePromissoryPayment";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { AdminPageHeader, btn, inputClass } from "@/components/admin/ui";
@@ -11,13 +20,16 @@ import {
   type ContractPaymentItem,
   type ContractPaymentMethod,
 } from "@/lib/admin-commercial";
-import { formatCpfBR, formatPhoneBR } from "@/lib/format";
 import {
-  computeRemainingForPayment,
+  formatCpfBR,
+  formatPhoneBR,
+  formatPlateDisplay,
+  formatPlateInput,
+} from "@/lib/format";
+import {
   duplicateCustomerQueries,
   findDuplicateCustomer,
   hasReservationCustomerMismatch,
-  lastMethodEligibleForRemaining,
   mergeCustomerCandidates,
   missingContractFields,
   resolveHeldDeposit,
@@ -30,6 +42,7 @@ export type Vehicle = {
   label: string;
   price: number;
   status: string;
+  plate: string | null;
   chassis: string | null;
   renavam: string | null;
   reservation: { customerId: string; customerName: string; deposit: number } | null;
@@ -44,7 +57,7 @@ export type Customer = {
   address: string;
 };
 export type VehicleOption = Vehicle & { reservedCustomer?: Customer };
-export type SaleIds = { chassis: string; renavam: string; rg: string };
+export type SaleIds = { plate: string; chassis: string; renavam: string; rg: string };
 export type SaleResultData = {
   saleId: string;
   vehicleId: string;
@@ -56,16 +69,6 @@ export type DuplicateCheckOutcome = {
   duplicate: Customer | null;
   aborted: boolean;
 };
-type MoneyField = {
-  value: string;
-  onChange: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  onBlur: () => void;
-};
-type MoneyFieldFactory = (
-  key: string,
-  value: number,
-  update: (amount: number) => void,
-) => MoneyField;
 
 export const stages = [
   "Carro e comprador",
@@ -209,25 +212,6 @@ export async function searchCustomers(
     address: item.address ?? "",
     label: `${item.name} · ${item.phone ?? ""}`,
   }));
-}
-
-function methodLabel(method: ContractPaymentMethod) {
-  switch (method) {
-    case "pix":
-      return "À vista/PIX";
-    case "cartao":
-      return "Cartão";
-    case "promissoria":
-      return "Promissória";
-    case "carta_credito":
-      return "Carta de crédito";
-    case "financiamento":
-      return "Financiamento";
-    case "troca":
-      return "Troca";
-    case "sinal":
-      return "Sinal";
-  }
 }
 
 function describePayment(p: ContractPaymentItem, hasReservedSignal: boolean) {
@@ -506,7 +490,26 @@ export function VehicleCustomerStage({
             reserva ou selecione o titular antes de continuar.
           </p>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div
+          className={
+            vehicle && !vehicle.plate?.trim()
+              ? "grid gap-3 sm:grid-cols-3"
+              : "grid gap-3 sm:grid-cols-2"
+          }
+        >
+          {vehicle && !vehicle.plate?.trim() ? (
+            <Control
+              label="Placa"
+              fieldKey="plate"
+              maxLength={8}
+              placeholder="ABC1D23 ou ABC-1234"
+              hint="Obrigatória neste carro sem placa cadastrada. Também será salva no cadastro."
+              value={formatPlateInput(ids.plate)}
+              onChange={(e) =>
+                onIdsChange({ ...ids, plate: formatPlateInput(e.target.value) })
+              }
+            />
+          ) : null}
           <Control
             label="Chassi"
             fieldKey="chassis"
@@ -646,145 +649,6 @@ export function VehicleCustomerStage({
   );
 }
 
-function PaymentCard({
-  p,
-  moneyField,
-  updatePayment,
-  remaining,
-  onUseRemaining,
-}: {
-  p: ContractPaymentItem;
-  moneyField: MoneyFieldFactory;
-  updatePayment: (
-    method: ContractPaymentMethod,
-    patch: Partial<ContractPaymentItem>,
-  ) => void;
-  remaining?: number;
-  onUseRemaining?: () => void;
-}) {
-  const installments = (label: string) => (
-    <Control
-      label={label}
-      type="number"
-      inputMode="numeric"
-      min="1"
-      max="120"
-      step="1"
-      value={p.installments ?? ""}
-      onChange={(e) =>
-        updatePayment(p.method, { installments: Number(e.target.value) })
-      }
-    />
-  );
-  return (
-    <div
-      data-sale-payment={p.method}
-      className="grid gap-3 rounded border border-white/15 p-3 sm:grid-cols-2"
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2 sm:col-span-2">
-        <strong>{methodLabel(p.method)}</strong>
-        {onUseRemaining ? (
-          <button
-            type="button"
-            className={btn.outline}
-            disabled={!remaining || remaining <= 0}
-            onClick={onUseRemaining}
-          >
-            {remaining && remaining > 0
-              ? `Usar o restante (${formatAdminMoney(remaining)})`
-              : "Usar o restante"}
-          </button>
-        ) : null}
-      </div>
-      {p.method !== "financiamento" && (
-        <Control
-          label="Valor"
-          inputMode="decimal"
-          {...moneyField(p.method, p.amount, (amount) =>
-            updatePayment(p.method, { amount }),
-          )}
-        />
-      )}
-      {p.method === "financiamento" && (
-        <>
-          <Control
-            label="Banco"
-            maxLength={120}
-            placeholder="Ex.: Santander, BV, Itaú"
-            value={p.bank ?? ""}
-            onChange={(e) =>
-              updatePayment(p.method, { bank: e.target.value })
-            }
-          />
-          <Control
-            label="Entrada adicional"
-            inputMode="decimal"
-            {...moneyField("entrada", p.downPayment ?? 0, (amount) =>
-              updatePayment(p.method, { downPayment: amount }),
-            )}
-          />
-          <Control
-            label="Valor financiado"
-            inputMode="decimal"
-            {...moneyField("financiado", p.amount, (amount) =>
-              updatePayment(p.method, { amount }),
-            )}
-          />
-          {installments("Número de parcelas")}
-          <Control
-            label="Valor da parcela"
-            inputMode="decimal"
-            {...moneyField("parcela", p.installmentAmount ?? 0, (installmentAmount) =>
-              updatePayment(p.method, { installmentAmount }),
-            )}
-          />
-        </>
-      )}
-      {p.method === "carta_credito" && (
-        <>
-          <Control
-            label="Administradora"
-            maxLength={120}
-            placeholder="Ex.: Porto Seguro Consórcios"
-            value={p.administrator ?? ""}
-            onChange={(e) =>
-              updatePayment(p.method, { administrator: e.target.value })
-            }
-          />
-          <Control
-            label="Data prevista de liberação"
-            type="date"
-            hint="Opcional. Valor a receber após liberação da administradora."
-            value={p.expectedDate ?? ""}
-            onChange={(e) =>
-              updatePayment(p.method, { expectedDate: e.target.value })
-            }
-          />
-        </>
-      )}
-      {p.method === "troca" && (
-        <>
-          <Control
-            label="Veículo/descrição"
-            value={p.tradeVehicle ?? ""}
-            onChange={(e) =>
-              updatePayment(p.method, { tradeVehicle: e.target.value })
-            }
-          />
-          <Control
-            label="Placa"
-            value={p.tradePlate ?? ""}
-            onChange={(e) =>
-              updatePayment(p.method, { tradePlate: e.target.value })
-            }
-          />
-        </>
-      )}
-      {p.method === "cartao" && installments("Parcelas")}
-    </div>
-  );
-}
-
 export function PaymentStage({
   customer,
   notesBusy,
@@ -797,9 +661,12 @@ export function PaymentStage({
   paymentTotal,
   totalNumber,
   conditions,
+  earlyReleaseDraft,
+  defaultReleaseDate,
   moneyField,
   onTotalChange,
   onConditionsChange,
+  onEarlyReleaseChange,
   onToggle,
   updatePayment,
   onUseRemaining,
@@ -815,9 +682,12 @@ export function PaymentStage({
   paymentTotal: number;
   totalNumber: number;
   conditions: string;
+  earlyReleaseDraft: EarlyReleaseDraft;
+  defaultReleaseDate: string;
   moneyField: MoneyFieldFactory;
   onTotalChange: (value: string) => void;
   onConditionsChange: (value: string) => void;
+  onEarlyReleaseChange: (next: EarlyReleaseDraft) => void;
   onToggle: (method: ContractPaymentMethod) => void;
   updatePayment: (
     method: ContractPaymentMethod,
@@ -830,10 +700,6 @@ export function PaymentStage({
   const conditionsCountId = useId();
   const hasReservedSignal = resolveHeldDeposit(vehicle, customer) !== null;
   const reservationMismatch = hasReservationCustomerMismatch(vehicle, customer);
-  const editablePayments = payments.filter(
-    (p) => p.method !== "sinal" && p.method !== "promissoria",
-  );
-  const lastEligibleMethod = lastMethodEligibleForRemaining(payments);
 
   return (
     <>
@@ -856,73 +722,19 @@ export function PaymentStage({
         value={total}
         onChange={(e) => onTotalChange(e.target.value)}
       />
-      <div className="flex flex-wrap gap-2">
-        {(
-          [
-            "pix",
-            "financiamento",
-            "carta_credito",
-            "troca",
-            "cartao",
-            "promissoria",
-          ] as ContractPaymentMethod[]
-        ).map((m) => (
-          <button
-            type="button"
-            key={m}
-            className={btn.outline}
-            disabled={notesBusy}
-            aria-pressed={payments.some((p) => p.method === m)}
-            onClick={() => onToggle(m)}
-          >
-            {payments.some((p) => p.method === m) ? "✓ " : "+ "}
-            {methodLabel(m)}
-          </button>
-        ))}
-        <button
-          type="button"
-          className={btn.outline}
-          disabled={notesBusy}
-          aria-pressed={signal}
-          onClick={() => onToggle("sinal")}
-        >
-          {signal ? "✓ Houve sinal" : "Houve sinal"}
-        </button>
-      </div>
-      {signal && !hasReservedSignal && (
-        <Control
-          label="Valor do sinal"
-          inputMode="decimal"
-          {...moneyField(
-            "signal",
-            payments.find((p) => p.method === "sinal")?.amount ?? 0,
-            (amount) => updatePayment("sinal", { amount }),
-          )}
-        />
-      )}
-      {editablePayments.map((p) => {
-        const isLast = p.method === lastEligibleMethod;
-        const remainingForMethod = isLast
-          ? computeRemainingForPayment(totalNumber, selectedPayments, p.method)
-          : undefined;
-        return (
-          <PaymentCard
-            key={p.method}
-            p={p}
-            moneyField={moneyField}
-            updatePayment={updatePayment}
-            remaining={remainingForMethod}
-            onUseRemaining={
-              isLast
-                ? () => onUseRemaining(p.method, remainingForMethod ?? 0)
-                : undefined
-            }
-          />
-        );
-      })}
-      {payments
-        .filter((p) => p.method === "promissoria")
-        .map((p) => (
+      <SalePaymentEditor
+        payments={payments}
+        selectedPayments={selectedPayments}
+        signal={signal}
+        paymentTotal={paymentTotal}
+        totalNumber={totalNumber}
+        hasReservedSignal={hasReservedSignal}
+        disabled={notesBusy}
+        moneyField={moneyField}
+        onToggle={onToggle}
+        updatePayment={updatePayment}
+        onUseRemaining={onUseRemaining}
+        renderPromissorySlot={(p) => (
           <SalePromissoryPayment
             key={(customer?.id ?? "") + (customer?.cpf ?? "")}
             payment={p}
@@ -931,24 +743,19 @@ export function PaymentStage({
             onChange={(patch) => updatePayment("promissoria", patch)}
             onBusyChange={onBusyChange}
           />
-        ))}
-      <p
-        role="status"
-        aria-live="polite"
-        className={
-          Math.abs(totalNumber - paymentTotal) <= 0.01 && totalNumber > 0
-            ? "text-sm text-emerald-400"
-            : "text-sm"
+        )}
+      />
+      <SaleEarlyReleaseSection
+        draft={earlyReleaseDraft}
+        totalNumber={totalNumber}
+        selectedPayments={selectedPayments}
+        defaultReleaseDate={defaultReleaseDate}
+        disabled={notesBusy}
+        onChange={onEarlyReleaseChange}
+        onUpdateCreditLetterTotal={(totalLetterAmount) =>
+          updatePayment("carta_credito", { totalLetterAmount })
         }
-      >
-        Soma informada: {formatAdminMoney(paymentTotal)} · Total:{" "}
-        {formatAdminMoney(totalNumber)}
-        {totalNumber > 0 && Math.abs(totalNumber - paymentTotal) > 0.01
-          ? ` · ${totalNumber > paymentTotal ? "faltam" : "sobram"} ${formatAdminMoney(Math.abs(totalNumber - paymentTotal))}`
-          : totalNumber > 0
-            ? " · fechou"
-            : ""}
-      </p>
+      />
       <div
         data-sale-section="conditions"
         className="border-t border-white/10 pt-4"
@@ -960,8 +767,9 @@ export function PaymentStage({
           Condições da negociação
         </label>
         <p id={conditionsHintId} className="mt-1 text-xs text-muted">
-          Combinados que ficam no contrato: carta de crédito, prazos, o que o
-          cliente leva. Não digite CPF, RG, telefone ou endereço do cliente aqui.
+          Observações e combinados salvos na venda que saem no contrato e no
+          recibo: prazos, acessórios, o que o cliente leva. Não digite CPF, RG,
+          telefone ou endereço aqui.
         </p>
         <textarea
           id={conditionsId}
@@ -992,11 +800,15 @@ export function ReviewStage({
   selectedPayments,
   seller,
   commission,
+  saleDate,
   sellerOpenSignal = 0,
   includeProposal,
   conditions,
+  earlyReleaseEnabled = false,
+  earlyReleaseDate = "",
   onSellerChange,
   onCommissionChange,
+  onSaleDateChange,
   onIncludeProposalChange,
   onEditSection,
 }: {
@@ -1007,11 +819,15 @@ export function ReviewStage({
   selectedPayments: ContractPaymentItem[];
   seller: string;
   commission: string;
+  saleDate: string;
   sellerOpenSignal?: number;
   includeProposal: boolean;
   conditions: string;
+  earlyReleaseEnabled?: boolean;
+  earlyReleaseDate?: string;
   onSellerChange: (value: string) => void;
   onCommissionChange: (value: string) => void;
+  onSaleDateChange: (value: string) => void;
   onIncludeProposalChange: (value: boolean) => void;
   onEditSection: (
     targetStage: number,
@@ -1083,6 +899,9 @@ export function ReviewStage({
             </p>
             <p className="font-medium text-cream">{vehicle?.label ?? "—"}</p>
             <p className="text-xs text-muted">
+              {!vehicle?.plate?.trim() && ids.plate.trim()
+                ? `Placa: ${formatPlateDisplay(ids.plate)} · `
+                : ""}
               Chassi: {ids.chassis || "em branco"} · RENAVAM:{" "}
               {ids.renavam || "em branco"}
             </p>
@@ -1151,13 +970,22 @@ export function ReviewStage({
             <p className="font-display text-xs font-semibold uppercase tracking-wider text-cream/75">
               Condições da negociação
             </p>
+            {earlyReleaseEnabled ? (
+              <p className="text-sm font-medium text-cream">
+                Liberação antecipada do veículo marcada
+                {earlyReleaseDate
+                  ? ` (entrega em ${formatIsoCivilDateBR(earlyReleaseDate) || earlyReleaseDate})`
+                  : ""}
+                .
+              </p>
+            ) : null}
             {conditions.trim() ? (
               <p className="whitespace-pre-line break-words text-sm text-cream/90">
                 {conditions}
               </p>
-            ) : (
+            ) : !earlyReleaseEnabled ? (
               <p className="text-sm text-muted">Sem condições adicionais</p>
-            )}
+            ) : null}
           </div>
           <button
             type="button"
@@ -1169,6 +997,18 @@ export function ReviewStage({
             Editar condições
           </button>
         </div>
+      </div>
+
+      <div className="border border-white/15 bg-asphalt/30 p-3">
+        <Control
+          label="Data da venda"
+          fieldKey="saleDate"
+          type="date"
+          max={localDateInput()}
+          hint="Usada no registro da venda, no contrato e no recibo (fuso de Brasília). Padrão: hoje; datas futuras não são permitidas."
+          value={saleDate}
+          onChange={(e) => onSaleDateChange(e.target.value)}
+        />
       </div>
 
       <details
@@ -1201,9 +1041,10 @@ export function ReviewStage({
       </details>
 
       <p className="text-xs text-muted">
-        Registro efetivo na conclusão, no horário de Brasília. Data de
-        referência: {adminDate(new Date())} · Vendedor: {seller || "—"} ·
-        Comissão: {formatAdminMoney(parseMoneyBR(commission) ?? 0)}
+        Data da venda:{" "}
+        {formatIsoCivilDateBR(saleDate) || formatIsoCivilDateBR(localDateInput())}{" "}
+        · Vendedor: {seller || "—"} · Comissão:{" "}
+        {formatAdminMoney(parseMoneyBR(commission) ?? 0)}
       </p>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input

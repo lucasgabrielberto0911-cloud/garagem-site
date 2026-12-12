@@ -30,6 +30,17 @@ import {
 } from "@/components/admin/ui";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
+import {
+  buildEarlyReleasePayload,
+  createInitialEarlyReleaseDraft,
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "@/components/admin/SaleEarlyReleaseSection";
+import {
+  SalePaymentEditor,
+  type LockedPromissoryInfo,
+  type LockedSignalInfo,
+} from "@/components/admin/SalePaymentEditor";
 import { SalesToolbar } from "@/components/admin/sales/SalesToolbar";
 import { SalesPaymentTags } from "@/components/admin/sales/SalesPaymentTags";
 import { SalesRowActions } from "@/components/admin/sales/SalesRowActions";
@@ -37,19 +48,39 @@ import {
   createSale,
   deleteSale,
   getAdminSaleById,
+  getSaleContractContext,
   updateSale,
+  type SaleContractContext,
 } from "@/app/admin/vendas/actions";
 import {
+  parseAndValidateEarlyRelease,
+  parseVehicleCustomerIds,
+  sumContractPayments,
+  summarizeContractPayments,
+  type ContractPaymentItem,
+  type ContractPaymentMethod,
+} from "@/lib/admin-commercial";
+import {
+  applyMoneyDraftsToPayments,
+  parseMoneyDraftBR,
+  paymentProblem,
+  resolveClientEditSignalLock,
+} from "@/lib/sale-flow-validation";
+import {
   cleanSaleNotes,
+  extractPublicSaleNotes,
   extractSaleRealCommission,
   extractSaleSellerOrNull,
   hasSaleCommission,
+  mergeContractConditions,
 } from "@/lib/sales-goals";
 import { parseSalePaymentChips } from "@/lib/sales-payment-chips";
 import {
+  formatCpfBR,
   formatPhoneBR,
   formatPlateDisplay,
   formatPlateInput,
+  isValidCpf,
   isValidPlate,
   normalizePlate,
 } from "@/lib/format";
@@ -361,6 +392,20 @@ export function SalesManager({
   const [commission, setCommission] = useState("");
   const [saleDate, setSaleDate] = useState(todayInputValue());
   const [notes, setNotes] = useState("");
+  const [editChassis, setEditChassis] = useState("");
+  const [editRenavam, setEditRenavam] = useState("");
+  const [editCustomerCpf, setEditCustomerCpf] = useState("");
+  const [editCustomerRg, setEditCustomerRg] = useState("");
+  const [editCustomerAddress, setEditCustomerAddress] = useState("");
+  const [editCtx, setEditCtx] = useState<SaleContractContext | null>(null);
+  const [editCtxLoading, setEditCtxLoading] = useState(false);
+  const [editPayments, setEditPayments] = useState<ContractPaymentItem[]>([]);
+  const [editSignal, setEditSignal] = useState(false);
+  const [editMoneyDrafts, setEditMoneyDrafts] = useState<Record<string, string>>({});
+  const [editStructuredActive, setEditStructuredActive] = useState(false);
+  const [editEarlyReleaseDraft, setEditEarlyReleaseDraft] = useState<EarlyReleaseDraft>(
+    () => createInitialEarlyReleaseDraft(null, todayInputValue()),
+  );
   const [cancelTarget, setCancelTarget] = useState<SaleRow | null>(null);
   const [pickedVehicle, setPickedVehicle] = useState<SellableVehicle | null>(null);
   const [pickedCustomer, setPickedCustomer] = useState<CustomerOption | null>(
@@ -377,10 +422,199 @@ export function SalesManager({
 
   const isEditing = editingId !== null;
   const isHistorical = source === "historica";
+  const isEditingStock = isEditing && !isHistorical;
   const isNewCustomer = customerId === "" || customerId === "novo";
   const editingSale = isEditing
     ? (rows.find((sale) => sale.id === editingId) ?? null)
     : null;
+
+  const editSignalLock = (() => {
+    if (!isEditingStock || !editCtx) return { status: "none" as const };
+    return resolveClientEditSignalLock({
+      originalCustomerId: editCtx.sale.customerId,
+      customerId,
+      hasTypedNewCustomer: Boolean(customerName.trim() || phone.trim()),
+      initialSignalLock: editCtx.signalLock,
+      reservation: editCtx.reservation,
+      existingSignalReceipt: editCtx.existingSignalReceipt,
+    });
+  })();
+
+  const editLockedSignal: LockedSignalInfo | null = (() => {
+    if (editSignalLock.status === "conflict") {
+      return { status: "conflict", reason: editSignalLock.message };
+    }
+    if (editSignalLock.status === "locked") {
+      return {
+        status: "locked",
+        amount: editSignalLock.amount,
+        reason: editSignalLock.receiptNumber
+          ? `Sinal vinculado ao recibo nº ${editSignalLock.receiptNumber}. Para não divergir do documento já emitido, não pode ser apagado nem alterado aqui.`
+          : "Sinal vinculado à reserva do veículo. Não pode ser apagado nem alterado na edição da venda.",
+      };
+    }
+    return null;
+  })();
+
+  const editLockedPromissory: LockedPromissoryInfo | null = (() => {
+    if (!isEditingStock) return null;
+    if (editCtx?.preservedPromissory?.status === "preserved") {
+      return {
+        status: "preserved",
+        payment: editCtx.preservedPromissory.payment,
+        reason:
+          "Promissórias já vinculadas a esta venda. Para evitar duplicação ou perda de vínculo, este item permanece bloqueado na edição; gerencie notas na aba Promissórias.",
+      };
+    }
+    if (editCtx?.preservedPromissory?.status === "blocked") {
+      return {
+        status: "blocked",
+        amount: editCtx.preservedPromissory.amount,
+        reason: editCtx.preservedPromissory.reason,
+      };
+    }
+    return {
+      status: "unavailable",
+      reason:
+        "Promissórias não são emitidas na edição da venda (use a aba Promissórias ou o fluxo Iniciar venda).",
+    };
+  })();
+
+  const editTotalNumber = parseMoneyDraftBR(price) ?? 0;
+  const editBaseSelectedPayments: ContractPaymentItem[] = (() => {
+    let list = editPayments.filter(
+      (p) => p.method !== "sinal" && p.method !== "promissoria",
+    );
+    if (editLockedSignal?.status === "locked") {
+      list = [
+        ...list,
+        {
+          method: "sinal",
+          amount: editLockedSignal.amount,
+          signalDate:
+            editCtx?.existingSignalReceipt?.date ??
+            editCtx?.previousContract?.signal?.date,
+        },
+      ];
+    } else if (editSignal && editLockedSignal?.status !== "conflict") {
+      const existingSignal = editPayments.find((p) => p.method === "sinal");
+      list = [...list, { method: "sinal", amount: existingSignal?.amount ?? 0 }];
+    }
+    if (editLockedPromissory?.status === "preserved") {
+      list = [...list, editLockedPromissory.payment];
+    }
+    return list;
+  })();
+  const editSelectedPayments = applyMoneyDraftsToPayments(
+    editBaseSelectedPayments,
+    editMoneyDrafts,
+  );
+  const editPaymentTotal = sumContractPayments(editSelectedPayments);
+  const editVehicleMissingPlate = Boolean(
+    isEditingStock &&
+      (pickedVehicle ? !pickedVehicle.plate?.trim() : editCtx ? !editCtx.vehicle.plate?.trim() : false),
+  );
+
+  function editMoneyField(
+    key: string,
+    value: number | undefined,
+    update: (amount: number) => void,
+  ) {
+    const dropDraft = () =>
+      setEditMoneyDrafts((drafts) => {
+        const next = { ...drafts };
+        delete next[key];
+        return next;
+      });
+    return {
+      value: editMoneyDrafts[key] ?? moneyInput(value),
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        const nextVal = event.target.value;
+        setEditStructuredActive(true);
+        setDirty(true);
+        setEditMoneyDrafts((drafts) => ({ ...drafts, [key]: nextVal }));
+        update(parseMoneyDraftBR(nextVal) ?? 0);
+      },
+      onBlur: () => {
+        const parsed = parseMoneyDraftBR(editMoneyDrafts[key] ?? moneyInput(value));
+        if (parsed !== null) update(parsed);
+        dropDraft();
+      },
+    };
+  }
+
+  function toggleEditPayment(method: ContractPaymentMethod) {
+    if (method === "promissoria") return;
+    if (method === "sinal" && editLockedSignal) return;
+    setEditStructuredActive(true);
+    setDirty(true);
+    if (method === "sinal") {
+      const next = !editSignal;
+      setEditSignal(next);
+      if (!next) {
+        setEditMoneyDrafts((drafts) => {
+          const copy = { ...drafts };
+          delete copy.signal;
+          return copy;
+        });
+      }
+      setEditPayments((rows) =>
+        next
+          ? [...rows.filter((p) => p.method !== "sinal"), { method: "sinal", amount: 0 }]
+          : rows.filter((p) => p.method !== "sinal"),
+      );
+      return;
+    }
+    const removing = editPayments.some((p) => p.method === method);
+    if (removing) {
+      setEditMoneyDrafts((drafts) => {
+        const copy = { ...drafts };
+        if (method === "financiamento") {
+          delete copy.financiado;
+          delete copy.entrada;
+          delete copy.parcela;
+        } else if (method === "carta_credito") {
+          delete copy.carta_credito;
+          delete copy.carta_credito_total;
+        } else {
+          delete copy[method];
+        }
+        return copy;
+      });
+    }
+    setEditPayments((rows) =>
+      removing
+        ? rows.filter((p) => p.method !== method)
+        : [...rows, { method, amount: 0 }],
+    );
+  }
+
+  function updateEditPayment(
+    method: ContractPaymentMethod,
+    patch: Partial<ContractPaymentItem>,
+  ) {
+    setEditStructuredActive(true);
+    setDirty(true);
+    setEditPayments((rows) => {
+      if (method === "sinal" && !rows.some((p) => p.method === "sinal")) {
+        return [...rows, { method: "sinal", amount: 0, ...patch }];
+      }
+      return rows.map((p) => (p.method === method ? { ...p, ...patch } : p));
+    });
+  }
+
+  function useRemainingForEditPayment(
+    method: ContractPaymentMethod,
+    amount: number,
+  ) {
+    const committed = applyMoneyDraftsToPayments(editPayments, editMoneyDrafts);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(true);
+    setDirty(true);
+    setEditPayments(
+      committed.map((p) => (p.method === method ? { ...p, amount } : p)),
+    );
+  }
 
   useUnsavedChangesWarning(dirty && open);
 
@@ -661,6 +895,7 @@ export function SalesManager({
   }
 
   function resetForm() {
+    editingIdRef.current = null;
     setEditingId(null);
     setContractAutoOpenSaleId(null);
     setContractPanelOpen(false);
@@ -681,6 +916,18 @@ export function SalesManager({
     setCommission("");
     setSaleDate(todayInputValue());
     setNotes("");
+    setEditChassis("");
+    setEditRenavam("");
+    setEditCustomerCpf("");
+    setEditCustomerRg("");
+    setEditCustomerAddress("");
+    setEditCtx(null);
+    setEditCtxLoading(false);
+    setEditPayments([]);
+    setEditSignal(false);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(createInitialEarlyReleaseDraft(null, todayInputValue()));
     setErrors({});
   }
 
@@ -700,6 +947,7 @@ export function SalesManager({
       return;
     setDirty(false);
     setOpen(true);
+    editingIdRef.current = sale.id;
     setEditingId(sale.id);
     setContractPanelOpen(Boolean(options?.preserveContractAutoOpen));
     if (!options?.preserveContractAutoOpen) {
@@ -716,6 +964,9 @@ export function SalesManager({
             model: sale.vehicle.model,
             version: null,
             yearModel: sale.vehicle.yearModel,
+            plate: sale.vehicle.plate,
+            chassis: sale.vehicle.chassis,
+            renavam: sale.vehicle.renavam,
             price: sale.salePrice,
             status: "vendido",
             purchasePrice: sale.vehicle.purchasePrice,
@@ -729,6 +980,8 @@ export function SalesManager({
       sale.vehicle.yearModel > 0 ? String(sale.vehicle.yearModel) : "",
     );
     setPlate(sale.vehicle.plate ? formatPlateDisplay(sale.vehicle.plate) : "");
+    setEditChassis(sale.vehicle.chassis ?? "");
+    setEditRenavam(sale.vehicle.renavam ?? "");
     setPrice(moneyInput(sale.salePrice));
     setCustomerId(sale.customer?.id ?? "novo");
     setPickedCustomer(sale.customer);
@@ -738,14 +991,83 @@ export function SalesManager({
         : "",
     );
     setPhone(sale.customer?.phone ? formatPhoneBR(sale.customer.phone) : "");
+    setEditCustomerCpf(sale.customer?.cpf ? formatCpfBR(sale.customer.cpf) : "");
+    setEditCustomerRg(sale.customer?.rg ?? "");
+    setEditCustomerAddress(sale.customer?.address ?? "");
     setPaymentMethod(sale.paymentMethod);
     const seller = extractSaleSellerOrNull(sale);
     setSellerName(seller ?? "");
     const comm = hasSaleCommission(sale) ? extractSaleRealCommission(sale) : null;
     setCommission(comm != null ? moneyInput(comm) : "");
     setSaleDate(dateInputFrom(new Date(sale.saleDate)));
-    setNotes(cleanSaleNotes(sale.notes));
+    const initialPublicNotes = extractPublicSaleNotes(sale.notes);
+    setNotes(initialPublicNotes);
+    setEditCtx(null);
+    setEditPayments([]);
+    setEditSignal(false);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(
+      createInitialEarlyReleaseDraft(null, dateInputFrom(new Date(sale.saleDate))),
+    );
     setErrors({});
+
+    if (!sale.vehicle.historical) {
+      setEditCtxLoading(true);
+      const targetSaleId = sale.id;
+      getSaleContractContext(targetSaleId)
+        .then((ctx) => {
+          if (editingIdRef.current !== targetSaleId || !ctx) return;
+          setEditCtx(ctx);
+          setEditChassis(ctx.vehicle.chassis ?? "");
+          setEditRenavam(ctx.vehicle.renavam ?? "");
+          const mergedNotes = mergeContractConditions(
+            ctx.sale.publicNotes,
+            ctx.previousContract?.conditions,
+          );
+          setNotes((current) =>
+            current === initialPublicNotes ? mergedNotes : current,
+          );
+          if (ctx.sale.customer) {
+            setEditCustomerCpf(ctx.sale.customer.cpf ? formatCpfBR(ctx.sale.customer.cpf) : "");
+            setEditCustomerRg(ctx.sale.customer.rg ?? "");
+            setEditCustomerAddress(ctx.sale.customer.address ?? "");
+          }
+          const prevPayments = ctx.previousContract?.payments ?? [];
+          setEditEarlyReleaseDraft(
+            createInitialEarlyReleaseDraft(
+              ctx.previousContract?.earlyRelease ?? null,
+              dateInputFrom(new Date(ctx.sale.saleDate)),
+            ),
+          );
+          const hasPreservedPromissory =
+            ctx.preservedPromissory?.status === "preserved";
+          const hasLockedSignal = ctx.signalLock.status === "locked";
+          if (prevPayments.length > 0 || hasPreservedPromissory) {
+            const withoutPromissory = prevPayments.filter(
+              (p) => p.method !== "promissoria",
+            );
+            setEditPayments(withoutPromissory);
+            setEditSignal(
+              hasLockedSignal ||
+                withoutPromissory.some((p) => p.method === "sinal" && p.amount > 0),
+            );
+            setEditStructuredActive(true);
+          } else {
+            setEditPayments([]);
+            setEditSignal(hasLockedSignal);
+            setEditStructuredActive(false);
+          }
+        })
+        .catch(() => {
+          // Mantém fallback legado se falhar ao carregar contexto
+        })
+        .finally(() => {
+          if (editingIdRef.current === targetSaleId) {
+            setEditCtxLoading(false);
+          }
+        });
+    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -758,32 +1080,112 @@ export function SalesManager({
     if (isHistorical) {
       if (!brand.trim()) problems.brand = "Informe a marca.";
       if (!model.trim()) problems.model = "Informe o modelo.";
-      if (!plate.trim() || !isValidPlate(normalizePlate(plate))) problems.plate = "Informe a placa completa (ABC1D23 ou ABC-1234).";
+      if (!plate.trim() || !isValidPlate(plate.trim())) problems.plate = "Informe a placa completa (ABC1D23 ou ABC-1234).";
     } else if (!vehicleId) {
       problems.vehicleId = "Escolha o veículo vendido.";
     }
     if (amount == null || amount <= 0) problems.salePrice = "Informe o valor em reais, por exemplo 35.000,50.";
-    if (!isHistorical && !paymentMethod) problems.paymentMethod = "Escolha a forma de pagamento.";
+    if (saleDate && saleDate > todayInputValue()) {
+      problems.saleDate = "A data da venda não pode ser futura.";
+    }
+
+    if (isEditingStock) {
+      if (editVehicleMissingPlate) {
+        const trimmedPlate = plate.trim();
+        if (!trimmedPlate) {
+          problems.plate = "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).";
+        } else if (!isValidPlate(trimmedPlate)) {
+          problems.plate =
+            "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).";
+        }
+      }
+      const idCheck = parseVehicleCustomerIds({
+        chassis: editChassis,
+        renavam: editRenavam,
+        rg: editCustomerRg,
+      });
+      if (idCheck.error) {
+        if (idCheck.error.startsWith("Chassi")) problems.chassis = idCheck.error;
+        else if (idCheck.error.startsWith("RENAVAM")) problems.renavam = idCheck.error;
+        else problems.customerRg = idCheck.error;
+      }
+      const cpfDigits = editCustomerCpf.replace(/\D/g, "");
+      if (cpfDigits && !isValidCpf(cpfDigits)) {
+        problems.customerCpf = "CPF inválido. Confira os 11 dígitos.";
+      }
+      if (editLockedPromissory?.status === "blocked") {
+        problems.paymentMethod = editLockedPromissory.reason;
+      } else if (editStructuredActive && editLockedSignal?.status === "conflict") {
+        problems.paymentMethod = editLockedSignal.reason;
+      } else if (editStructuredActive) {
+        if (
+          isNewCustomer &&
+          !customerName.trim() &&
+          !phone.trim() &&
+          (editCtx?.hasSaleContract || Boolean(editCtx?.sale.customerId))
+        ) {
+          problems.customerId =
+            "Esta venda já possui comprador ou contrato emitido. Informe o comprador para salvar a edição e gerar a nova versão do contrato.";
+        }
+        const payErr = paymentProblem(amount ?? 0, editSelectedPayments);
+        if (payErr) problems.paymentMethod = payErr;
+        else if (editEarlyReleaseDraft.enabled) {
+          const earlyPayload = buildEarlyReleasePayload(
+            editEarlyReleaseDraft,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          const earlyCheck = parseAndValidateEarlyRelease(
+            earlyPayload,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          if (!earlyCheck.ok) problems.earlyRelease = earlyCheck.message;
+        }
+      } else if (editEarlyReleaseDraft.enabled) {
+        problems.earlyRelease =
+          "Selecione as formas de pagamento acima para ativar a liberação antecipada do veículo.";
+      } else if (!paymentMethod) {
+        problems.paymentMethod = "Escolha pelo menos uma forma de pagamento.";
+      }
+    } else if (!isHistorical && !paymentMethod) {
+      problems.paymentMethod = "Escolha a forma de pagamento.";
+    }
+
     if (isNewCustomer && (customerName.trim() || phone.trim())) {
       if (!customerName.trim()) problems.customerName = "Informe o nome do cliente, ou apague o telefone para registrar sem cliente.";
       if (!normalizeAdminPhone(phone)) problems.customerPhone = "Telefone incompleto: informe com DDD (10 ou 11 dígitos).";
+    } else if (isEditingStock && !isNewCustomer && pickedCustomer) {
+      if (!customerName.trim()) problems.customerName = "Informe o nome do comprador.";
+      if (!normalizeAdminPhone(phone)) problems.customerPhone = "Telefone incompleto: informe com DDD (10 ou 11 dígitos).";
     }
+
     const problemNames = Object.keys(problems);
     if (problemNames.length > 0 || amount == null) {
       setErrors(problems);
       focusAdminError(form, problemNames[0]);
-      toast.error(problemNames.length === 1 ? "Corrija o campo destacado." : `Corrija os ${problemNames.length} campos destacados.`);
+      toast.error(
+        problems.paymentMethod ??
+          problems.earlyRelease ??
+          (problemNames.length === 1
+            ? "Corrija o campo destacado."
+            : `Corrija os ${problemNames.length} campos destacados.`),
+      );
       return;
     }
     setErrors({});
+    const effectivePaymentSummary =
+      isEditingStock && editStructuredActive
+        ? summarizeContractPayments(editSelectedPayments)
+        : paymentMethod || "Histórico";
     const vehicleLabel = isHistorical ? `${brand} ${model}` : selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}` : "Veículo selecionado";
-    const buyerLabel = isNewCustomer ? customerName.trim() || "sem cliente" : pickedCustomer?.name ?? "cliente selecionado";
+    const buyerLabel = isNewCustomer ? customerName.trim() || "sem cliente" : customerName.trim() || pickedCustomer?.name || "cliente selecionado";
     const confirmed = await confirmAction({
       title: `${isEditing ? "Salvar" : "Registrar"} venda?`,
       description: [
         `${vehicleLabel} por ${formatCurrencyBRL(amount)}`,
         `Cliente: ${buyerLabel}`,
-        `Pagamento: ${paymentMethod || "Histórico"}`,
+        `Pagamento: ${effectivePaymentSummary}`,
         `Data: ${saleDate ? formatDate(new Date(`${saleDate}T12:00:00`)) : "hoje"}`,
       ].join(" · ") + `.${amount < 1000 ? " Valor abaixo de R$ 1.000: confira se é o valor completo da venda." : ""}${!isEditing && !isHistorical ? " Esta venda não gera contrato; use “Iniciar venda” para gerar o contrato." : ""}`,
       confirmLabel: isEditing ? "Salvar venda" : "Registrar venda",
@@ -791,6 +1193,40 @@ export function SalesManager({
     });
     if (!confirmed) return;
     const formData = new FormData(form);
+    if (isEditingStock) {
+      if (editStructuredActive) {
+        formData.set("payments", JSON.stringify(editSelectedPayments));
+        formData.set("paymentMethod", effectivePaymentSummary);
+        const earlyPayload = buildEarlyReleasePayload(
+          editEarlyReleaseDraft,
+          amount,
+          editSelectedPayments,
+        );
+        if (earlyPayload) {
+          formData.set("earlyRelease", JSON.stringify(earlyPayload));
+        } else {
+          formData.delete("earlyRelease");
+        }
+      } else {
+        formData.delete("payments");
+        formData.delete("earlyRelease");
+        formData.set("paymentMethod", paymentMethod);
+      }
+      if (editVehicleMissingPlate) {
+        formData.set("plate", normalizePlate(plate));
+      } else {
+        formData.delete("plate");
+      }
+      formData.set("chassis", editChassis);
+      formData.set("renavam", editRenavam);
+      if (!isNewCustomer || customerName.trim() || phone.trim()) {
+        formData.set("customerName", customerName);
+        formData.set("customerPhone", phone);
+        formData.set("customerCpf", editCustomerCpf);
+        formData.set("customerRg", editCustomerRg);
+        formData.set("customerAddress", editCustomerAddress);
+      }
+    }
 
     startTransition(async () => {
       const result = isEditing
@@ -956,35 +1392,96 @@ export function SalesManager({
                     </Field>
                   </>
                 ) : (
-                  <Field
-                    label="Veículo vendido"
-                    required
-                    error={errors.vehicleId}
-                    className="sm:col-span-2"
-                    as="div"
-                  >
-                    <SearchSelect
-                      name="vehicleId"
-                      value={vehicleId}
-                      selectedLabel={
-                        pickedVehicle ? vehicleOptionLabel(pickedVehicle) : ""
-                      }
-                      enabled={open && !isHistorical}
-                      placeholder="Busque por marca, modelo ou placa"
-                      emptyText="Nenhum veículo sem venda"
-                      loadOptions={loadVehicleOptions}
-                      onChange={(id, item) => {
-                        setVehicleId(id);
-                        if (item) {
-                          setDirty(true);
-                          setPickedVehicle(item);
-                          setPrice(moneyInput(item.price));
-                        } else {
-                          setPickedVehicle(null);
+                  <>
+                    <Field
+                      label="Veículo vendido"
+                      required
+                      error={errors.vehicleId}
+                      className="sm:col-span-2"
+                      as="div"
+                    >
+                      <SearchSelect
+                        name="vehicleId"
+                        value={vehicleId}
+                        selectedLabel={
+                          pickedVehicle ? vehicleOptionLabel(pickedVehicle) : ""
                         }
-                      }}
-                    />
-                  </Field>
+                        enabled={open && !isHistorical}
+                        placeholder="Busque por marca, modelo ou placa"
+                        emptyText="Nenhum veículo sem venda"
+                        loadOptions={loadVehicleOptions}
+                        onChange={(id, item) => {
+                          setVehicleId(id);
+                          if (item) {
+                            setDirty(true);
+                            setPickedVehicle(item);
+                            setPrice(moneyInput(item.price));
+                            setPlate(item.plate ? formatPlateDisplay(item.plate) : "");
+                            setEditChassis(item.chassis ?? "");
+                            setEditRenavam(item.renavam ?? "");
+                          } else {
+                            setPickedVehicle(null);
+                          }
+                        }}
+                      />
+                    </Field>
+                    {isEditingStock ? (
+                      <div
+                        className={
+                          editVehicleMissingPlate
+                            ? "grid gap-3 sm:col-span-2 sm:grid-cols-3"
+                            : "grid gap-3 sm:col-span-2 sm:grid-cols-2"
+                        }
+                      >
+                        {editVehicleMissingPlate ? (
+                          <Field
+                            label="Placa do veículo"
+                            required
+                            error={errors.plate}
+                            hint="Obrigatória neste carro sem placa cadastrada. Também será salva no cadastro."
+                          >
+                            <input
+                              name="plate"
+                              data-sale-field="plate"
+                              maxLength={8}
+                              value={formatPlateInput(plate)}
+                              onChange={(event) => {
+                                setPlate(formatPlateInput(event.target.value));
+                                setDirty(true);
+                              }}
+                              placeholder="ABC1D23 ou ABC-1234"
+                              className={inputClass}
+                              autoComplete="off"
+                            />
+                          </Field>
+                        ) : null}
+                        <Field label="Chassi" error={errors.chassis}>
+                          <input
+                            name="chassis"
+                            value={editChassis}
+                            onChange={(event) => {
+                              setEditChassis(event.target.value);
+                              setDirty(true);
+                            }}
+                            className={inputClass}
+                            autoComplete="off"
+                          />
+                        </Field>
+                        <Field label="RENAVAM" error={errors.renavam}>
+                          <input
+                            name="renavam"
+                            value={editRenavam}
+                            onChange={(event) => {
+                              setEditRenavam(event.target.value);
+                              setDirty(true);
+                            }}
+                            className={inputClass}
+                            autoComplete="off"
+                          />
+                        </Field>
+                      </div>
+                    ) : null}
+                  </>
                 )}
 
                 <Field
@@ -1016,6 +1513,7 @@ export function SalesManager({
                 <Field
                   label="Cliente"
                   hint="Opcional — busque pelo nome ou deixe em sem cliente."
+                  error={errors.customerId}
                   as="div"
                 >
                   <SearchSelect
@@ -1038,49 +1536,114 @@ export function SalesManager({
                           item.name !== "Não informado" ? item.name : "",
                         );
                         setPhone(item.phone ? formatPhoneBR(item.phone) : "");
+                        setEditCustomerCpf(item.cpf ? formatCpfBR(item.cpf) : "");
+                        setEditCustomerRg(item.rg ?? "");
+                        setEditCustomerAddress(item.address ?? "");
                       } else {
                         setCustomerName("");
                         setPhone("");
+                        setEditCustomerCpf("");
+                        setEditCustomerRg("");
+                        setEditCustomerAddress("");
                       }
                     }}
                   />
                 </Field>
 
-                <Field
-                  label="Forma de pagamento"
-                  required={!isHistorical}
-                  error={errors.paymentMethod}
-                  hint={
-                    isHistorical
-                      ? "Opcional — se vazio, fica como Histórico."
-                      : undefined
-                  }
-                >
-                  <select
-                    key={`payment-${source}-${editingId ?? "new"}`}
-                    name="paymentMethod"
-                    className={inputClass}
-                    value={paymentMethod}
-                    onChange={(event) => setPaymentMethod(event.target.value)}
-                  >
-                    <option value="">
-                      {isHistorical ? "Histórico (padrão)" : "Selecione"}
-                    </option>
-                    {PAYMENT_METHODS.map((method) => (
-                      <option key={method} value={method}>
-                        {method}
-                      </option>
-                    ))}
-                    {paymentMethod &&
-                    !(PAYMENT_METHODS as readonly string[]).includes(
-                      paymentMethod,
-                    ) ? (
-                      <option value={paymentMethod}>{paymentMethod}</option>
+                {isEditingStock ? (
+                  <div className="space-y-2 rounded border border-white/15 bg-asphalt/30 p-3 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-display text-xs font-semibold uppercase tracking-wider text-cream/85">
+                        Forma de pagamento
+                      </span>
+                      {editCtxLoading ? (
+                        <span className="text-xs text-muted">
+                          Carregando formas salvas…
+                        </span>
+                      ) : null}
+                    </div>
+                    <SalePaymentEditor
+                      payments={editPayments}
+                      selectedPayments={editSelectedPayments}
+                      signal={editSignal}
+                      paymentTotal={editPaymentTotal}
+                      totalNumber={editTotalNumber}
+                      hasReservedSignal={Boolean(editLockedSignal)}
+                      lockedSignal={editLockedSignal}
+                      lockedPromissory={editLockedPromissory}
+                      disabled={isPending || editCtxLoading}
+                      legacyNotice={
+                        !editCtxLoading && !editStructuredActive
+                          ? `Pagamento atual (registro anterior): ${paymentMethod || "Não informado"}. Selecione uma ou mais formas abaixo para editar no modo dividido ou mantenha assim para alterar apenas os demais campos.`
+                          : null
+                      }
+                      moneyField={editMoneyField}
+                      onToggle={toggleEditPayment}
+                      updatePayment={updateEditPayment}
+                      onUseRemaining={useRemainingForEditPayment}
+                    />
+                    {errors.paymentMethod ? (
+                      <p role="alert" className="text-xs text-red-400">
+                        {errors.paymentMethod}
+                      </p>
                     ) : null}
-                  </select>
-                </Field>
+                    <SaleEarlyReleaseSection
+                      draft={editEarlyReleaseDraft}
+                      totalNumber={editTotalNumber}
+                      selectedPayments={editSelectedPayments}
+                      defaultReleaseDate={saleDate}
+                      disabled={isPending || editCtxLoading}
+                      onChange={(next) => {
+                        setEditEarlyReleaseDraft(next);
+                        setDirty(true);
+                      }}
+                      onUpdateCreditLetterTotal={(totalLetterAmount) =>
+                        updateEditPayment("carta_credito", { totalLetterAmount })
+                      }
+                    />
+                    {errors.earlyRelease ? (
+                      <p role="alert" className="text-xs text-red-400">
+                        {errors.earlyRelease}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Field
+                    label="Forma de pagamento"
+                    required={!isHistorical}
+                    error={errors.paymentMethod}
+                    hint={
+                      isHistorical
+                        ? "Opcional — se vazio, fica como Histórico."
+                        : undefined
+                    }
+                  >
+                    <select
+                      key={`payment-${source}-${editingId ?? "new"}`}
+                      name="paymentMethod"
+                      className={inputClass}
+                      value={paymentMethod}
+                      onChange={(event) => setPaymentMethod(event.target.value)}
+                    >
+                      <option value="">
+                        {isHistorical ? "Histórico (padrão)" : "Selecione"}
+                      </option>
+                      {PAYMENT_METHODS.map((method) => (
+                        <option key={method} value={method}>
+                          {method}
+                        </option>
+                      ))}
+                      {paymentMethod &&
+                      !(PAYMENT_METHODS as readonly string[]).includes(
+                        paymentMethod,
+                      ) ? (
+                        <option value={paymentMethod}>{paymentMethod}</option>
+                      ) : null}
+                    </select>
+                  </Field>
+                )}
 
-                {isNewCustomer ? (
+                {isNewCustomer || (isEditingStock && pickedCustomer) ? (
                   <>
                     <Field label="Nome do cliente" error={errors.customerName}>
                       <input
@@ -1089,7 +1652,7 @@ export function SalesManager({
                         onChange={(event) =>
                           setCustomerName(event.target.value)
                         }
-                        placeholder="Opcional"
+                        placeholder={isNewCustomer ? "Opcional" : ""}
                         className={inputClass}
                       />
                     </Field>
@@ -1104,10 +1667,54 @@ export function SalesManager({
                         onChange={(event) =>
                           setPhone(formatPhoneBR(event.target.value))
                         }
-                        placeholder="Opcional"
+                        placeholder={isNewCustomer ? "Opcional" : ""}
                         className={inputClass}
                       />
                     </Field>
+                    {isEditingStock ? (
+                      <>
+                        <Field label="CPF" error={errors.customerCpf}>
+                          <input
+                            name="customerCpf"
+                            inputMode="numeric"
+                            value={editCustomerCpf}
+                            onChange={(event) => {
+                              setEditCustomerCpf(formatCpfBR(event.target.value));
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="RG" error={errors.customerRg}>
+                          <input
+                            name="customerRg"
+                            value={editCustomerRg}
+                            onChange={(event) => {
+                              setEditCustomerRg(event.target.value);
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field
+                          label="Endereço do comprador"
+                          className="sm:col-span-2"
+                        >
+                          <input
+                            name="customerAddress"
+                            value={editCustomerAddress}
+                            onChange={(event) => {
+                              setEditCustomerAddress(event.target.value);
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
 
@@ -1115,6 +1722,7 @@ export function SalesManager({
                   <input
                     type="date"
                     name="saleDate"
+                    max={todayInputValue()}
                     value={saleDate}
                     onChange={(event) => setSaleDate(event.target.value)}
                     className={inputClass}
@@ -1155,10 +1763,19 @@ export function SalesManager({
                 </Field>
               </div>
 
-              <Field label="Observações">
+              <Field
+                label={isEditingStock ? "Observações da negociação" : "Observações"}
+                error={errors.notes}
+                hint={
+                  isEditingStock
+                    ? "Sai no contrato (cláusula de condições adicionais) e no recibo. Metadados de vendedor/comissão não vão para o PDF."
+                    : undefined
+                }
+              >
                 <textarea
                   name="notes"
                   rows={3}
+                  maxLength={3000}
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Detalhes da negociação, entrada, troca, prazos..."

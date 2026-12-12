@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   await db.vehicle.deleteMany({ where: { id: vehicleId } });
   await db.customer.upsert({ where: { id: customerId }, create: { id: customerId, name: "Cliente Comercial E2E", phone: "27999990000", cpf: "11144477735" }, update: { cpf: "11144477735" } });
   await db.admin.upsert({ where: { email: "comercial@local.test" }, create: { name: "Teste local", email: "comercial@local.test", passwordHash: await bcrypt.hash("comercial-local-123", 4) }, update: {} });
-  await db.vehicle.create({ data: { id: vehicleId, brand: "Honda", model: "Civic Comercial E2E", year: 2020, yearModel: 2020, km: 50000, price: 60000, purchasePrice: 50000, fuel: "Flex", transmission: "Automático", createdAt: new Date(Date.now() - 100 * 86400000) } });
+  await db.vehicle.create({ data: { id: vehicleId, brand: "Honda", model: "Civic Comercial E2E", year: 2020, yearModel: 2020, km: 50000, price: 60000, purchasePrice: 50000, fuel: "Flex", transmission: "Automático", plate: "ABC1D23", createdAt: new Date(Date.now() - 100 * 86400000) } });
 });
 test.afterAll(async () => {
   await db.sale.deleteMany({ where: { vehicleId } });
@@ -125,7 +125,7 @@ test.describe("fluxo único de venda", () => {
     await db.vehicle.deleteMany({ where: { id: flowVehicleId } });
     await db.customer.upsert({ where: { id: duplicateCpfCustomerId }, create: { id: duplicateCpfCustomerId, name: "CPF já cadastrado", phone: "27999990001", cpf: "52998224725" }, update: { cpf: "52998224725" } });
     await db.customer.upsert({ where: { id: correctedCustomerId }, create: { id: correctedCustomerId, name: "Cliente antes E2E", phone: "27988887776" }, update: { name: "Cliente antes E2E", phone: "27988887776", address: null } });
-    await db.vehicle.create({ data: { id: flowVehicleId, brand: "Toyota", model: "Corolla Fluxo E2E", year: 2021, yearModel: 2021, km: 30000, price: 60000, fuel: "Flex", transmission: "Automático", chassis: "9BWZZZ377VT004251", renavam: "12345678901" } });
+    await db.vehicle.create({ data: { id: flowVehicleId, brand: "Toyota", model: "Corolla Fluxo E2E", year: 2021, yearModel: 2021, km: 30000, price: 60000, fuel: "Flex", transmission: "Automático", plate: "ABC1D23", chassis: "9BWZZZ377VT004251", renavam: "12345678901" } });
   });
   test.afterEach(async () => {
     await db.sale.deleteMany({ where: { vehicleId: flowVehicleId } });

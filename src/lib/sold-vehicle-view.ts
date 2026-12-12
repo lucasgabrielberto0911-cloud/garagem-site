@@ -1,6 +1,6 @@
 import { localDateInput } from "./admin-date";
 import { formatAdminMoney } from "./admin-money";
-import type { ContractPaymentItem } from "./admin-commercial";
+import type { ContractPaymentItem, EarlyReleaseConditions } from "./admin-commercial";
 import { formatCartaCreditoPhrase, parseContractPaymentsJson } from "./admin-commercial";
 import { formatPlateDisplay } from "./format";
 import {
@@ -27,6 +27,7 @@ export type SoldCommercialDoc = {
   conditions?: string;
   signal?: { amount?: number; receiptId?: string; date?: string };
   payments?: ContractPaymentItem[];
+  earlyRelease?: EarlyReleaseConditions;
 };
 
 export type SaleContractMatchInput = {

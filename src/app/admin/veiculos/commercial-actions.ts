@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseAndValidateEarlyRelease, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateCartaCreditoTotalAmount, validateReissueFinancingPayment } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -17,6 +17,8 @@ import { completeCustomerFields } from "@/lib/admin-customer-complete";
 import { PROMISSORY_COMPAT_OMIT } from "@/lib/promissory-notes";
 import { expireReservations } from "@/lib/reservations";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
+import { resolveSaleVehiclePlate } from "@/lib/sale-flow";
+import { extractPublicSaleNotes } from "@/lib/sales-goals";
 import { normalizePromissoryNoteIds } from "@/lib/sold-vehicle-view";
 
 class CommercialError extends Error {}
@@ -133,6 +135,12 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         const amount = money("amount");
         const ids = parseVehicleCustomerIds({ chassis: text("chassis"), renavam: text("renavam"), rg: text("rg") });
         if (ids.error) throw new CommercialError(ids.error);
+        const resolvedPlate = resolveSaleVehiclePlate(
+          vehicle.plate,
+          form.has("plate") ? text("plate") : "",
+          { required: kind === "contrato" },
+        );
+        if (!resolvedPlate.ok) throw new CommercialError(resolvedPlate.message);
         // Campo ausente mantém o cadastro; campo enviado vazio remove o valor.
         const chassis = resolveIdField(form.has("chassis"), ids.chassis, vehicle.chassis);
         const renavam = resolveIdField(form.has("renavam"), ids.renavam, vehicle.renavam);
@@ -204,6 +212,13 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               if (adminText.length < 2) {
                 throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
               }
+              if (obj.totalLetterAmount !== undefined && obj.totalLetterAmount !== null) {
+                const totalLetterErr = validateCartaCreditoTotalAmount({
+                  amount: amountNum,
+                  totalLetterAmount: Number(obj.totalLetterAmount),
+                });
+                if (totalLetterErr) throw new CommercialError(totalLetterErr);
+              }
             }
             if (obj.method === "financiamento") {
               const finError = validateReissueFinancingPayment(
@@ -225,6 +240,25 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
           }
         }
         const parsedPayments = isContract ? parseContractPaymentsJson(rawPaymentsText) : undefined;
+        let earlyReleaseSnapshot = undefined;
+        if (isContract && form.has("earlyRelease")) {
+          const earlyRawText = text("earlyRelease");
+          if (earlyRawText) {
+            let earlyDecoded: unknown;
+            try {
+              earlyDecoded = JSON.parse(earlyRawText);
+            } catch {
+              earlyDecoded = "invalid";
+            }
+            const earlyCheck = parseAndValidateEarlyRelease(
+              earlyDecoded,
+              amount,
+              parsedPayments ?? [],
+            );
+            if (!earlyCheck.ok) throw new CommercialError(earlyCheck.message);
+            earlyReleaseSnapshot = earlyCheck.value;
+          }
+        }
         const promissoryItem = parsedPayments?.find((payment) => payment.method === "promissoria");
         if (promissoryItem) {
           if (kind !== "contrato" || !vehicle.sale) {
@@ -260,7 +294,11 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         if (!paymentText && parsedPayments) {
           paymentText = summarizeContractPayments(parsedPayments);
         }
-        if (!amount || !paymentText || paymentText.length > 200 || text("conditions").length > 3000) throw new CommercialError("Informe valor positivo, forma de pagamento e condições de até 3.000 caracteres.");
+        const rawConditionsInput = form.has("conditions")
+          ? text("conditions")
+          : extractPublicSaleNotes(vehicle.sale?.notes);
+        const publicConditions = extractPublicSaleNotes(rawConditionsInput);
+        if (!amount || !paymentText || paymentText.length > 200 || publicConditions.length > 3000) throw new CommercialError("Informe valor positivo, forma de pagamento e condições de até 3.000 caracteres.");
         // Vendido só recebe contrato da própria venda (mesmo cliente, ou venda sem cliente vinculado).
         if (isContract && vehicle.status === "vendido" && !(vehicle.sale && (!vehicle.sale.customerId || vehicle.sale.customerId === customer.id))) throw new CommercialError("Veículo vendido só recebe contrato do cliente da venda.");
         if (isContract && vehicle.sale && Math.round(amount * 100) !== Math.round(vehicle.sale.salePrice * 100)) throw new CommercialError("O valor do contrato deve ser igual ao valor da venda. Edite a venda em Vendas antes de emitir outro valor.");
@@ -333,8 +371,17 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
 
         // Dados informados no contrato voltam ao cadastro, para o próximo documento sair pré-preenchido.
         if (isContract) {
+          const vehicleUpdate: { chassis?: string | null; renavam?: string | null; plate?: string; plateEnd?: string | null } = {};
           if (chassis !== (vehicle.chassis ?? "") || renavam !== (vehicle.renavam ?? "")) {
-            await tx.vehicle.update({ where: { id: vehicleId }, data: { chassis: chassis || null, renavam: renavam || null } });
+            vehicleUpdate.chassis = chassis || null;
+            vehicleUpdate.renavam = renavam || null;
+          }
+          if (resolvedPlate.shouldSaveOnVehicle) {
+            vehicleUpdate.plate = resolvedPlate.plate;
+            vehicleUpdate.plateEnd = resolvedPlate.plateEnd;
+          }
+          if (Object.keys(vehicleUpdate).length > 0) {
+            await tx.vehicle.update({ where: { id: vehicleId }, data: vehicleUpdate });
           }
           if (rg !== (customer.rg ?? "")) await tx.customer.update({ where: { id: customer.id }, data: { rg: rg || null } });
         }
@@ -350,6 +397,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               downPayment: downPayment && downPayment > 0 ? downPayment : undefined,
               financed: financed && financed > 0 ? financed : undefined,
               payments: parsedPayments,
+              ...(earlyReleaseSnapshot ? { earlyRelease: earlyReleaseSnapshot } : {}),
               customer: customer.name,
               customerId: customer.id,
               cpf: customer.cpf ?? "",
@@ -364,12 +412,15 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               warranty: vehicle.warranty?.trim() || undefined,
               km: vehicle.km,
               total: isContract ? amount : (parseMoneyBR(form.get("price")) ?? parseMoneyBR(form.get("total")) ?? vehicle.price),
-              plate: vehicle.plate ?? "",
+              plate: resolvedPlate.plate,
               amount,
-              conditions: text("conditions"),
+              conditions: publicConditions,
               payment: paymentText.slice(0, 200),
               seller: session.email,
-              date: new Date().toISOString(),
+              date: ((kind === "contrato" || kind === "recibo") && vehicle.sale?.saleDate
+                ? vehicle.sale.saleDate
+                : new Date()
+              ).toISOString(),
               reservationId: reservation?.id ?? signalReservationId,
               saleId: vehicle.sale?.id ?? null,
             },

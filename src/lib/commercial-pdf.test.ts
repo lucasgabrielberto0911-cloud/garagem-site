@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, PDFPage } from "pdf-lib";
+import { businessDay } from "./admin-date";
 import { commercialPdf, preparationPdf, PDF_STORE, type DocumentSnapshot } from "./commercial-pdf";
 import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_LINES, COMPANY_STAMP_WIDTH } from "./company-stamp";
 
@@ -270,7 +271,9 @@ test("recibo e proposta não desenham o carimbo da loja", async () => {
     const drawn: string[] = [];
     const origText = PDFPage.prototype.drawText;
     PDFPage.prototype.drawText = function (text, options) {
-      drawn.push(text);
+      if (!text.startsWith("Contrato de compra e venda · Nº ")) {
+        drawn.push(text);
+      }
       return origText.call(this, text, options);
     };
     try {
@@ -284,4 +287,253 @@ test("recibo e proposta não desenham o carimbo da loja", async () => {
     }
     assert.ok(!fullText.includes("Insc. Est.:"), `${kind} não deve conter Insc. Est.:`);
   }
+});
+
+test("contrato e recibo desenham a placa informada na venda em vez de linha em branco ou Não informada", async () => {
+  const captureText = async (kind: "contrato" | "recibo", plate: string) => {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      if (!text.startsWith("Contrato de compra e venda · Nº ")) {
+        drawn.push(text);
+      }
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          vehicle: "Chevrolet Onix",
+          color: "Prata",
+          chassis: "9BWZZZ377VT004251",
+          renavam: "12345678901",
+          plate,
+          amount: kind === "recibo" ? 5000 : 65000,
+          total: 65000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 65000 }],
+        },
+        `id-placa-${kind}`,
+        7,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    return drawn;
+  };
+
+  const contractWithPlate = await captureText("contrato", "ABC1D23");
+  assert.ok(contractWithPlate.includes("ABC1D23"), "contrato deve exibir placa ABC1D23");
+  assert.ok(!contractWithPlate.includes("__________"), "contrato preenchido não deve desenhar placa em branco");
+
+  const contractBlank = await captureText("contrato", "");
+  assert.ok(contractBlank.includes("__________"), "contrato sem placa no snapshot mantém linha em branco");
+
+  const receiptWithPlate = await captureText("recibo", "ABC1234");
+  assert.ok(receiptWithPlate.includes("ABC1234"), "recibo deve exibir placa na tabela");
+  assert.ok(receiptWithPlate.join(" ").includes("placa ABC1234"), "recibo deve exibir placa na declaração");
+  assert.ok(!receiptWithPlate.includes("Não informada"), "recibo com placa não deve exibir Não informada");
+});
+
+test("observações da venda saem no contrato e no recibo sem metadados internos de vendedor/comissão ou sinal automático", async () => {
+  const capture = async (kind: "contrato" | "recibo", conditions: string) => {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      if (!text.startsWith("Contrato de compra e venda · Nº ")) {
+        drawn.push(text);
+      }
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          plate: "ABC1D23",
+          amount: kind === "recibo" ? 5000 : 65000,
+          total: 65000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 65000 }],
+          conditions,
+        },
+        `id-obs-${kind}`,
+        9,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    return drawn.join(" ");
+  };
+
+  const dirtyNotes = [
+    "Veículo será entregue com revisão feita e laudo aprovado.",
+    "[vendedor: Vendedor Ficticio | comissao: 1200]",
+    "Sinal recebido: R$ 5000.00 (incluído no total da venda).",
+  ].join("\n");
+
+  const contractText = await capture("contrato", dirtyNotes);
+  assert.ok(contractText.includes("DAS CONDIÇÕES ADICIONAIS"));
+  assert.ok(contractText.includes("Veículo será entregue com revisão feita e laudo aprovado."));
+  assert.ok(!contractText.includes("[vendedor:"));
+  assert.ok(!contractText.includes("comissao:"));
+  assert.ok(!contractText.includes("incluído no total da venda"));
+
+  const receiptText = await capture("recibo", dirtyNotes);
+  assert.ok(receiptText.includes("Observações: Veículo será entregue com revisão feita e laudo aprovado."));
+  assert.ok(!receiptText.includes("[vendedor:"));
+  assert.ok(!receiptText.includes("comissao:"));
+  assert.ok(!receiptText.includes("incluído no total da venda"));
+});
+
+test("data da venda escolhida aparece no contrato e no recibo sem deslocamento de fuso", async () => {
+  const chosenDate = businessDay("2026-12-09").toISOString();
+  for (const kind of ["contrato", "recibo"] as const) {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      if (!text.startsWith("Contrato de compra e venda · Nº ")) {
+        drawn.push(text);
+      }
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          plate: "ABC1D23",
+          date: chosenDate,
+          amount: kind === "recibo" ? 5000 : 67000,
+          total: 67000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 67000 }],
+        },
+        `id-data-${kind}`,
+        11,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    const text = drawn.join(" ");
+    assert.ok(text.includes("Emitido em 09/12/2026"), `${kind} deve mostrar 09/12/2026 no cabeçalho`);
+    assert.ok(!text.includes("às 12:00"), `${kind} não deve inventar horário 12:00 para data civil`);
+    assert.ok(text.includes("9 de dezembro de 2026"), `${kind} deve mostrar 9 de dezembro de 2026 antes das assinaturas`);
+    assert.ok(!text.includes("8 de dezembro de 2026"), `${kind} não pode deslocar para dia anterior por UTC`);
+  }
+});
+
+test("contrato traz Cláusula 3 com ressalva de condições adicionais, § da Cláusula 2 genérico e numeração correta em todas as combinações", async () => {
+  const captureContract = async (patch: Partial<DocumentSnapshot>) => {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      if (!text.startsWith("Contrato de compra e venda · Nº ")) {
+        drawn.push(text);
+      }
+      return origText.call(this, text, options);
+    };
+    let pageCount = 0;
+    try {
+      const bytes = await commercialPdf(
+        "contrato",
+        {
+          ...base,
+          plate: "ABC1D23",
+          amount: 67000,
+          total: 67000,
+          date: businessDay("2026-12-09").toISOString(),
+          payment: "À vista/PIX (R$ 29.000,00) + Carta de crédito (R$ 38.000,00)",
+          payments: [
+            { method: "pix", amount: 29000 },
+            {
+              method: "carta_credito",
+              amount: 38000,
+              totalLetterAmount: 70000,
+              administrator: "Banco Exemplo",
+              expectedDate: "2026-12-14",
+            },
+          ],
+          ...patch,
+        },
+        "id-clausulas",
+        15,
+      );
+      pageCount = (await PDFDocument.load(bytes)).getPageCount();
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    return { text: drawn.join(" "), pageCount };
+  };
+
+  // 1) Sem sinal e sem liberação/condições -> Cláusula 8ª Do foro; sem liberação antecipada
+  const plain = await captureContract({ conditions: "", earlyRelease: undefined, signal: undefined });
+  assert.ok(plain.text.includes("salvo se houver condições adicionais neste contrato"));
+  assert.ok(plain.text.includes("§ 1º Em caso de pagamento complementar por financiamento, carta de crédito de consórcio"));
+  assert.ok(!plain.text.includes("§ 2º"));
+  assert.ok(!plain.text.includes("liberação e entrega antecipada"));
+  assert.ok(!plain.text.includes("DAS CONDIÇÕES ADICIONAIS"));
+  assert.ok(plain.text.includes("CLÁUSULA 8ª — DO FORO"));
+  assert.ok(plain.pageCount <= 4, `número de páginas razoável (recebido ${plain.pageCount})`);
+
+  // 2) Sem sinal + liberação antecipada (exemplo fictício do Lucas) + observação extra -> 8ª Condições, 9ª Foro
+  const earlyWithObs = await captureContract({
+    conditions: "Veículo entregue com chave reserva e manual.",
+    earlyRelease: {
+      releaseDate: "2026-12-09",
+      paidAmount: 29000,
+      remainingAmount: 38000,
+      retainCrvUntilSettlement: true,
+      fallbackDays: 5,
+      creditLetter: {
+        totalAmount: 70000,
+        usedAmount: 38000,
+        administrator: "Banco Exemplo",
+        expectedDate: "2026-12-14",
+      },
+    },
+  });
+  assert.ok(earlyWithObs.text.includes("CLÁUSULA 8ª — DAS CONDIÇÕES ADICIONAIS"));
+  assert.ok(earlyWithObs.text.includes("CLÁUSULA 9ª — DO FORO"));
+  assert.ok(earlyWithObs.text.includes("entrega antecipada do veículo"));
+  assert.ok(earlyWithObs.text.includes("09/12/2026"));
+  assert.ok(earlyWithObs.text.includes("R$ 29.000,00"));
+  assert.ok(earlyWithObs.text.includes("R$ 38.000,00"));
+  assert.ok(earlyWithObs.text.includes("R$ 70.000,00"));
+  assert.ok(earlyWithObs.text.includes("Banco Exemplo"));
+  assert.ok(earlyWithObs.text.includes("14/12/2026"));
+  assert.ok(earlyWithObs.text.includes("CRV/ATPV-e"));
+  assert.ok(earlyWithObs.text.includes("prazo de 5 dias"));
+  assert.ok(earlyWithObs.text.includes("Veículo entregue com chave reserva e manual."));
+  assert.ok(earlyWithObs.pageCount <= 4, `páginas razoáveis com liberação antecipada (${earlyWithObs.pageCount})`);
+
+  // 3) Com sinal e sem condições/liberação -> § 1º + § 2º, 8ª Desistência/sinal, 9ª Foro
+  const withSignalOnly = await captureContract({
+    signal: { amount: 5000, receiptId: "3" },
+    conditions: "",
+    earlyRelease: undefined,
+  });
+  assert.ok(withSignalOnly.text.includes("§ 1º O sinal tem natureza de garantia"));
+  assert.ok(withSignalOnly.text.includes("§ 2º Em caso de pagamento complementar por financiamento, carta de crédito de consórcio"));
+  assert.ok(withSignalOnly.text.includes("CLÁUSULA 8ª — DA DESISTÊNCIA E DO SINAL"));
+  assert.ok(withSignalOnly.text.includes("CLÁUSULA 9ª — DO FORO"));
+  assert.ok(!withSignalOnly.text.includes("CLÁUSULA 10ª"));
+
+  // 4) Com sinal + liberação antecipada (sem prazo fixo em dias) -> 8ª Desistência/sinal, 9ª Condições, 10ª Foro
+  const withSignalAndEarly = await captureContract({
+    signal: { amount: 5000, receiptId: "3" },
+    conditions: "",
+    earlyRelease: {
+      releaseDate: "2026-12-09",
+      paidAmount: 29000,
+      remainingAmount: 38000,
+      retainCrvUntilSettlement: false,
+    },
+  });
+  assert.ok(withSignalAndEarly.text.includes("CLÁUSULA 8ª — DA DESISTÊNCIA E DO SINAL"));
+  assert.ok(withSignalAndEarly.text.includes("CLÁUSULA 9ª — DAS CONDIÇÕES ADICIONAIS"));
+  assert.ok(withSignalAndEarly.text.includes("CLÁUSULA 10ª — DO FORO"));
+  assert.ok(!withSignalAndEarly.text.includes("permanecerão retidos em poder da VENDEDORA"));
+  assert.ok(withSignalAndEarly.text.includes("ajustar imediatamente outra forma de quitação"));
 });
