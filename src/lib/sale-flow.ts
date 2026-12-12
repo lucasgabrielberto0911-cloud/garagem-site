@@ -37,7 +37,8 @@ export function parseSaleFlowInput(raw: string): SaleFlowParseResult {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return fail("Dados da venda inválidos.");
   const input = payload as SaleFlowPayload;
   const vehicleId = typeof input.vehicleId === "string" ? input.vehicleId : "";
-  const paymentCheck = validatePayments(vehicleId, input.total, input.payments);
+  if (!vehicleId) return fail("A soma dos pagamentos deve ser igual ao valor negociado.");
+  const paymentCheck = validateSalePayments(input.total, input.payments);
   if (!paymentCheck.ok) return paymentCheck;
   const { total, payments } = paymentCheck;
   const customerId = typeof input.customerId === "string" ? input.customerId : "";
@@ -105,14 +106,18 @@ export function resolveSaleVehiclePlate(
   };
 }
 
-function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInput: unknown): { ok: true; total: number; payments: ContractPaymentItem[] } | { ok: false; message: string } {
+/** Valida total e formas de pagamento com as mesmas regras da criação (usado em finalizeSaleFlow e updateSale). */
+export function validateSalePayments(
+  rawTotalInput: unknown,
+  paymentsInput: unknown,
+): { ok: true; total: number; payments: ContractPaymentItem[] } | { ok: false; message: string } {
   const rawTotal = Number(rawTotalInput);
   const total = Math.round(rawTotal * 100) / 100;
   if (hasInvalidCartaCreditoDate(paymentsInput)) {
     return fail("Carta de crédito: informe uma data prevista de liberação válida.");
   }
   const parsedPayments = (() => { try { return parseContractPaymentsJson(JSON.stringify(paymentsInput ?? [])); } catch { return undefined; } })();
-  if (!vehicleId || !Number.isFinite(rawTotal) || Math.abs(rawTotal - total) > 0.000001 || !Number.isSafeInteger(Math.round(total * 100)) || total <= 0 || !parsedPayments?.length || Math.abs(sumContractPayments(parsedPayments) - total) > 0.001) return fail("A soma dos pagamentos deve ser igual ao valor negociado.");
+  if (!Number.isFinite(rawTotal) || Math.abs(rawTotal - total) > 0.000001 || !Number.isSafeInteger(Math.round(total * 100)) || total <= 0 || !parsedPayments?.length || Math.abs(sumContractPayments(parsedPayments) - total) > 0.001) return fail("A soma dos pagamentos deve ser igual ao valor negociado.");
   const payments = parsedPayments;
   if (new Set(payments.map((payment) => payment.method)).size !== payments.length) return fail("Selecione cada forma de pagamento uma única vez.");
   for (const payment of payments) {
@@ -132,6 +137,68 @@ function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInp
     if (payment.amount <= 0) return fail("Complete os campos da forma de pagamento selecionada.");
   }
   return { ok: true, total, payments };
+}
+
+/**
+ * Valida preservação de sinal de reserva/recibo e de promissórias vinculadas na edição de venda.
+ * Impede remover, alterar ou duplicar itens protegidos.
+ */
+export function validateSaleEditProtections(input: {
+  total: number;
+  payments: ContractPaymentItem[];
+  lockedSignalAmount?: number | null;
+  linkedPromissoryNoteIds?: string[];
+  linkedPromissoryTotal?: number;
+}): { ok: true } | { ok: false; message: string } {
+  const signalItem = input.payments.find((p) => p.method === "sinal");
+  const lockedSignal = input.lockedSignalAmount && input.lockedSignalAmount > 0
+    ? Math.round(input.lockedSignalAmount * 100) / 100
+    : 0;
+
+  if (lockedSignal > 0) {
+    if (!signalItem || Math.abs(signalItem.amount - lockedSignal) > 0.01) {
+      return fail(
+        `O sinal desta venda já está vinculado a reserva ou recibo emitido e deve permanecer em R$ ${lockedSignal.toFixed(2).replace(".", ",")}.`,
+      );
+    }
+  }
+  if (signalItem && (signalItem.amount <= 0 || signalExceedsTotal(signalItem.amount, input.total))) {
+    return fail("O sinal deve ser positivo e não pode superar o total negociado.");
+  }
+
+  const linkedIds = [...new Set((input.linkedPromissoryNoteIds ?? []).filter(Boolean))].sort();
+  const promissoryItem = input.payments.find((p) => p.method === "promissoria");
+
+  if (linkedIds.length > 0) {
+    if (!promissoryItem) {
+      return fail(
+        "Esta venda possui promissórias vinculadas e elas não podem ser removidas na edição.",
+      );
+    }
+    const sentIds = [...new Set(promissoryItem.noteIds ?? [])].sort();
+    const sameIds =
+      sentIds.length === linkedIds.length &&
+      sentIds.every((id, index) => id === linkedIds[index]);
+    if (!sameIds) {
+      return fail(
+        "As promissórias vinculadas a esta venda não podem ser alteradas ou duplicadas na edição.",
+      );
+    }
+    if (
+      typeof input.linkedPromissoryTotal === "number" &&
+      Math.abs(promissoryItem.amount - input.linkedPromissoryTotal) > 0.01
+    ) {
+      return fail(
+        "O valor das promissórias vinculadas não pode ser alterado na edição da venda.",
+      );
+    }
+  } else if (promissoryItem) {
+    return fail(
+      "Não é possível adicionar novas promissórias na edição da venda. Gerencie notas na aba Promissórias.",
+    );
+  }
+
+  return { ok: true };
 }
 
 type Tx = Prisma.TransactionClient;

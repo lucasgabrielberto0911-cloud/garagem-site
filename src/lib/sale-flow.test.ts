@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSaleFlowInput, resolveBuyer, resolveSaleVehiclePlate, resolveSignal } from "./sale-flow";
+import {
+  parseSaleFlowInput,
+  resolveBuyer,
+  resolveSaleVehiclePlate,
+  resolveSignal,
+  validateSaleEditProtections,
+  validateSalePayments,
+} from "./sale-flow";
 
 const base = {
   vehicleId: "v1", total: 50000, payments: [{ method: "pix", amount: 50000 }],
@@ -212,4 +219,132 @@ test("resolveBuyer: usa o cliente da reserva quando nada foi escolhido", async (
   const { tx } = fakeTx({ byId: { id: "c1", cpf: null, rg: null, address: null } });
   const c = await resolveBuyer(tx, { ...buyer, customerId: "", customerName: "", customerPhone: "", hasReservation: true, reservationCustomerId: "c1" });
   assert.equal(c.id, "c1");
+});
+
+test("validateSalePayments aplica as mesmas validações da criação na edição (soma, carta, financiamento, troca, cartão)", () => {
+  assert.equal(
+    validateSalePayments(67000, [
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 38000, administrator: "Banco Exemplo", expectedDate: "2026-12-14" },
+    ]).ok,
+    true,
+  );
+  // Soma não fecha
+  const mismatch = validateSalePayments(67000, [
+    { method: "pix", amount: 29000 },
+    { method: "carta_credito", amount: 37000, administrator: "Banco Exemplo" },
+  ]);
+  assert.equal(mismatch.ok, false);
+  // Carta de crédito sem administradora
+  const noAdmin = validateSalePayments(67000, [
+    { method: "pix", amount: 29000 },
+    { method: "carta_credito", amount: 38000, administrator: "A" },
+  ]);
+  assert.equal(noAdmin.ok, false);
+  // Carta de crédito com data inválida
+  const badDate = validateSalePayments(67000, [
+    { method: "pix", amount: 29000 },
+    { method: "carta_credito", amount: 38000, administrator: "Banco Exemplo", expectedDate: "2026-02-30" },
+  ]);
+  assert.equal(badDate.ok, false);
+  // Financiamento sem banco/parcelas
+  const badFin = validateSalePayments(50000, [
+    { method: "financiamento", amount: 50000, installments: 48 },
+  ]);
+  assert.equal(badFin.ok, false);
+  // Troca sem placa
+  const badTrade = validateSalePayments(50000, [
+    { method: "troca", amount: 20000, tradeVehicle: "Gol 2018" },
+    { method: "pix", amount: 30000 },
+  ]);
+  assert.equal(badTrade.ok, false);
+  // Cartão sem parcelas
+  const badCard = validateSalePayments(50000, [
+    { method: "cartao", amount: 50000 },
+  ]);
+  assert.equal(badCard.ok, false);
+});
+
+test("validateSaleEditProtections protege sinal de reserva/recibo e promissórias vinculadas contra remoção, alteração e duplicação", () => {
+  // Sinal bloqueado preservado -> ok
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [
+        { method: "sinal", amount: 5000 },
+        { method: "pix", amount: 45000 },
+      ],
+      lockedSignalAmount: 5000,
+    }).ok,
+    true,
+  );
+  // Tenta remover ou alterar sinal bloqueado -> erro
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [{ method: "pix", amount: 50000 }],
+      lockedSignalAmount: 5000,
+    }).ok,
+    false,
+  );
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [
+        { method: "sinal", amount: 4000 },
+        { method: "pix", amount: 46000 },
+      ],
+      lockedSignalAmount: 5000,
+    }).ok,
+    false,
+  );
+
+  // Promissórias vinculadas preservadas -> ok
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [
+        { method: "pix", amount: 40000 },
+        { method: "promissoria", amount: 10000, noteIds: ["n1", "n2"] },
+      ],
+      linkedPromissoryNoteIds: ["n2", "n1"],
+      linkedPromissoryTotal: 10000,
+    }).ok,
+    true,
+  );
+  // Tenta remover promissória vinculada -> erro
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [{ method: "pix", amount: 50000 }],
+      linkedPromissoryNoteIds: ["n1"],
+      linkedPromissoryTotal: 10000,
+    }).ok,
+    false,
+  );
+  // Tenta trocar ou duplicar nota na edição -> erro
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [
+        { method: "pix", amount: 40000 },
+        { method: "promissoria", amount: 10000, noteIds: ["n1", "n3"] },
+      ],
+      linkedPromissoryNoteIds: ["n1", "n2"],
+      linkedPromissoryTotal: 10000,
+    }).ok,
+    false,
+  );
+  // Tenta adicionar promissória em venda que não tinha -> erro
+  assert.equal(
+    validateSaleEditProtections({
+      total: 50000,
+      payments: [
+        { method: "pix", amount: 40000 },
+        { method: "promissoria", amount: 10000, noteIds: ["n1"] },
+      ],
+      linkedPromissoryNoteIds: [],
+    }).ok,
+    false,
+  );
 });

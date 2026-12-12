@@ -14,15 +14,30 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
-import { isValidPlate, normalizePlate } from "@/lib/format";
+import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
 import { privateMasterRefForPublicUrl, privatePreviousRefForPublicUrl } from "@/lib/photo-master";
 import { deleteUnusedAdminFiles } from "@/lib/admin-file-references";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
-import { formatSaleNotes } from "@/lib/sales-goals";
-import { type ContractPaymentItem, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, summarizeContractPayments } from "@/lib/admin-commercial";
+import { cleanSaleNotes, formatSaleNotes } from "@/lib/sales-goals";
+import {
+  type ContractPaymentItem,
+  matchesSaleDocumentSnapshot,
+  matchesSaleReceiptSnapshot,
+  parseVehicleCustomerIds,
+  resolveIdField,
+  summarizeContractPayments,
+} from "@/lib/admin-commercial";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
-import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSaleVehiclePlate, resolveSignal } from "@/lib/sale-flow";
+import {
+  digitsOnly,
+  parseSaleFlowInput,
+  resolveBuyer,
+  resolveSaleVehiclePlate,
+  resolveSignal,
+  validateSaleEditProtections,
+  validateSalePayments,
+} from "@/lib/sale-flow";
 import {
   findContractForSale,
   findPreviousContractForReissue,
@@ -49,13 +64,29 @@ export type SaleContractContext = {
   sale: {
     id: string;
     salePrice: number;
+    paymentMethod: string;
+    saleDate: string;
+    notes: string | null;
     customerId: string | null;
-    customer: { id: string; name: string } | null;
+    customer: {
+      id: string;
+      name: string;
+      phone: string;
+      cpf: string | null;
+      rg: string | null;
+      address: string | null;
+    } | null;
   };
   reservation: {
     customerId: string;
     deposit: number;
     status: string;
+  } | null;
+  existingSignalReceipt: {
+    id: string;
+    number: number;
+    amount: number;
+    date: string;
   } | null;
   hasSaleContract: boolean;
   previousContract: SaleContractPreviousSummary | null;
@@ -87,15 +118,20 @@ export async function getSaleContractContext(
       id: true,
       vehicleId: true,
       salePrice: true,
+      paymentMethod: true,
+      saleDate: true,
+      notes: true,
       customerId: true,
-      customer: { select: { id: true, name: true, cpf: true } },
+      customer: {
+        select: { id: true, name: true, phone: true, cpf: true, rg: true, address: true },
+      },
       vehicle: {
         select: { id: true, historical: true, plate: true, chassis: true, renavam: true },
       },
     },
   });
   if (!sale || sale.vehicle.historical) return null;
-  const [reservation, docs, documentsTotal, saleLatestContract] =
+  const [reservation, docs, documentsTotal, saleLatestContract, linkedDbNotes] =
     await Promise.all([
       prisma.vehicleReservation.findFirst({
         where: {
@@ -104,7 +140,7 @@ export async function getSaleContractContext(
           ...(sale.customerId ? { customerId: sale.customerId } : {}),
         },
         orderBy: { createdAt: "desc" },
-        select: { customerId: true, deposit: true, status: true },
+        select: { id: true, customerId: true, deposit: true, status: true },
       }),
       prisma.commercialDocument.findMany({
         where: { vehicleId: sale.vehicleId },
@@ -133,6 +169,11 @@ export async function getSaleContractContext(
           createdAt: true,
           snapshot: true,
         },
+      }),
+      prisma.promissoryNote.findMany({
+        where: { saleId: sale.id, status: { not: "cancelada" } },
+        orderBy: [{ dueDate: "asc" }, { number: "asc" }],
+        omit: PROMISSORY_COMPAT_OMIT,
       }),
     ]);
 
@@ -216,7 +257,70 @@ export async function getSaleContractContext(
         };
       }
     }
+  } else if (linkedDbNotes.length > 0) {
+    const linkedAmount =
+      Math.round(
+        linkedDbNotes.reduce((sum, note) => sum + Number(note.amount), 0) * 100,
+      ) / 100;
+    if (!sale.customer) {
+      preservedPromissory = {
+        status: "blocked",
+        amount: linkedAmount,
+        reason:
+          "Existem notas promissórias vinculadas a esta venda, mas sem comprador vinculado. Regularize antes de editar.",
+      };
+    } else {
+      try {
+        const candidate: ContractPaymentItem = {
+          method: "promissoria",
+          amount: linkedAmount,
+          noteIds: linkedDbNotes.map((note) => note.id),
+        };
+        const verifiedNotes = salePromissorySnapshots(
+          candidate,
+          linkedDbNotes.map((note) => ({
+            ...note,
+            amount: Number(note.amount),
+            dueDate: note.dueDate.toISOString().slice(0, 10),
+          })),
+          sale.customer,
+          sale.id,
+        );
+        preservedPromissory = {
+          status: "preserved",
+          payment: {
+            method: "promissoria",
+            amount: linkedAmount,
+            noteIds: verifiedNotes.map((note) => note.id),
+            notes: verifiedNotes,
+          },
+        };
+      } catch {
+        preservedPromissory = {
+          status: "blocked",
+          amount: linkedAmount,
+          reason:
+            "As promissórias vinculadas a esta venda não conferem com o comprador atual. Regularize antes de editar.",
+        };
+      }
+    }
   }
+
+  const latestSignalReceiptDoc = rawDocs.find((d) => {
+    if (d.kind !== "recibo") return false;
+    const snap = d.snapshot as {
+      saleId?: string | null;
+      reservationId?: string | null;
+      amount?: number;
+    } | null;
+    if (!snap || !(Number(snap.amount) > 0)) return false;
+    if (snap.saleId === sale.id) return true;
+    if (reservation?.id && snap.reservationId === reservation.id) return true;
+    return false;
+  });
+  const latestSignalReceiptSnap = latestSignalReceiptDoc?.snapshot as {
+    amount?: number;
+  } | null;
 
   return {
     vehicle: {
@@ -228,9 +332,19 @@ export async function getSaleContractContext(
     sale: {
       id: sale.id,
       salePrice: sale.salePrice,
+      paymentMethod: sale.paymentMethod,
+      saleDate: sale.saleDate.toISOString(),
+      notes: sale.notes,
       customerId: sale.customerId,
       customer: sale.customer
-        ? { id: sale.customer.id, name: sale.customer.name }
+        ? {
+            id: sale.customer.id,
+            name: sale.customer.name,
+            phone: sale.customer.phone,
+            cpf: sale.customer.cpf,
+            rg: sale.customer.rg,
+            address: sale.customer.address,
+          }
         : null,
     },
     reservation: reservation
@@ -240,6 +354,15 @@ export async function getSaleContractContext(
           status: reservation.status,
         }
       : null,
+    existingSignalReceipt:
+      latestSignalReceiptDoc && latestSignalReceiptSnap?.amount
+        ? {
+            id: latestSignalReceiptDoc.id,
+            number: latestSignalReceiptDoc.number,
+            amount: Number(latestSignalReceiptSnap.amount),
+            date: latestSignalReceiptDoc.createdAt.toISOString(),
+          }
+        : null,
     hasSaleContract: Boolean(saleContract),
     previousContract: previous
       ? {
@@ -353,6 +476,8 @@ export type SaleActionState = {
   ok: boolean;
   message: string;
   fieldErrors?: Record<string, string>;
+  contractId?: string;
+  receiptId?: string;
 };
 
 export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; message: string; saleId?: string; contractId?: string; receiptId?: string; proposalId?: string }> {
@@ -504,17 +629,41 @@ async function resolveCustomerId(
   return customer.id;
 }
 
+class SaleEditError extends Error {
+  field?: string;
+  constructor(message: string, field?: string) {
+    super(message);
+    this.field = field;
+  }
+}
+
 type ParsedSaleForm = {
   isHistorical: boolean;
   vehicleId: string;
   brand: string;
   model: string;
   plate: string;
+  plateSent: boolean;
+  plateRaw: string;
   yearModel: number | undefined;
   customerId: string;
   customerName: string;
   customerPhone: string;
+  customerCpfSent: boolean;
+  customerCpf: string;
+  customerRgSent: boolean;
+  customerRg: string;
+  customerAddressSent: boolean;
+  customerAddress: string;
+  chassisSent: boolean;
+  chassis: string;
+  renavamSent: boolean;
+  renavam: string;
   paymentMethod: string;
+  structuredPayments: ContractPaymentItem[] | null;
+  sellerName: string | null;
+  commission: number | null;
+  rawNotes: string | null;
   notes: string | null;
   salePrice: number;
   saleDate: Date;
@@ -528,6 +677,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   const vehicleId = String(formData.get("vehicleId") || "").trim();
   const brand = String(formData.get("brand") || "").trim();
   const model = String(formData.get("model") || "").trim();
+  const plateSent = formData.has("plate");
   const plateRaw = String(formData.get("plate") || "").trim();
   const plate = plateRaw ? normalizePlate(plateRaw) : "";
   const yearRaw = String(formData.get("yearModel") || "").trim();
@@ -536,7 +686,22 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   const customerId = String(formData.get("customerId") || "").trim();
   const customerName = String(formData.get("customerName") || "").trim();
   const customerPhone = normalizeAdminPhone(String(formData.get("customerPhone") ?? "")) ?? "";
+  const customerCpfSent = formData.has("customerCpf");
+  const customerCpf = digitsOnly(formData.get("customerCpf"));
+  const customerRgSent = formData.has("customerRg");
+  const customerRg = String(formData.get("customerRg") ?? "").trim();
+  const customerAddressSent = formData.has("customerAddress");
+  const customerAddress = String(formData.get("customerAddress") ?? "").trim();
+  const chassisSent = formData.has("chassis");
+  const renavamSent = formData.has("renavam");
+  const idCheck = parseVehicleCustomerIds({
+    chassis: chassisSent ? String(formData.get("chassis") ?? "") : "",
+    renavam: renavamSent ? String(formData.get("renavam") ?? "") : "",
+    rg: customerRgSent ? customerRg : "",
+  });
+
   const paymentMethodRaw = String(formData.get("paymentMethod") || "").trim();
+  const paymentsRaw = String(formData.get("payments") || "").trim();
   const sellerName = String(formData.get("sellerName") || "").trim() || null;
   const commissionRaw = String(formData.get("commission") || "").trim();
   const commission = commissionRaw ? parseMoneyBR(commissionRaw) : null;
@@ -554,7 +719,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   if (isHistorical) {
     if (!brand) fieldErrors.brand = "Informe a marca.";
     if (!model) fieldErrors.model = "Informe o modelo.";
-    if (!plate || !isValidPlate(plate)) {
+    if (!plate || !isValidPlate(plateRaw)) {
       fieldErrors.plate = "Informe a placa completa (ABC1D23 ou ABC-1234).";
     }
     if (
@@ -565,8 +730,23 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     ) {
       fieldErrors.yearModel = "Ano inválido.";
     }
-  } else if (!vehicleId) {
-    fieldErrors.vehicleId = "Escolha o veículo vendido.";
+  } else {
+    if (!vehicleId) {
+      fieldErrors.vehicleId = "Escolha o veículo vendido.";
+    }
+    if (plateRaw && !isValidPlate(plateRaw)) {
+      fieldErrors.plate =
+        "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).";
+    }
+    if (idCheck.error) {
+      if (idCheck.error.startsWith("Chassi")) fieldErrors.chassis = idCheck.error;
+      else if (idCheck.error.startsWith("RENAVAM")) fieldErrors.renavam = idCheck.error;
+      else fieldErrors.customerRg = idCheck.error;
+    }
+  }
+
+  if (customerCpfSent && customerCpf && !isValidCpf(customerCpf)) {
+    fieldErrors.customerCpf = "CPF inválido. Confira os 11 dígitos.";
   }
 
   const isNewCustomer = customerId === "" || customerId === "novo";
@@ -575,8 +755,23 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     if (!customerPhone) fieldErrors.customerPhone = "Telefone incompleto: informe com DDD (10 ou 11 dígitos).";
   }
 
-  const paymentMethod = paymentMethodRaw || (isHistorical ? "Histórico" : "");
-  if (!paymentMethod) {
+  let structuredPayments: ContractPaymentItem[] | null = null;
+  let paymentMethod = paymentMethodRaw || (isHistorical ? "Histórico" : "");
+  if (!isHistorical && paymentsRaw) {
+    let decoded: unknown;
+    try {
+      decoded = JSON.parse(paymentsRaw);
+    } catch {
+      decoded = null;
+    }
+    const paymentCheck = validateSalePayments(salePrice, decoded);
+    if (!paymentCheck.ok) {
+      fieldErrors.paymentMethod = paymentCheck.message;
+    } else {
+      structuredPayments = paymentCheck.payments;
+      paymentMethod = summarizeContractPayments(paymentCheck.payments);
+    }
+  } else if (!paymentMethod) {
     fieldErrors.paymentMethod = "Escolha a forma de pagamento.";
   }
 
@@ -591,11 +786,27 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     brand,
     model,
     plate,
+    plateSent,
+    plateRaw,
     yearModel,
     customerId,
     customerName,
     customerPhone,
+    customerCpfSent,
+    customerCpf,
+    customerRgSent,
+    customerRg: idCheck.rg,
+    customerAddressSent,
+    customerAddress,
+    chassisSent,
+    chassis: idCheck.chassis,
+    renavamSent,
+    renavam: idCheck.renavam,
     paymentMethod,
+    structuredPayments,
+    sellerName,
+    commission,
+    rawNotes,
     notes,
     salePrice,
     saleDate,
@@ -771,11 +982,27 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
     brand,
     model,
     plate,
+    plateSent,
+    plateRaw,
     yearModel,
     customerId,
     customerName,
     customerPhone,
+    customerCpfSent,
+    customerCpf,
+    customerRgSent,
+    customerRg,
+    customerAddressSent,
+    customerAddress,
+    chassisSent,
+    chassis,
+    renavamSent,
+    renavam,
     paymentMethod,
+    structuredPayments,
+    sellerName,
+    commission,
+    rawNotes,
     notes,
     salePrice,
     saleDate,
@@ -783,7 +1010,12 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
   } = parsed;
 
   if (Object.keys(fieldErrors).length > 0) {
-    return { ok: false, message: "Corrija os campos destacados.", fieldErrors };
+    const firstMsg = Object.values(fieldErrors)[0];
+    return {
+      ok: false,
+      message: fieldErrors.paymentMethod || firstMsg || "Corrija os campos destacados.",
+      fieldErrors,
+    };
   }
 
   const existing = await prisma.sale.findUnique({
@@ -809,16 +1041,20 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       message:
         "Esta venda mudou em outro acesso. Seus campos foram mantidos; recarregue e confira antes de salvar.",
     };
+
+  let createdContractId: string | undefined;
+  let createdReceiptId: string | undefined;
+
   try {
     await prisma.$transaction(async (tx) => {
       for (const id of [...new Set([existing.vehicleId, vehicleId || existing.vehicleId])].sort()) await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
-      let finalCustomerId = await resolveCustomerId(tx, {
-        customerId,
-        customerName,
-        customerPhone,
-      });
 
       if (isHistorical) {
+        const finalCustomerId = await resolveCustomerId(tx, {
+          customerId,
+          customerName,
+          customerPhone,
+        });
         const resolvedYear =
           yearModel && Number.isFinite(yearModel)
             ? Math.round(yearModel)
@@ -855,9 +1091,59 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       }
 
       const nextVehicleId = vehicleId || existing.vehicleId;
-      const reservation = await tx.vehicleReservation.findFirst({ where: { vehicleId: nextVehicleId, status: "ativa" } });
-      if (reservation && finalCustomerId && finalCustomerId !== reservation.customerId) throw new Error("RESERVATION_CUSTOMER");
-      if (reservation) finalCustomerId = reservation.customerId;
+      const nextVehicle = await tx.vehicle.findUnique({ where: { id: nextVehicleId } });
+      if (!nextVehicle || nextVehicle.historical) {
+        throw new SaleEditError("Veículo indisponível.", "vehicleId");
+      }
+
+      const activeReservation = await tx.vehicleReservation.findFirst({
+        where: { vehicleId: nextVehicleId, status: "ativa" },
+        orderBy: { createdAt: "desc" },
+      });
+
+      let finalCustomerId: string | null = null;
+      const isNewCustomer = customerId === "" || customerId === "novo";
+      const hasRichCustomerFields = customerCpfSent || customerRgSent || customerAddressSent;
+      if (isNewCustomer) {
+        if (customerName || customerPhone) {
+          const created = await resolveBuyer(tx, {
+            customerId: "novo",
+            customerName,
+            customerPhone,
+            cpf: customerCpf,
+            rg: customerRg,
+            address: customerAddressSent ? customerAddress : undefined,
+            reservationCustomerId: activeReservation?.customerId,
+            hasReservation: Boolean(activeReservation),
+          });
+          finalCustomerId = created.id;
+        }
+      } else {
+        if (activeReservation && customerId !== activeReservation.customerId) {
+          throw new Error("RESERVATION_CUSTOMER");
+        }
+        if (hasRichCustomerFields || (customerName && customerPhone)) {
+          const currentCustomer = await tx.customer.findUnique({ where: { id: customerId } });
+          if (!currentCustomer) throw new SaleEditError("Cliente não encontrado.", "customerId");
+          const updated = await resolveBuyer(tx, {
+            customerId,
+            customerName: customerName || currentCustomer.name,
+            customerPhone: customerPhone || currentCustomer.phone,
+            cpf: customerCpfSent ? customerCpf : currentCustomer.cpf ?? "",
+            rg: customerRgSent ? customerRg : currentCustomer.rg ?? "",
+            address: customerAddressSent ? customerAddress : currentCustomer.address ?? "",
+            reservationCustomerId: activeReservation?.customerId,
+            hasReservation: Boolean(activeReservation),
+          });
+          finalCustomerId = updated.id;
+        } else {
+          finalCustomerId = customerId;
+        }
+      }
+      if (activeReservation && !finalCustomerId) {
+        finalCustomerId = activeReservation.customerId;
+      }
+
       if (nextVehicleId !== existing.vehicleId) {
         const otherSale = await tx.sale.findUnique({
           where: { vehicleId: nextVehicleId },
@@ -872,6 +1158,101 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
         });
       }
 
+      const resolvedPlate =
+        structuredPayments || plateSent
+          ? resolveSaleVehiclePlate(nextVehicle.plate, plateRaw, { required: true })
+          : { ok: true as const, plate: nextVehicle.plate ?? "", shouldSaveOnVehicle: false, plateEnd: null };
+      if (!resolvedPlate.ok) {
+        throw new SaleEditError(resolvedPlate.message, "plate");
+      }
+
+      const finalChassis = resolveIdField(chassisSent, chassis, nextVehicle.chassis);
+      const finalRenavam = resolveIdField(renavamSent, renavam, nextVehicle.renavam);
+
+      // Proteções de promissórias vinculadas e sinal de reserva/recibo na edição estruturada.
+      const heldOrConvertedReservation = await tx.vehicleReservation.findFirst({
+        where: {
+          vehicleId: nextVehicleId,
+          status: { in: ["ativa", "convertida"] },
+          ...(finalCustomerId ? { customerId: finalCustomerId } : {}),
+        },
+        orderBy: { createdAt: "desc" },
+      });
+
+      const existingSignalReceipt = await tx.commercialDocument.findFirst({
+        where: {
+          vehicleId: nextVehicleId,
+          kind: "recibo",
+          OR: [
+            { snapshot: { path: ["saleId"], equals: saleId } },
+            ...(heldOrConvertedReservation
+              ? [{ snapshot: { path: ["reservationId"], equals: heldOrConvertedReservation.id } }]
+              : []),
+          ],
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      });
+      const existingReceiptSnap = existingSignalReceipt?.snapshot as { amount?: number } | null;
+
+      if (structuredPayments) {
+        const linkedDbNotes = await tx.promissoryNote.findMany({
+          where: { saleId, status: { not: "cancelada" } },
+          omit: PROMISSORY_COMPAT_OMIT,
+        });
+        const linkedPromissoryTotal =
+          Math.round(
+            linkedDbNotes.reduce((sum, note) => sum + Number(note.amount), 0) * 100,
+          ) / 100;
+        const lockedSignalAmount =
+          (heldOrConvertedReservation && Number(heldOrConvertedReservation.deposit) > 0
+            ? Number(heldOrConvertedReservation.deposit)
+            : 0) ||
+          (existingReceiptSnap?.amount && Number(existingReceiptSnap.amount) > 0
+            ? Number(existingReceiptSnap.amount)
+            : 0);
+
+        const protection = validateSaleEditProtections({
+          total: salePrice,
+          payments: structuredPayments,
+          lockedSignalAmount,
+          linkedPromissoryNoteIds: linkedDbNotes.map((n) => n.id),
+          linkedPromissoryTotal,
+        });
+        if (!protection.ok) {
+          throw new SaleEditError(protection.message, "paymentMethod");
+        }
+
+        if (structuredPayments.some((p) => p.method === "promissoria")) {
+          const buyer = finalCustomerId
+            ? await tx.customer.findUnique({ where: { id: finalCustomerId } })
+            : null;
+          if (!buyer) {
+            throw new SaleEditError(
+              "Esta venda possui promissórias vinculadas e exige o comprador original vinculado.",
+              "customerId",
+            );
+          }
+          try {
+            await attachPromissorySnapshot(tx, structuredPayments, buyer, saleId);
+          } catch {
+            throw new SaleEditError(
+              "As promissórias vinculadas não conferem com o comprador atual da venda.",
+              "paymentMethod",
+            );
+          }
+        }
+      }
+
+      const signalPayment = structuredPayments?.find((p) => p.method === "sinal");
+      const signalAmount = signalPayment?.amount ?? 0;
+      const cleanedBaseNotes = cleanSaleNotes(rawNotes);
+      const effectiveNotes =
+        signalAmount > 0 && !/Sinal recebido:/i.test(cleanedBaseNotes)
+          ? [notes, `Sinal recebido: R$ ${signalAmount.toFixed(2)} (incluído no total da venda).`]
+              .filter(Boolean)
+              .join("\n") || null
+          : notes;
+
       await tx.sale.update({
         where: { id: saleId, updatedAt: existing.updatedAt },
         data: {
@@ -880,27 +1261,150 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
           salePrice,
           paymentMethod,
           saleDate,
-          notes,
+          notes: effectiveNotes,
         },
       });
       await tx.vehicle.update({
         where: { id: nextVehicleId },
-        data: { status: "vendido", featured: false },
+        data: {
+          status: "vendido",
+          featured: false,
+          ...(chassisSent ? { chassis: finalChassis || null } : {}),
+          ...(renavamSent ? { renavam: finalRenavam || null } : {}),
+          ...(resolvedPlate.shouldSaveOnVehicle
+            ? { plate: resolvedPlate.plate, plateEnd: resolvedPlate.plateEnd }
+            : {}),
+        },
       });
       await tx.vehicleReservation.updateMany({ where: { vehicleId: nextVehicleId, status: "ativa" }, data: { status: "convertida" } });
+
+      // Gera nova versão do contrato no histórico (sem sobrescrever documentos antigos)
+      // para persistir os pagamentos estruturados e refletir a edição nos PDFs.
+      if (structuredPayments && finalCustomerId) {
+        const buyer = await tx.customer.findUnique({ where: { id: finalCustomerId } });
+        if (buyer) {
+          const previousContract = await tx.commercialDocument.findFirst({
+            where: {
+              vehicleId: nextVehicleId,
+              kind: "contrato",
+              snapshot: { path: ["saleId"], equals: saleId },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: { snapshot: true },
+          });
+          const prevSnap = previousContract?.snapshot as { conditions?: string } | null;
+          const conditionsText = (cleanedBaseNotes || prevSnap?.conditions || "").slice(0, 3000);
+
+          let receiptForSignal = existingSignalReceipt;
+          let signalSnapshot: { amount: number; receiptId?: string; date?: string } | undefined;
+          if (signalPayment && signalPayment.amount > 0) {
+            if (!receiptForSignal) {
+              receiptForSignal = await tx.commercialDocument.create({
+                data: {
+                  vehicleId: nextVehicleId,
+                  kind: "recibo",
+                  snapshot: {
+                    store: commercialStoreSnapshot(),
+                    address: buyer.address ?? "",
+                    signal: { amount: signalPayment.amount },
+                    payments: [{ method: "sinal", amount: signalPayment.amount }],
+                    customer: buyer.name,
+                    customerId: buyer.id,
+                    cpf: buyer.cpf ?? "",
+                    rg: buyer.rg ?? "",
+                    chassis: finalChassis,
+                    renavam: finalRenavam,
+                    phone: buyer.phone,
+                    vehicle: [nextVehicle.brand, nextVehicle.model, nextVehicle.version].filter(Boolean).join(" "),
+                    year: nextVehicle.year,
+                    yearModel: nextVehicle.yearModel,
+                    color: nextVehicle.color ?? "",
+                    warranty: nextVehicle.warranty ?? undefined,
+                    km: nextVehicle.km,
+                    total: salePrice,
+                    plate: resolvedPlate.plate,
+                    amount: signalPayment.amount,
+                    conditions: conditionsText,
+                    payment: "Sinal",
+                    seller: "Garagem",
+                    responsibleSeller: sellerName ?? "",
+                    commission,
+                    date: saleDate.toISOString(),
+                    reservationId: heldOrConvertedReservation?.id ?? null,
+                    saleId,
+                  },
+                },
+              });
+              createdReceiptId = receiptForSignal.id;
+            }
+            signalSnapshot = {
+              amount: signalPayment.amount,
+              receiptId: String(receiptForSignal.number),
+              date: receiptForSignal.createdAt.toISOString(),
+            };
+          }
+
+          const contractDoc = await tx.commercialDocument.create({
+            data: {
+              vehicleId: nextVehicleId,
+              kind: "contrato",
+              snapshot: {
+                store: commercialStoreSnapshot(),
+                address: buyer.address ?? "",
+                signal: signalSnapshot,
+                payments: structuredPayments,
+                customer: buyer.name,
+                customerId: buyer.id,
+                cpf: buyer.cpf ?? "",
+                rg: buyer.rg ?? "",
+                chassis: finalChassis,
+                renavam: finalRenavam,
+                phone: buyer.phone,
+                vehicle: [nextVehicle.brand, nextVehicle.model, nextVehicle.version].filter(Boolean).join(" "),
+                year: nextVehicle.year,
+                yearModel: nextVehicle.yearModel,
+                color: nextVehicle.color ?? "",
+                warranty: nextVehicle.warranty ?? undefined,
+                km: nextVehicle.km,
+                total: salePrice,
+                plate: resolvedPlate.plate,
+                amount: salePrice,
+                conditions: conditionsText,
+                payment: paymentMethod,
+                seller: "Garagem",
+                responsibleSeller: sellerName ?? "",
+                commission,
+                date: saleDate.toISOString(),
+                reservationId: heldOrConvertedReservation?.id ?? null,
+                saleId,
+              },
+            },
+          });
+          createdContractId = contractDoc.id;
+        }
+      }
+
       await scheduleAfterSale(tx, { id: saleId, saleDate, customerId: finalCustomerId });
       await recordAdminAudit(tx, session.adminId, saleId, "sale.update", {
         salePrice: { before: existing.salePrice, after: salePrice },
         vehicleId: nextVehicleId,
+        ...(createdContractId ? { contractId: createdContractId } : {}),
       });
     });
   } catch (error) {
+    if (error instanceof SaleEditError) {
+      return {
+        ok: false,
+        message: error.message,
+        ...(error.field ? { fieldErrors: { [error.field]: error.message } } : {}),
+      };
+    }
     if (error instanceof Error && error.message === "RESERVATION_CUSTOMER") return { ok: false, message: "O veículo está reservado para outro cliente. Confira a reserva na aba Operação." };
     if (error instanceof Error && error.message === "DUPLICATE_CUSTOMER")
       return {
         ok: false,
         message:
-          "Já existe cliente com esse telefone. Escolha o cadastro no campo Cliente.",
+          "Já existe cliente com esse telefone ou CPF. Escolha o cadastro no campo Cliente.",
         fieldErrors: { customerPhone: "Cliente já cadastrado." },
       };
     if (error instanceof Error && error.message === "VEHICLE_ALREADY_SOLD") {
@@ -914,11 +1418,21 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
     return { ok: false, message: "Não foi possível atualizar a venda." };
   }
 
+  revalidatePath("/admin/promissorias");
+  revalidatePath(`/admin/veiculos/${existing.vehicleId}`);
   await revalidateSales(existing.vehicleId);
   if (!isHistorical && vehicleId && vehicleId !== existing.vehicleId) {
+    revalidatePath(`/admin/veiculos/${vehicleId}`);
     await revalidatePublicStock(vehicleId);
   }
-  return { ok: true, message: "Venda atualizada." };
+  return {
+    ok: true,
+    message: createdContractId
+      ? "Venda atualizada e nova versão do contrato gerada."
+      : "Venda atualizada.",
+    contractId: createdContractId,
+    receiptId: createdReceiptId,
+  };
 }
 
 /**

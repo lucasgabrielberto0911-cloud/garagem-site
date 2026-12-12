@@ -239,7 +239,7 @@ export function findDuplicateCustomer<
   );
 }
 
-function paymentProblem(total: number, payments: ContractPaymentItem[]): string | null {
+export function paymentProblem(total: number, payments: ContractPaymentItem[]): string | null {
   if (!(total > 0)) return "Informe o valor total negociado.";
   if (!payments.length) return "Escolha pelo menos uma forma de pagamento.";
   for (const payment of payments) {
