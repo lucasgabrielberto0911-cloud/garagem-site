@@ -9,6 +9,7 @@ import { moneyInWords } from "./money-words";
 import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./commercial-store";
 export { PDF_STORE } from "./commercial-store";
 import { site } from "./site";
+import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_WIDTH, drawCompanyStamp } from "./company-stamp";
 
 /** Campos opcionais não existem em documentos antigos; nesse caso a coluna/linha é omitida. */
 export type DocumentSnapshot = {
@@ -63,6 +64,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   const store = input.store ?? LEGACY_COMMERCIAL_STORE;
   const isProposal = kind === "proposta";
   const isReceipt = kind === "recibo";
+  const isContract = !isProposal && !isReceipt;
   let data = input;
   // Recibo é compacto: 1 página, ou 2 se a observação for longa.
   const SECTION_GAP = isReceipt ? 10 : 30; // espaço antes de toda seção
@@ -70,17 +72,21 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   const docTitle = isReceipt ? "Recibo de sinal" : isProposal ? "Proposta comercial" : "Contrato de compra e venda";
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const [titleBytes, regularBytes, semiBytes, logoBytes] = await Promise.all([
+  const [titleBytes, regularBytes, semiBytes, logoBytes, stampRegularBytes, stampBoldBytes] = await Promise.all([
     readFile(path.join(process.cwd(), "public/fonts/Sora-Bold.ttf")),
     readFile(path.join(process.cwd(), "public/fonts/Inter-Regular.ttf")),
     readFile(path.join(process.cwd(), "public/fonts/Inter-SemiBold.ttf")),
     readFile(path.join(process.cwd(), "public/logo.png")),
+    isContract ? readFile(path.join(process.cwd(), "public/fonts/BarlowCondensed-Medium.ttf")) : Promise.resolve(null),
+    isContract ? readFile(path.join(process.cwd(), "public/fonts/BarlowCondensed-Bold.ttf")) : Promise.resolve(null),
   ]);
   const title = await pdf.embedFont(titleBytes);
   // Fontes inteiras (sem subset): o subset do fontkit perde glifos.
   const regular = await pdf.embedFont(regularBytes);
   const semi = await pdf.embedFont(semiBytes);
   const logo = await pdf.embedPng(logoBytes);
+  const stampRegular = stampRegularBytes ? await pdf.embedFont(stampRegularBytes) : null;
+  const stampBold = stampBoldBytes ? await pdf.embedFont(stampBoldBytes) : null;
 
   const issued = new Date(data.date);
   const validDate = !Number.isNaN(issued.getTime());
@@ -327,12 +333,22 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       `As partes elegem o foro da comarca de ${store.city}/${store.stateCode} para dirimir quaisquer controvérsias deste contrato, ressalvado o foro do domicílio do consumidor, quando aplicável. E, por estarem justas e contratadas, assinam este instrumento em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.`,
     ]);
 
-    // Local, data e assinaturas juntos.
+    // Local, data e assinaturas juntos (espaço acima da linha comporta o carimbo da loja).
     y -= 18;
     ensure(230);
     page.drawText(`${store.city}/${store.stateCode}${longDate ? `, ${longDate}` : ""}.`, { x: MARGIN, y, size: 11, font: regular, color: ASPHALT });
-    y -= 50;
+    y -= 106;
     const sigW = (CONTENT_W - 40) / 2;
+    if (stampRegular && stampBold) {
+      drawCompanyStamp(page, {
+        x: MARGIN + (sigW - COMPANY_STAMP_WIDTH) / 2,
+        y: y + 4,
+        width: COMPANY_STAMP_WIDTH,
+        height: COMPANY_STAMP_HEIGHT,
+        font: stampRegular,
+        fontBold: stampBold,
+      });
+    }
     const sign = (x: number, who: string, name: string, sub: string) => {
       page.drawLine({ start: { x, y }, end: { x: x + sigW, y }, thickness: 0.8, color: ASPHALT });
       page.drawText(who.toUpperCase(), { x, y: y - 14, size: 8, font: semi, color: BRAND });
