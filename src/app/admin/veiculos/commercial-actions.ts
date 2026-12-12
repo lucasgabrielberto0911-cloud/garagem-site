@@ -18,6 +18,7 @@ import { PROMISSORY_COMPAT_OMIT } from "@/lib/promissory-notes";
 import { expireReservations } from "@/lib/reservations";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import { resolveSaleVehiclePlate } from "@/lib/sale-flow";
+import { extractPublicSaleNotes } from "@/lib/sales-goals";
 import { normalizePromissoryNoteIds } from "@/lib/sold-vehicle-view";
 
 class CommercialError extends Error {}
@@ -267,7 +268,11 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         if (!paymentText && parsedPayments) {
           paymentText = summarizeContractPayments(parsedPayments);
         }
-        if (!amount || !paymentText || paymentText.length > 200 || text("conditions").length > 3000) throw new CommercialError("Informe valor positivo, forma de pagamento e condições de até 3.000 caracteres.");
+        const rawConditionsInput = form.has("conditions")
+          ? text("conditions")
+          : extractPublicSaleNotes(vehicle.sale?.notes);
+        const publicConditions = extractPublicSaleNotes(rawConditionsInput);
+        if (!amount || !paymentText || paymentText.length > 200 || rawConditionsInput.length > 3000) throw new CommercialError("Informe valor positivo, forma de pagamento e condições de até 3.000 caracteres.");
         // Vendido só recebe contrato da própria venda (mesmo cliente, ou venda sem cliente vinculado).
         if (isContract && vehicle.status === "vendido" && !(vehicle.sale && (!vehicle.sale.customerId || vehicle.sale.customerId === customer.id))) throw new CommercialError("Veículo vendido só recebe contrato do cliente da venda.");
         if (isContract && vehicle.sale && Math.round(amount * 100) !== Math.round(vehicle.sale.salePrice * 100)) throw new CommercialError("O valor do contrato deve ser igual ao valor da venda. Edite a venda em Vendas antes de emitir outro valor.");
@@ -382,7 +387,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               total: isContract ? amount : (parseMoneyBR(form.get("price")) ?? parseMoneyBR(form.get("total")) ?? vehicle.price),
               plate: resolvedPlate.plate,
               amount,
-              conditions: text("conditions"),
+              conditions: publicConditions,
               payment: paymentText.slice(0, 200),
               seller: session.email,
               date: new Date().toISOString(),

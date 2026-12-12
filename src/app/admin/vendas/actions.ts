@@ -19,7 +19,11 @@ import { prisma } from "@/lib/prisma";
 import { privateMasterRefForPublicUrl, privatePreviousRefForPublicUrl } from "@/lib/photo-master";
 import { deleteUnusedAdminFiles } from "@/lib/admin-file-references";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
-import { cleanSaleNotes, formatSaleNotes } from "@/lib/sales-goals";
+import {
+  extractPublicSaleNotes,
+  formatSaleNotes,
+  mergeContractConditions,
+} from "@/lib/sales-goals";
 import {
   type ContractPaymentItem,
   matchesSaleDocumentSnapshot,
@@ -67,6 +71,7 @@ export type SaleContractContext = {
     paymentMethod: string;
     saleDate: string;
     notes: string | null;
+    publicNotes: string;
     customerId: string | null;
     customer: {
       id: string;
@@ -335,6 +340,7 @@ export async function getSaleContractContext(
       paymentMethod: sale.paymentMethod,
       saleDate: sale.saleDate.toISOString(),
       notes: sale.notes,
+      publicNotes: extractPublicSaleNotes(sale.notes),
       customerId: sale.customerId,
       customer: sale.customer
         ? {
@@ -485,7 +491,8 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
   const parsed = parseSaleFlowInput(raw);
   if (!parsed.ok) return { ok: false, message: parsed.message };
   const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, identifiers } = parsed.value;
-  const notes = formatSaleNotes(null, sellerName || null, commission);
+  const publicConditions = extractPublicSaleNotes(String(input.conditions ?? "")).slice(0, 3000);
+  const notes = formatSaleNotes(publicConditions || null, sellerName || null, commission);
   try {
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
@@ -546,12 +553,12 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
         if (linked.count !== promissory.noteIds!.length) throw new Error("PROMISSORY_UNAVAILABLE");
         await recordAdminAudit(tx, session.adminId, row.id, "promissory.link", { noteIds: promissory.noteIds });
       }
-      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: String(input.conditions ?? "").slice(0, 3000), payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: new Date().toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
+      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: publicConditions, payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: new Date().toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
       let receipt = null;
       if (signal) {
         const heldReceipt = reservation ? await tx.commercialDocument.findFirst({ where: { vehicleId, kind: "recibo", snapshot: { path: ["reservationId"], equals: reservation.id } }, orderBy: { createdAt: "desc" } }) : null;
         receipt = heldReceipt
-          ? await tx.commercialDocument.update({ where: { id: heldReceipt.id }, data: { snapshot: { ...(heldReceipt.snapshot as Record<string, unknown>), customer: customer.name, customerId: customer.id, phone: customer.phone, cpf: customer.cpf ?? "", rg: customer.rg ?? "", address: customer.address ?? "", amount: signal.amount, total, payment: "Sinal", payments: [{ method: "sinal", amount: signal.amount }], saleId: row.id } } })
+          ? await tx.commercialDocument.update({ where: { id: heldReceipt.id }, data: { snapshot: { ...(heldReceipt.snapshot as Record<string, unknown>), customer: customer.name, customerId: customer.id, phone: customer.phone, cpf: customer.cpf ?? "", rg: customer.rg ?? "", address: customer.address ?? "", amount: signal.amount, total, plate: resolvedPlate.plate, conditions: mergeContractConditions(publicConditions, String((heldReceipt.snapshot as Record<string, unknown>)?.conditions ?? "")), payment: "Sinal", payments: [{ method: "sinal", amount: signal.amount }], saleId: row.id } } })
           : await tx.commercialDocument.create({ data: { vehicleId, kind: "recibo", snapshot: { ...snapshot, amount: signal.amount, total, payment: "Sinal", payments: [{ method: "sinal", amount: signal.amount }], saleId: row.id } } });
       }
       const contractSnapshot = { ...snapshot, signal: signal && receipt ? { ...signal, receiptId: String(receipt.number), date: receipt.createdAt.toISOString() } : undefined };
@@ -1245,13 +1252,14 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
 
       const signalPayment = structuredPayments?.find((p) => p.method === "sinal");
       const signalAmount = signalPayment?.amount ?? 0;
-      const cleanedBaseNotes = cleanSaleNotes(rawNotes);
+      const publicNotes = extractPublicSaleNotes(rawNotes).slice(0, 3000);
+      const baseFormattedNotes = formatSaleNotes(publicNotes || null, sellerName, commission);
       const effectiveNotes =
-        signalAmount > 0 && !/Sinal recebido:/i.test(cleanedBaseNotes)
-          ? [notes, `Sinal recebido: R$ ${signalAmount.toFixed(2)} (incluído no total da venda).`]
+        signalAmount > 0
+          ? [baseFormattedNotes, `Sinal recebido: R$ ${signalAmount.toFixed(2)} (incluído no total da venda).`]
               .filter(Boolean)
               .join("\n") || null
-          : notes;
+          : baseFormattedNotes;
 
       await tx.sale.update({
         where: { id: saleId, updatedAt: existing.updatedAt },
@@ -1283,22 +1291,26 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
       if (structuredPayments && finalCustomerId) {
         const buyer = await tx.customer.findUnique({ where: { id: finalCustomerId } });
         if (buyer) {
-          const previousContract = await tx.commercialDocument.findFirst({
-            where: {
-              vehicleId: nextVehicleId,
-              kind: "contrato",
-              snapshot: { path: ["saleId"], equals: saleId },
-            },
-            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-            select: { snapshot: true },
-          });
-          const prevSnap = previousContract?.snapshot as { conditions?: string } | null;
-          const conditionsText = (cleanedBaseNotes || prevSnap?.conditions || "").slice(0, 3000);
+          const conditionsText = publicNotes;
 
           let receiptForSignal = existingSignalReceipt;
           let signalSnapshot: { amount: number; receiptId?: string; date?: string } | undefined;
           if (signalPayment && signalPayment.amount > 0) {
-            if (!receiptForSignal) {
+            const prevReceiptSnap = existingSignalReceipt?.snapshot as {
+              conditions?: string;
+              amount?: number;
+              total?: number;
+              plate?: string;
+              customerId?: string;
+              date?: string;
+            } | null;
+            const receiptNeedsNewVersion =
+              !receiptForSignal ||
+              extractPublicSaleNotes(prevReceiptSnap?.conditions) !== conditionsText ||
+              Number(prevReceiptSnap?.total ?? 0) !== salePrice ||
+              String(prevReceiptSnap?.plate ?? "") !== resolvedPlate.plate ||
+              String(prevReceiptSnap?.customerId ?? "") !== buyer.id;
+            if (!receiptForSignal || receiptNeedsNewVersion) {
               receiptForSignal = await tx.commercialDocument.create({
                 data: {
                   vehicleId: nextVehicleId,

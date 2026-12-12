@@ -10,6 +10,7 @@ import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./comm
 export { PDF_STORE } from "./commercial-store";
 import { site } from "./site";
 import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_WIDTH, drawCompanyStamp } from "./company-stamp";
+import { extractPublicSaleNotes } from "./sales-goals";
 
 /** Campos opcionais não existem em documentos antigos; nesse caso a coluna/linha é omitida. */
 export type DocumentSnapshot = {
@@ -65,7 +66,10 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   const isProposal = kind === "proposta";
   const isReceipt = kind === "recibo";
   const isContract = !isProposal && !isReceipt;
-  let data = input;
+  let data = {
+    ...input,
+    conditions: extractPublicSaleNotes(input.conditions),
+  };
   // Recibo é compacto: 1 página, ou 2 se a observação for longa.
   const SECTION_GAP = isReceipt ? 10 : 30; // espaço antes de toda seção
   const LEAD = isReceipt ? 12.5 : 15; // entrelinha dos textos
@@ -376,7 +380,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   if (isReceipt) {
     const nameW = ((CONTENT_W - 32) * 2) / 4;
     data = {
-      ...input,
+      ...data,
       customer: fit(input.customer, regular, 11, nameW, 2),
       cpf: fit(input.cpf, regular, 11, 100, 1),
       phone: fit(input.phone, regular, 11, 100, 1),

@@ -31,6 +31,7 @@ import {
   buildReissuePaymentsPayload,
   commercialDocumentKindLabel,
 } from "@/lib/sold-vehicle-view";
+import { mergeContractConditions } from "@/lib/sales-goals";
 
 const CONTRACT_METHODS = [
   { id: "pix", label: "À vista/PIX" },
@@ -667,11 +668,15 @@ export function SaleContractReissue({
                   <Field label="RG do cliente" name="rg" />
                 </div>
                 <label className="block text-sm">
-                  <span>Condições adicionais</span>
+                  <span>Observações / condições adicionais</span>
                   <textarea
+                    key={`conditions-${saleUpdatedAt ?? ""}-${previousContract?.conditions ?? ""}-${sale.publicNotes}`}
                     name="conditions"
                     maxLength={3000}
-                    defaultValue={previousContract?.conditions ?? ""}
+                    defaultValue={mergeContractConditions(
+                      sale.publicNotes,
+                      previousContract?.conditions,
+                    )}
                     className={`${inputClass} mt-1`}
                   />
                 </label>

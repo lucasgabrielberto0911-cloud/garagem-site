@@ -60,9 +60,11 @@ import {
 } from "@/lib/sale-flow-validation";
 import {
   cleanSaleNotes,
+  extractPublicSaleNotes,
   extractSaleRealCommission,
   extractSaleSellerOrNull,
   hasSaleCommission,
+  mergeContractConditions,
 } from "@/lib/sales-goals";
 import { parseSalePaymentChips } from "@/lib/sales-payment-chips";
 import {
@@ -970,7 +972,8 @@ export function SalesManager({
     const comm = hasSaleCommission(sale) ? extractSaleRealCommission(sale) : null;
     setCommission(comm != null ? moneyInput(comm) : "");
     setSaleDate(dateInputFrom(new Date(sale.saleDate)));
-    setNotes(cleanSaleNotes(sale.notes));
+    const initialPublicNotes = extractPublicSaleNotes(sale.notes);
+    setNotes(initialPublicNotes);
     setEditCtx(null);
     setEditPayments([]);
     setEditSignal(false);
@@ -987,6 +990,13 @@ export function SalesManager({
           setEditCtx(ctx);
           setEditChassis(ctx.vehicle.chassis ?? "");
           setEditRenavam(ctx.vehicle.renavam ?? "");
+          const mergedNotes = mergeContractConditions(
+            ctx.sale.publicNotes,
+            ctx.previousContract?.conditions,
+          );
+          setNotes((current) =>
+            current === initialPublicNotes ? mergedNotes : current,
+          );
           if (ctx.sale.customer) {
             setEditCustomerCpf(ctx.sale.customer.cpf ? formatCpfBR(ctx.sale.customer.cpf) : "");
             setEditCustomerRg(ctx.sale.customer.rg ?? "");
@@ -1656,10 +1666,18 @@ export function SalesManager({
                 </Field>
               </div>
 
-              <Field label="Observações">
+              <Field
+                label={isEditingStock ? "Observações da negociação" : "Observações"}
+                hint={
+                  isEditingStock
+                    ? "Sai no contrato (cláusula de condições adicionais) e no recibo. Metadados de vendedor/comissão não vão para o PDF."
+                    : undefined
+                }
+              >
                 <textarea
                   name="notes"
                   rows={3}
+                  maxLength={3000}
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Detalhes da negociação, entrada, troca, prazos..."

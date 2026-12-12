@@ -330,3 +330,52 @@ test("contrato e recibo desenham a placa informada na venda em vez de linha em b
   assert.ok(receiptWithPlate.join(" ").includes("placa ABC1234"), "recibo deve exibir placa na declaração");
   assert.ok(!receiptWithPlate.includes("Não informada"), "recibo com placa não deve exibir Não informada");
 });
+
+test("observações da venda saem no contrato e no recibo sem metadados internos de vendedor/comissão ou sinal automático", async () => {
+  const capture = async (kind: "contrato" | "recibo", conditions: string) => {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      drawn.push(text);
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          plate: "ABC1D23",
+          amount: kind === "recibo" ? 5000 : 65000,
+          total: 65000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 65000 }],
+          conditions,
+        },
+        `id-obs-${kind}`,
+        9,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    return drawn.join(" ");
+  };
+
+  const dirtyNotes = [
+    "Veículo será entregue com revisão feita e laudo aprovado.",
+    "[vendedor: Vendedor Ficticio | comissao: 1200]",
+    "Sinal recebido: R$ 5000.00 (incluído no total da venda).",
+  ].join("\n");
+
+  const contractText = await capture("contrato", dirtyNotes);
+  assert.ok(contractText.includes("DAS CONDIÇÕES ADICIONAIS"));
+  assert.ok(contractText.includes("Veículo será entregue com revisão feita e laudo aprovado."));
+  assert.ok(!contractText.includes("[vendedor:"));
+  assert.ok(!contractText.includes("comissao:"));
+  assert.ok(!contractText.includes("incluído no total da venda"));
+
+  const receiptText = await capture("recibo", dirtyNotes);
+  assert.ok(receiptText.includes("Observações: Veículo será entregue com revisão feita e laudo aprovado."));
+  assert.ok(!receiptText.includes("[vendedor:"));
+  assert.ok(!receiptText.includes("comissao:"));
+  assert.ok(!receiptText.includes("incluído no total da venda"));
+});

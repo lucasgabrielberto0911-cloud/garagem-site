@@ -5,6 +5,7 @@ import {
   computeMonthlyGoalAndLeaderboard,
   computeMonthlySalesGoal,
   computeSalesLeaderboard,
+  extractPublicSaleNotes,
   extractSaleCommission,
   extractSaleRealCommission,
   extractSaleSeller,
@@ -12,6 +13,7 @@ import {
   formatSaleNotes,
   getDaysRemainingInMonth,
   hasSaleCommission,
+  mergeContractConditions,
 } from "./sales-goals";
 
 test("getDaysRemainingInMonth usa o calendário de America/Sao_Paulo nas fronteiras de mês e ano", () => {
@@ -386,5 +388,52 @@ test("tags legadas de vendedor com variações de espaçamento alinham extrator 
       notes: "Obs [vendedor:   | comissao: 400]",
     }),
     400,
+  );
+});
+
+test("extractPublicSaleNotes remove metadados internos de vendedor, comissão e linha automática de sinal", () => {
+  const raw = [
+    "Entregar com tapetes novos e revisão de 10 mil km feita.",
+    "[vendedor: Lucas | comissao: 1500]",
+    "Sinal recebido: R$ 5000.00 (incluído no total da venda).",
+  ].join("\n");
+  assert.equal(
+    extractPublicSaleNotes(raw),
+    "Entregar com tapetes novos e revisão de 10 mil km feita.",
+  );
+  assert.equal(
+    extractPublicSaleNotes("[vendedor: Ana | comissao: 800]\nSinal recebido: R$ 2.000,00 (incluído no total da venda)."),
+    "",
+  );
+});
+
+test("mergeContractConditions unifica observações da venda e condições do contrato sem duplicação", () => {
+  assert.equal(
+    mergeContractConditions(
+      "Entrega com tanque cheio [vendedor: Lucas | comissao: 900]",
+      "Entrega com tanque cheio",
+    ),
+    "Entrega com tanque cheio",
+  );
+  assert.equal(
+    mergeContractConditions(
+      "Entrega com tanque cheio e laudo cautelar.",
+      "Entrega com tanque cheio",
+    ),
+    "Entrega com tanque cheio e laudo cautelar.",
+  );
+  assert.equal(
+    mergeContractConditions(
+      "Entregar com chave reserva.",
+      "Transferência em até 15 dias.",
+    ),
+    "Entregar com chave reserva.\n\nTransferência em até 15 dias.",
+  );
+  assert.equal(
+    mergeContractConditions(
+      "[vendedor: Carlos | comissao: 500]",
+      "Inclui jogo de tapetes.",
+    ),
+    "Inclui jogo de tapetes.",
   );
 });
