@@ -23,7 +23,7 @@ type Sale = {
   updatedAt?: Date;
   notes?: string | null;
 };
-type Reservation = { id: string; deposit: number; status: string; customerId: string; customer: { name: string; phone: string } };
+type Reservation = { id: string; deposit: number; status: string; customerId: string; expiresAt?: Date; customer: { name: string; phone: string } };
 let state: ReturnType<typeof fixture>;
 
 function fixture() {
@@ -192,6 +192,19 @@ function fixture() {
           docSeq += 1;
           data.writes.push({ model: "document", args });
           return { id: `documento-${docSeq}`, number: docSeq, createdAt: date };
+        },
+        update: async (args: { where: { id: string }; data: { snapshot: Record<string, unknown> } }) => {
+          data.writes.push({ model: "documentUpdate", args });
+          const existing = data.documents.find((d) => d.id === args.where.id);
+          if (existing) {
+            existing.snapshot = args.data.snapshot;
+          }
+          return {
+            id: args.where.id,
+            number: existing?.number ?? 1,
+            createdAt: existing?.createdAt ?? date,
+            snapshot: args.data.snapshot,
+          };
         },
       };
     })(),
@@ -891,4 +904,120 @@ test("saveCommercial: aplica limite de 3.000 caracteres após limpar metadados i
   const failRes = await commercial.saveCommercial(vehicleId, tooLongForm);
   assert.equal(failRes.ok, false);
   assert.match(failRes.message, /3\.000/);
+});
+
+test("finalizeSaleFlow: ao reutilizar recibo de reserva com data da venda passada, recibo e contrato usam a mesma data escolhida", async () => {
+  state.vehicles[0].status = "reservado";
+  state.vehicles[0].plate = "ABC1D23";
+  state.reservation = {
+    id: "res-1",
+    deposit: 3000,
+    status: "ativa",
+    customerId: "cliente",
+    expiresAt: new Date(Date.now() + 86_400_000),
+    customer: state.customer,
+  };
+  state.documents.push({
+    id: "doc-recibo-reserva",
+    vehicleId,
+    kind: "recibo",
+    number: 11,
+    createdAt: new Date("2026-10-25T15:00:00.000Z"),
+    snapshot: {
+      reservationId: "res-1",
+      customerId: "cliente",
+      amount: 3000,
+      payment: "Sinal",
+      payments: [{ method: "sinal", amount: 3000 }],
+      date: "2026-10-25T15:00:00.000Z",
+    },
+  });
+
+  const res = await vendas.finalizeSaleFlow(
+    JSON.stringify({
+      vehicleId,
+      total: 50000,
+      payments: [
+        { method: "sinal", amount: 3000 },
+        { method: "pix", amount: 47000 },
+      ],
+      signal: true,
+      customerId: "cliente",
+      customerName: state.customer.name,
+      customerPhone: state.customer.phone,
+      saleDate: "2026-10-15",
+      conditions: "Entrega revisada.",
+    }),
+  );
+  assert.equal(res.ok, true, res.message);
+
+  const updatedReceipt = state.writes.find((w) => w.model === "documentUpdate")?.args as
+    | { data: { snapshot: Record<string, unknown> } }
+    | undefined;
+  const createdContract = state.writes
+    .filter((w) => w.model === "document")
+    .map((w) => w.args as { data: { kind: string; snapshot: Record<string, unknown> } })
+    .find((d) => d.data.kind === "contrato");
+
+  assert.ok(updatedReceipt, "deve reutilizar e atualizar o recibo retido");
+  assert.ok(createdContract, "deve criar contrato");
+  const receiptDate = String(updatedReceipt.data.snapshot.date);
+  const contractSignal = createdContract.data.snapshot.signal as { receiptId?: string; date?: string };
+  assert.equal(receiptDate.slice(0, 10), "2026-10-15");
+  assert.equal(contractSignal.receiptId, "11");
+  assert.equal(contractSignal.date, receiptDate);
+});
+
+test("saveCommercial: reemissão de recibo usa saleDate quando há venda vinculada", async () => {
+  const pastSaleDate = new Date("2026-10-12T15:00:00.000Z");
+  state.sales = [{ id: "venda", vehicleId, customerId: "cliente", salePrice: 50000, saleDate: pastSaleDate }];
+  state.vehicles[0].status = "vendido";
+  state.vehicles[0].plate = "ABC1D23";
+
+  const receiptForm = documentForm("5.000,00", "recibo");
+  const res = await commercial.saveCommercial(vehicleId, receiptForm);
+  assert.equal(res.ok, true, res.message);
+
+  const createdDoc = state.writes.find((w) => w.model === "document")?.args as
+    | { data: { kind: string; snapshot: { date?: string } } }
+    | undefined;
+  assert.equal(createdDoc?.data.kind, "recibo");
+  assert.equal(createdDoc?.data.snapshot.date, pastSaleDate.toISOString());
+});
+
+test("finalizeSaleFlow e updateSale: retornam erro de campo quando observações públicas excedem 3.000 caracteres", async () => {
+  state.vehicles[0].plate = "ABC1D23";
+  const failFlow = await vendas.finalizeSaleFlow(
+    JSON.stringify({
+      vehicleId,
+      total: 50000,
+      payments: [{ method: "pix", amount: 50000 }],
+      customerId: "cliente",
+      customerName: state.customer.name,
+      customerPhone: state.customer.phone,
+      conditions: "X".repeat(3001),
+    }),
+  );
+  assert.equal(failFlow.ok, false);
+  assert.match(failFlow.message, /3\.000/);
+  assert.ok(failFlow.fieldErrors?.conditions);
+  untouched();
+
+  addSale(50000);
+  const failUpdate = await vendas.updateSale(
+    editSaleForm({ notes: "Y".repeat(3001) }),
+  );
+  assert.equal(failUpdate.ok, false);
+  assert.match(failUpdate.message, /3\.000/);
+  assert.ok(failUpdate.fieldErrors?.notes);
+  untouched();
+
+  // Texto público <= 3.000 com metadados internos passando de 3.000 no bruto -> aceito sem truncar
+  const publicBody = "Z".repeat(2990);
+  const okUpdate = await vendas.updateSale(
+    editSaleForm({
+      notes: `${publicBody}\n[vendedor: Vendedor Ficticio | comissao: 500]`,
+    }),
+  );
+  assert.equal(okUpdate.ok, true, okUpdate.message);
 });

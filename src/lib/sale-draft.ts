@@ -38,6 +38,18 @@ export function maskDraftConditions(value: string): string {
 }
 
 /**
+ * Configuração sanitizada de liberação antecipada guardada no rascunho da venda.
+ * Contém apenas flags, data civil, valor numérico e prazo em dias (sem dados pessoais).
+ */
+export type SaleDraftEarlyRelease = {
+  enabled: true;
+  releaseDate: string;
+  paidAmountText: string;
+  retainCrvUntilSettlement: boolean;
+  fallbackDaysText: string;
+};
+
+/**
  * Lista fechada: nunca copia dados pessoais do cliente (CPF, RG, telefone, endereço)
  * e mascara padrões de CPF/telefone/sequências longas em `conditions`.
  */
@@ -50,6 +62,25 @@ export function saleDraftFields(value: unknown) {
   const plate = typeof source.plate === "string" ? normalizePlate(source.plate) : "";
   const rawSaleDate = typeof source.saleDate === "string" ? source.saleDate.trim() : "";
   const saleDate = rawSaleDate && isValidIsoCivilDate(rawSaleDate) ? rawSaleDate : "";
+  const rawEarly =
+    source.earlyRelease && typeof source.earlyRelease === "object" && !Array.isArray(source.earlyRelease)
+      ? (source.earlyRelease as Record<string, unknown>)
+      : null;
+  const rawEarlyDate = typeof rawEarly?.releaseDate === "string" ? rawEarly.releaseDate.trim() : "";
+  const rawFallback = typeof rawEarly?.fallbackDaysText === "string" ? rawEarly.fallbackDaysText.trim() : "";
+  const earlyRelease: SaleDraftEarlyRelease | null =
+    rawEarly?.enabled === true
+      ? {
+          enabled: true,
+          releaseDate: rawEarlyDate && isValidIsoCivilDate(rawEarlyDate) ? rawEarlyDate : "",
+          paidAmountText: money(rawEarly.paidAmountText),
+          retainCrvUntilSettlement:
+            typeof rawEarly.retainCrvUntilSettlement === "boolean"
+              ? rawEarly.retainCrvUntilSettlement
+              : true,
+          fallbackDaysText: /^\d{1,3}$/.test(rawFallback) ? rawFallback : "",
+        }
+      : null;
   const conditions =
     typeof source.conditions === "string"
       ? maskDraftConditions(source.conditions).slice(0, 3000)
@@ -89,6 +120,7 @@ export function saleDraftFields(value: unknown) {
     stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
     plate,
     saleDate,
+    earlyRelease,
     total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
     conditions,
@@ -199,6 +231,8 @@ export async function restoreSaleDraftState<
     vehicle && !vehicleHasSavedPlate && vehicle.id === saved.vehicleId
       ? saved.plate
       : "";
+  const restoredEarlyRelease =
+    vehicle && vehicle.id === saved.vehicleId ? saved.earlyRelease : null;
   const missingRequiredPlate =
     Boolean(vehicle) && vehicle?.plate !== undefined && !vehicleHasSavedPlate && !restoredPlate;
 
@@ -219,6 +253,7 @@ export async function restoreSaleDraftState<
     ),
     total: saved.total,
     saleDate: saved.saleDate,
+    earlyRelease: restoredEarlyRelease,
     payments: saved.payments,
     signal: saved.signal,
     seller: saved.seller,

@@ -11,6 +11,7 @@ import {
   validateSaleEditProtections,
   validateSalePayments,
 } from "./sale-flow";
+import { resolveClientEditSignalLock } from "./sale-flow-validation";
 import { localDateInput } from "./admin-date";
 import {
   defaultEarlyReleasePaidAmount,
@@ -622,4 +623,76 @@ test("resolveLockedSaleSignal consolida reserva e recibo e bloqueia divergência
     assert.match(conflict.message, /3000,00/);
     assert.match(conflict.message, /recibo de sinal nº 15/i);
   }
+});
+
+test("parseSaleFlowInput rejeita observações públicas acima de 3.000 caracteres com erro de campo", () => {
+  const withMetaUnderLimit = `${"A".repeat(2990)}\n[vendedor: Vendedor Ficticio | comissao: 500]`;
+  const okRes = parse({ conditions: withMetaUnderLimit });
+  assert.equal(okRes.ok, true);
+  if (okRes.ok) {
+    assert.equal(okRes.value.publicConditions.length, 2990);
+  }
+
+  const tooLong = parse({ conditions: "B".repeat(3001) });
+  assert.equal(tooLong.ok, false);
+  if (!tooLong.ok) {
+    assert.equal(tooLong.field, "conditions");
+    assert.match(tooLong.message, /3\.000/);
+  }
+});
+
+test("resolveClientEditSignalLock alinha cliente com servidor ao trocar para cliente novo digitado", () => {
+  const initialLock = resolveLockedSaleSignal({ reservationDeposit: 2500 });
+  const baseInput = {
+    originalCustomerId: "cust-a",
+    initialSignalLock: initialLock,
+    reservation: { customerId: "cust-a", deposit: 2500, status: "convertida" },
+    existingSignalReceipt: null,
+  };
+
+  // Mesmo comprador -> mantém lock inicial
+  assert.deepEqual(
+    resolveClientEditSignalLock({ ...baseInput, customerId: "cust-a", hasTypedNewCustomer: false }),
+    initialLock,
+  );
+
+  // Troca para novo cliente digitado ("novo" com nome/telefone) sem recibo vinculado à venda -> não trava pela reserva do comprador anterior
+  assert.deepEqual(
+    resolveClientEditSignalLock({ ...baseInput, customerId: "novo", hasTypedNewCustomer: true }),
+    { status: "none" },
+  );
+
+  // Troca para novo cliente digitado com recibo vinculado apenas à reserva (saleLinked: false) -> não trava
+  assert.deepEqual(
+    resolveClientEditSignalLock({
+      ...baseInput,
+      customerId: "novo",
+      hasTypedNewCustomer: true,
+      existingSignalReceipt: { amount: 2500, number: 9, date: "2026-10-10T12:00:00.000Z", saleLinked: false },
+    }),
+    { status: "none" },
+  );
+
+  // Troca para novo cliente digitado com recibo vinculado à própria venda (saleLinked: true) -> trava só pelo recibo da venda
+  assert.deepEqual(
+    resolveClientEditSignalLock({
+      ...baseInput,
+      customerId: "novo",
+      hasTypedNewCustomer: true,
+      existingSignalReceipt: { amount: 2500, number: 9, date: "2026-10-10T12:00:00.000Z", saleLinked: true },
+    }),
+    {
+      status: "locked",
+      amount: 2500,
+      source: "receipt",
+      receiptNumber: 9,
+      receiptDate: "2026-10-10T12:00:00.000Z",
+    },
+  );
+
+  // Troca para outro cliente cadastrado diferente -> sem lock de reserva
+  assert.deepEqual(
+    resolveClientEditSignalLock({ ...baseInput, customerId: "cust-b", hasTypedNewCustomer: false }),
+    { status: "none" },
+  );
 });

@@ -38,6 +38,7 @@ import { salePromissorySnapshots } from "@/lib/sale-promissories";
 import {
   digitsOnly,
   isSignalReceiptSnapshot,
+  MAX_PUBLIC_SALE_NOTES_LENGTH,
   parseSaleDateInput,
   parseSaleFlowInput,
   resolveBuyer,
@@ -99,6 +100,7 @@ export type SaleContractContext = {
     number: number;
     amount: number;
     date: string;
+    saleLinked: boolean;
   } | null;
   signalLock: ResolvedSaleSignal;
   hasSaleContract: boolean;
@@ -420,6 +422,9 @@ export async function getSaleContractContext(
             number: latestSignalReceiptDoc.number,
             amount: latestSignalReceiptAmount,
             date: latestSignalReceiptDoc.createdAt.toISOString(),
+            saleLinked:
+              (latestSignalReceiptDoc.snapshot as { saleId?: unknown } | null)
+                ?.saleId === sale.id,
           }
         : null,
     signalLock,
@@ -541,12 +546,17 @@ export type SaleActionState = {
   receiptId?: string;
 };
 
-export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; message: string; saleId?: string; contractId?: string; receiptId?: string; proposalId?: string }> {
+export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; message: string; fieldErrors?: Record<string, string>; saleId?: string; contractId?: string; receiptId?: string; proposalId?: string }> {
   const session = await requireAdmin();
   const parsed = parseSaleFlowInput(raw);
-  if (!parsed.ok) return { ok: false, message: parsed.message };
-  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, saleDate, earlyRelease, identifiers } = parsed.value;
-  const publicConditions = extractPublicSaleNotes(String(input.conditions ?? "")).slice(0, 3000);
+  if (!parsed.ok) {
+    return {
+      ok: false,
+      message: parsed.message,
+      ...(parsed.field ? { fieldErrors: { [parsed.field]: parsed.message } } : {}),
+    };
+  }
+  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, saleDate, publicConditions, earlyRelease, identifiers } = parsed.value;
   const notes = formatSaleNotes(publicConditions || null, sellerName || null, commission);
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -610,15 +620,13 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
       }
       const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, ...(earlyRelease ? { earlyRelease } : {}), customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: publicConditions, payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: saleDate.toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
       let receipt = null;
-      let usedHeldReceipt = false;
       if (signal) {
         const heldReceipt = reservation ? await tx.commercialDocument.findFirst({ where: { vehicleId, kind: "recibo", snapshot: { path: ["reservationId"], equals: reservation.id } }, orderBy: { createdAt: "desc" } }) : null;
-        usedHeldReceipt = Boolean(heldReceipt);
         receipt = heldReceipt
           ? await tx.commercialDocument.update({ where: { id: heldReceipt.id }, data: { snapshot: { ...(heldReceipt.snapshot as Record<string, unknown>), customer: customer.name, customerId: customer.id, phone: customer.phone, cpf: customer.cpf ?? "", rg: customer.rg ?? "", address: customer.address ?? "", amount: signal.amount, total, plate: resolvedPlate.plate, conditions: mergeContractConditions(publicConditions, String((heldReceipt.snapshot as Record<string, unknown>)?.conditions ?? "")), payment: "Sinal", payments: [{ method: "sinal", amount: signal.amount }], date: saleDate.toISOString(), saleId: row.id } } })
           : await tx.commercialDocument.create({ data: { vehicleId, kind: "recibo", snapshot: { ...snapshot, amount: signal.amount, total, payment: "Sinal", payments: [{ method: "sinal", amount: signal.amount }], saleId: row.id } } });
       }
-      const contractSnapshot = { ...snapshot, signal: signal && receipt ? { ...signal, receiptId: String(receipt.number), date: (usedHeldReceipt ? receipt.createdAt : saleDate).toISOString() } : undefined };
+      const contractSnapshot = { ...snapshot, signal: signal && receipt ? { ...signal, receiptId: String(receipt.number), date: saleDate.toISOString() } : undefined };
       const proposal = input.includeProposal === true ? await tx.commercialDocument.create({ data: { vehicleId, kind: "proposta", snapshot: contractSnapshot } }) : null;
       const contract = await tx.commercialDocument.create({ data: { vehicleId, kind: "contrato", snapshot: contractSnapshot } });
       await tx.vehicleReservation.updateMany({ where: { vehicleId, status: "ativa" }, data: { status: "convertida" } });
@@ -729,6 +737,7 @@ type ParsedSaleForm = {
   sellerName: string | null;
   commission: number | null;
   rawNotes: string | null;
+  publicNotes: string;
   notes: string | null;
   salePrice: number;
   saleDate: Date;
@@ -772,7 +781,8 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   const commissionRaw = String(formData.get("commission") || "").trim();
   const commission = commissionRaw ? parseMoneyBR(commissionRaw) : null;
   const rawNotes = String(formData.get("notes") || "").trim() || null;
-  const notes = formatSaleNotes(rawNotes, sellerName, commission);
+  const publicNotes = extractPublicSaleNotes(rawNotes);
+  const notes = formatSaleNotes(publicNotes || null, sellerName, commission);
   const salePrice = parseMoneyBR(formData.get("salePrice")) ?? 0;
   const saleDateRaw = String(formData.get("saleDate") || "").trim();
 
@@ -860,6 +870,10 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     fieldErrors.paymentMethod = "Escolha a forma de pagamento.";
   }
 
+  if (publicNotes.length > MAX_PUBLIC_SALE_NOTES_LENGTH) {
+    fieldErrors.notes = "As observações da venda devem ter no máximo 3.000 caracteres.";
+  }
+
   const saleDateCheck = parseSaleDateInput(saleDateRaw);
   const saleDate = saleDateCheck.ok ? saleDateCheck.date : new Date(NaN);
   if (!saleDateCheck.ok) {
@@ -894,6 +908,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     sellerName,
     commission,
     rawNotes,
+    publicNotes,
     notes,
     salePrice,
     saleDate,
@@ -1090,7 +1105,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
     earlyRelease,
     sellerName,
     commission,
-    rawNotes,
+    publicNotes,
     notes,
     salePrice,
     saleDate,
@@ -1342,7 +1357,6 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
 
       const signalPayment = structuredPayments?.find((p) => p.method === "sinal");
       const signalAmount = signalPayment?.amount ?? 0;
-      const publicNotes = extractPublicSaleNotes(rawNotes).slice(0, 3000);
       const baseFormattedNotes = formatSaleNotes(publicNotes || null, sellerName, commission);
       const effectiveNotes =
         signalAmount > 0

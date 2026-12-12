@@ -441,3 +441,59 @@ export function resolveLockedSaleSignal(input: {
   }
   return { status: "none" };
 }
+
+/**
+ * Calcula o bloqueio de sinal exibido na UI de edição de venda em paridade com `updateSale`:
+ * - Se o comprador não mudou, preserva o lock já calculado pelo servidor.
+ * - Se o usuário trocou para outro cliente cadastrado, aplica a reserva só se pertencer a ele.
+ * - Se o usuário digitou um novo cliente (`""` ou `"novo"` com nome/telefone), não presume o
+ *   resultado de `resolveBuyer`: considera apenas recibo de sinal já vinculado à própria venda.
+ * - Se o comprador ficou vazio (sem nome/telefone), mantém a proteção da reserva/recibo do veículo.
+ */
+export function resolveClientEditSignalLock(input: {
+  originalCustomerId: string | null;
+  customerId: string;
+  hasTypedNewCustomer: boolean;
+  initialSignalLock: ResolvedSaleSignal;
+  reservation: { customerId: string; deposit: number; status?: string } | null;
+  existingSignalReceipt: {
+    amount: number;
+    number: number;
+    date: string;
+    saleLinked: boolean;
+  } | null;
+}): ResolvedSaleSignal {
+  const isNewCustomer = input.customerId === "" || input.customerId === "novo";
+  const sameOriginalCustomer = input.originalCustomerId
+    ? input.customerId === input.originalCustomerId
+    : isNewCustomer && !input.hasTypedNewCustomer;
+  if (sameOriginalCustomer) {
+    return input.initialSignalLock;
+  }
+
+  let reservationMatchesCustomer = false;
+  if (input.reservation && input.reservation.deposit > 0) {
+    if (!isNewCustomer) {
+      reservationMatchesCustomer = input.reservation.customerId === input.customerId;
+    } else if (!input.hasTypedNewCustomer) {
+      reservationMatchesCustomer = true;
+    }
+  }
+
+  const receipt =
+    input.existingSignalReceipt &&
+    (input.existingSignalReceipt.saleLinked || reservationMatchesCustomer)
+      ? {
+          amount: input.existingSignalReceipt.amount,
+          number: input.existingSignalReceipt.number,
+          date: input.existingSignalReceipt.date,
+        }
+      : null;
+
+  return resolveLockedSaleSignal({
+    reservationDeposit: reservationMatchesCustomer
+      ? input.reservation!.deposit
+      : 0,
+    receipt,
+  });
+}

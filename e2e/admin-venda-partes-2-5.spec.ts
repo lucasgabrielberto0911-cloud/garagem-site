@@ -241,13 +241,13 @@ test.describe("partes 2-5: criação com data/observações/liberação antecipa
     const notesTextarea = page.locator('textarea[name="notes"]');
     await expect(notesTextarea).toHaveValue("Veículo entregue com manual e chave reserva.");
 
-    // Captura print da tela "Editar venda" apenas quando solicitado via env (padrão em test-results)
+    // Captura print da tela "Editar venda" apenas quando solicitado via env, sempre em test-results
     if (
-      (process.env.CAPTURE_EDIT_SCREENSHOT === "1" || process.env.EDIT_SCREENSHOT_PATH) &&
+      process.env.CAPTURE_EDIT_SCREENSHOT === "1" &&
       testInfo.project.name === "desktop"
     ) {
       await page.screenshot({
-        path: process.env.EDIT_SCREENSHOT_PATH || testInfo.outputPath("editar-venda.png"),
+        path: testInfo.outputPath("editar-venda.png"),
         fullPage: true,
       });
     }

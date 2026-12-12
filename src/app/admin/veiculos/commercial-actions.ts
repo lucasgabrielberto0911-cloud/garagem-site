@@ -417,7 +417,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               conditions: publicConditions,
               payment: paymentText.slice(0, 200),
               seller: session.email,
-              date: (kind === "contrato" && vehicle.sale?.saleDate
+              date: ((kind === "contrato" || kind === "recibo") && vehicle.sale?.saleDate
                 ? vehicle.sale.saleDate
                 : new Date()
               ).toISOString(),

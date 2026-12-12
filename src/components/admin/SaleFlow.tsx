@@ -105,7 +105,7 @@ function resolveAndFocusProblem(
     );
     if (focusAndReveal(dateTarget)) return;
   }
-  if (/condições/i.test(message)) {
+  if (/condições|observações/i.test(message)) {
     const conditionsTarget = container?.querySelector<HTMLElement>(
       '[data-sale-field="conditions"]',
     );
@@ -313,7 +313,20 @@ export function SaleFlow({
       setSignal(restored.signal);
       setSeller(restored.seller);
       setCommission(restored.commission);
+      const nextSaleDate = restored.saleDate || localDateInput();
       if (restored.saleDate) setSaleDate(restored.saleDate);
+      setEarlyReleaseDraft(
+        restored.earlyRelease
+          ? {
+              enabled: true,
+              releaseDate: restored.earlyRelease.releaseDate || nextSaleDate,
+              paidAmountText: restored.earlyRelease.paidAmountText,
+              retainCrvUntilSettlement:
+                restored.earlyRelease.retainCrvUntilSettlement,
+              fallbackDaysText: restored.earlyRelease.fallbackDaysText,
+            }
+          : createInitialEarlyReleaseDraft(null, nextSaleDate),
+      );
       if (restored.seller.trim() || restored.commission.trim()) {
         setSellerOpenSignal((value) => value + 1);
       }
@@ -336,6 +349,8 @@ export function SaleFlow({
       seller,
       commission,
       saleDate,
+      earlyRelease:
+        vehicle && earlyReleaseDraft.enabled ? earlyReleaseDraft : null,
       includeProposal,
       conditions,
     }),
@@ -637,6 +652,7 @@ export function SaleFlow({
     setPayments([]);
     setSignal(resolveHeldDeposit(v, nextCustomer) !== null);
     setMoneyDrafts({});
+    setEarlyReleaseDraft(createInitialEarlyReleaseDraft(null, saleDate));
     setCustomer(nextCustomer);
     setNewCustomer(nextNewCustomer);
     setIds({
@@ -734,7 +750,11 @@ export function SaleFlow({
     if (!response.ok) {
       if (/placa do veículo/i.test(response.message)) {
         showStageProblem(SALE_STAGE.vehicleCustomer, response.message);
-      } else if (isPaymentProblemMessage(response.message)) {
+      } else if (
+        response.fieldErrors?.conditions ||
+        /observações da venda/i.test(response.message) ||
+        isPaymentProblemMessage(response.message)
+      ) {
         showStageProblem(SALE_STAGE.payment, response.message);
       } else {
         setError(response.message);

@@ -64,7 +64,7 @@ import {
   applyMoneyDraftsToPayments,
   parseMoneyDraftBR,
   paymentProblem,
-  resolveLockedSaleSignal,
+  resolveClientEditSignalLock,
 } from "@/lib/sale-flow-validation";
 import {
   cleanSaleNotes,
@@ -430,28 +430,13 @@ export function SalesManager({
 
   const editSignalLock = (() => {
     if (!isEditingStock || !editCtx) return { status: "none" as const };
-    const originalCustomerId = editCtx.sale.customerId ?? "";
-    if (customerId === originalCustomerId) {
-      return editCtx.signalLock;
-    }
-    const reservationMatchesCustomer = Boolean(
-      editCtx.reservation &&
-        editCtx.reservation.deposit > 0 &&
-        (!customerId ||
-          customerId === "novo" ||
-          editCtx.reservation.customerId === customerId),
-    );
-    return resolveLockedSaleSignal({
-      reservationDeposit: reservationMatchesCustomer
-        ? editCtx.reservation!.deposit
-        : 0,
-      receipt: editCtx.existingSignalReceipt
-        ? {
-            amount: editCtx.existingSignalReceipt.amount,
-            number: editCtx.existingSignalReceipt.number,
-            date: editCtx.existingSignalReceipt.date,
-          }
-        : null,
+    return resolveClientEditSignalLock({
+      originalCustomerId: editCtx.sale.customerId,
+      customerId,
+      hasTypedNewCustomer: Boolean(customerName.trim() || phone.trim()),
+      initialSignalLock: editCtx.signalLock,
+      reservation: editCtx.reservation,
+      existingSignalReceipt: editCtx.existingSignalReceipt,
     });
   })();
 
@@ -1780,6 +1765,7 @@ export function SalesManager({
 
               <Field
                 label={isEditingStock ? "Observações da negociação" : "Observações"}
+                error={errors.notes}
                 hint={
                   isEditingStock
                     ? "Sai no contrato (cláusula de condições adicionais) e no recibo. Metadados de vendedor/comissão não vão para o PDF."

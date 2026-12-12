@@ -17,6 +17,9 @@ import {
   validateNewFinancingPayment,
 } from "@/lib/admin-commercial";
 import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
+import { extractPublicSaleNotes } from "@/lib/sales-goals";
+
+export const MAX_PUBLIC_SALE_NOTES_LENGTH = 3000;
 
 export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean; saleDate?: string; earlyRelease?: unknown };
 
@@ -34,17 +37,21 @@ export type ParsedSaleFlow = {
   plate: string;
   saleDateIso: string;
   saleDate: Date;
+  publicConditions: string;
   earlyRelease: EarlyReleaseConditions | undefined;
   identifiers: { chassis: string; renavam: string; rg: string };
 };
 
-export type SaleFlowParseResult = { ok: true; value: ParsedSaleFlow } | { ok: false; message: string };
+export type SaleFlowParseResult =
+  | { ok: true; value: ParsedSaleFlow }
+  | { ok: false; message: string; field?: string };
 
 export function digitsOnly(value: unknown) {
   return String(value ?? "").replace(/\D/g, "");
 }
 
-const fail = (message: string): { ok: false; message: string } => ({ ok: false, message });
+const fail = (message: string, field?: string): { ok: false; message: string; field?: string } =>
+  field ? { ok: false, message, field } : { ok: false, message };
 
 /**
  * Valida a data civil da venda (AAAA-MM-DD) no fuso America/Sao_Paulo:
@@ -103,6 +110,10 @@ export function parseSaleFlowInput(raw: string, now = new Date()): SaleFlowParse
   const plate = rawPlate ? normalizePlate(rawPlate) : "";
   const saleDateCheck = parseSaleDateInput(input.saleDate, now);
   if (!saleDateCheck.ok) return saleDateCheck;
+  const publicConditions = extractPublicSaleNotes(String(input.conditions ?? ""));
+  if (publicConditions.length > MAX_PUBLIC_SALE_NOTES_LENGTH) {
+    return fail("As observações da venda devem ter no máximo 3.000 caracteres.", "conditions");
+  }
   const earlyReleaseCheck = parseAndValidateEarlyRelease(input.earlyRelease, total, payments);
   if (!earlyReleaseCheck.ok) return earlyReleaseCheck;
   const identifiers = parseVehicleCustomerIds({ chassis: input.chassis, renavam: input.renavam, rg: input.rg });
@@ -124,6 +135,7 @@ export function parseSaleFlowInput(raw: string, now = new Date()): SaleFlowParse
       plate,
       saleDateIso: saleDateCheck.isoDate,
       saleDate: saleDateCheck.date,
+      publicConditions,
       earlyRelease: earlyReleaseCheck.value,
       identifiers,
     },

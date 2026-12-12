@@ -24,7 +24,7 @@ test("rascunho permite valores, vendedor, condições, financiamento e carta de 
   };
   assert.deepEqual(saleDraftFields(source), {
     vehicleId: null, customerId: null,
-    stage: 2, plate: "", saleDate: "", total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    stage: 2, plate: "", saleDate: "", earlyRelease: null, total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
     conditions: "Carta contemplada liberada em 14 dias.\nTapetes inclusos.",
     payments: [
       { method: "financiamento", amount: 10000, installments: 12, installmentAmount: 980.5, bank: "Santander" },
@@ -272,6 +272,77 @@ test("restoreSaleDraftState volta para etapa 0 se o veículo salvo não estiver 
   assert.equal(restored.customer?.id, "cust-1");
   assert.equal(restored.stage, 0);
   assert.equal(restored.seller, "Carlos");
+});
+
+test("saleDraftFields e restoreSaleDraftState persistem earlyRelease sem PII e descartam se veículo sumir ou mudar", async () => {
+  const saved = saleDraftFields({
+    vehicleId: "veh-1",
+    customerId: "cust-1",
+    stage: 1,
+    saleDate: "2026-10-18",
+    earlyRelease: {
+      enabled: true,
+      releaseDate: "2026-10-18",
+      paidAmountText: "20.000,00",
+      retainCrvUntilSettlement: false,
+      fallbackDaysText: "7",
+      cpf: "11144477735",
+    },
+  });
+  assert.deepEqual(saved.earlyRelease, {
+    enabled: true,
+    releaseDate: "2026-10-18",
+    paidAmountText: "20.000,00",
+    retainCrvUntilSettlement: false,
+    fallbackDaysText: "7",
+  });
+  assert.doesNotMatch(JSON.stringify(saved), /11144477735/);
+
+  // Desativa e sanitiza valores inválidos
+  assert.equal(saleDraftFields({ earlyRelease: { enabled: false, releaseDate: "2026-10-18" } }).earlyRelease, null);
+  assert.deepEqual(
+    saleDraftFields({
+      earlyRelease: {
+        enabled: true,
+        releaseDate: "2026-02-30",
+        paidAmountText: "Rua X",
+        fallbackDaysText: "abc",
+      },
+    }).earlyRelease,
+    {
+      enabled: true,
+      releaseDate: "",
+      paidAmountText: "",
+      retainCrvUntilSettlement: true,
+      fallbackDaysText: "",
+    },
+  );
+
+  // Mesmo veículo -> restaura earlyRelease
+  const restoredSameVehicle = await restoreSaleDraftState(saved, {
+    initialVehicle: { id: "veh-1", plate: "ABC1D23", chassis: null, renavam: null },
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({ vehicle: null, customer: null }),
+  });
+  assert.deepEqual(restoredSameVehicle.earlyRelease, saved.earlyRelease);
+
+  // Veículo não encontrado ou diferente -> descarta earlyRelease (mesmo cuidado da placa)
+  const restoredMissingVehicle = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({ vehicle: null, customer: null }),
+  });
+  assert.equal(restoredMissingVehicle.earlyRelease, null);
+
+  const restoredDifferentVehicle = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({
+      vehicle: { id: "veh-outro", plate: "DEF2E34", chassis: null, renavam: null },
+      customer: null,
+    }),
+  });
+  assert.equal(restoredDifferentVehicle.earlyRelease, null);
 });
 
 test("canPersistSaleDraft bloqueia gravação quando restore falhou ou rascunho não está pronto", () => {
