@@ -478,10 +478,12 @@ export function RepasseManager({
                           </p>
                         ) : (
                           <ul className="divide-y divide-white/10 border border-white/10 bg-ink/40">
-                            {item.documents.map((doc, idx) => {
-                              const isLatestContract =
-                                doc.kind === REPASSE_CONTRACT_KIND &&
-                                item.latestContract?.id === doc.id;
+                            {item.documents.map((doc) => {
+                              const isLatest =
+                                (doc.kind === REPASSE_CONTRACT_KIND &&
+                                  item.latestContract?.id === doc.id) ||
+                                (doc.kind !== REPASSE_CONTRACT_KIND &&
+                                  item.latestReceipt?.id === doc.id);
                               return (
                                 <li
                                   key={doc.id}
@@ -491,15 +493,15 @@ export function RepasseManager({
                                     <span className="font-semibold text-cream">
                                       {commercialDocumentKindLabel(doc.kind)} nº {doc.number}
                                     </span>
-                                    {isLatestContract ? (
+                                    {isLatest ? (
                                       <span className="border border-emerald-500/40 bg-emerald-950/40 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-emerald-200">
                                         Atual
                                       </span>
-                                    ) : idx > 0 ? (
+                                    ) : (
                                       <span className="border border-white/15 px-1.5 py-0.5 text-[10px] uppercase text-muted">
                                         Histórico
                                       </span>
-                                    ) : null}
+                                    )}
                                     <span className="text-muted">
                                       Emitido em {doc.dateLabel}
                                     </span>
