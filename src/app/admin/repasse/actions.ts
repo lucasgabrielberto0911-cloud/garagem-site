@@ -23,7 +23,11 @@ import {
   REPASSE_RECEIPT_KIND,
   REPASSE_STATUS,
 } from "@/lib/repasse";
-import { parseRepasseFlowInput } from "@/lib/repasse-flow";
+import {
+  detachRepassePromissoriesForDelete,
+  hasMatchingRepasseUpdatedAt,
+  parseRepasseFlowInput,
+} from "@/lib/repasse-flow";
 import {
   findRepasseSignalProtection,
   getAdminRepasseDetail,
@@ -387,6 +391,13 @@ async function saveRepasseVersion(
     expectedUpdatedAt,
   } = parsed.value;
 
+  if (!expectedUpdatedAt) {
+    return {
+      ok: false,
+      message: REPASSE_ERROR_MESSAGES.REPASSE_CONFLICT,
+    };
+  }
+
   try {
     const result = await prisma.$transaction(async (tx) => {
       const existing = await tx.sale.findUnique({
@@ -400,10 +411,7 @@ async function saveRepasseVersion(
       if (!existing || !isRepasseVehicle(existing.vehicle)) {
         throw new Error("REPASSE_NOT_FOUND");
       }
-      if (
-        expectedUpdatedAt &&
-        expectedUpdatedAt !== existing.updatedAt.toISOString()
-      ) {
+      if (!hasMatchingRepasseUpdatedAt(expectedUpdatedAt, existing.updatedAt)) {
         throw new Error("REPASSE_CONFLICT");
       }
 
@@ -649,6 +657,11 @@ export async function deleteRepasse(
   const id = saleId.trim();
   if (!id) return { ok: false, message: "Repasse inválido." };
 
+  const expected = String(expectedUpdatedAt ?? "").trim();
+  if (!expected) {
+    return { ok: false, message: REPASSE_ERROR_MESSAGES.REPASSE_CONFLICT };
+  }
+
   try {
     await prisma.$transaction(async (tx) => {
       const sale = await tx.sale.findUnique({
@@ -658,22 +671,11 @@ export async function deleteRepasse(
       if (!sale || !isRepasseVehicle(sale.vehicle)) {
         throw new Error("REPASSE_NOT_FOUND");
       }
-      if (expectedUpdatedAt && expectedUpdatedAt !== sale.updatedAt.toISOString()) {
+      if (!hasMatchingRepasseUpdatedAt(expected, sale.updatedAt)) {
         throw new Error("REPASSE_CONFLICT");
       }
 
-      const paidPromissory = await tx.promissoryNote.findFirst({
-        where: { saleId: sale.id, status: "paga" },
-        select: { id: true },
-      });
-      if (paidPromissory) {
-        throw new Error("PROMISSORY_PAID_LOCK");
-      }
-
-      await tx.promissoryNote.updateMany({
-        where: { saleId: sale.id, status: "vinculada" },
-        data: { saleId: null, status: "emitida" },
-      });
+      await detachRepassePromissoriesForDelete(tx, sale.id);
 
       await tx.commercialDocument.deleteMany({ where: { vehicleId: sale.vehicleId } });
       await tx.sale.delete({ where: { id: sale.id } });
