@@ -275,10 +275,11 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
   }
 
   function handleUseRemaining(method: ContractPaymentMethod, amount: number) {
-    const key = `${method}:amount`;
+    const key = method === "sinal" ? "signal" : method;
     setMoneyDrafts((prev) => {
       const next = { ...prev };
       delete next[key];
+      delete next[`${method}:amount`];
       return next;
     });
     updatePayment(method, { amount });
@@ -292,6 +293,7 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
       setPayments([{ method: "pix", amount: parsed }]);
       setMoneyDrafts((prev) => {
         const next = { ...prev };
+        delete next.pix;
         delete next["pix:amount"];
         return next;
       });

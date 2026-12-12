@@ -21,7 +21,7 @@ type RepasseFixture = {
 };
 
 const test = base.extend<{ repasseData: RepasseFixture }>({
-  repasseData: async ({ page }, run) => {
+  repasseData: async ({ page, context, baseURL }, run) => {
     const suffix = randomUUID().slice(0, 8);
     const email = `repasse-e2e-${suffix}@local.test`;
     const password = "repasse-e2e-local-123";
@@ -60,6 +60,16 @@ const test = base.extend<{ repasseData: RepasseFixture }>({
         data: { email, password },
       });
       expect(login.status(), "login do admin de teste falhou").toBe(200);
+      const cookie = login.headers()["set-cookie"].split(";")[0];
+      await context.addCookies([
+        {
+          name: "session",
+          value: cookie.slice("session=".length),
+          url: baseURL!,
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
 
       await run({
         adminId: admin.id,
@@ -145,17 +155,16 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
 
     // Ativa Sinal e Cartão no SalePaymentEditor (PIX já vem selecionado)
     const paymentEditor = form.getByTestId("sale-payment-editor");
-    await paymentEditor.getByRole("button", { name: "Sinal" }).click();
+    await paymentEditor.getByRole("button", { name: "Houve sinal" }).click();
     await paymentEditor.getByRole("button", { name: "Cartão" }).click();
 
-    const sinalCard = paymentEditor.locator("div").filter({ hasText: /^Sinal/ }).first();
-    await sinalCard.getByLabel("Valor (R$)").fill("3000,00");
+    await paymentEditor.getByLabel("Valor do sinal").fill("3000,00");
 
-    const pixCard = paymentEditor.locator("div").filter({ hasText: /^À vista\/PIX/ }).first();
-    await pixCard.getByLabel("Valor (R$)").fill("15000,00");
+    const pixCard = paymentEditor.locator('[data-sale-payment="pix"]');
+    await pixCard.getByLabel("Valor").fill("15000,00");
 
-    const cartaoCard = paymentEditor.locator("div").filter({ hasText: /^Cartão/ }).first();
-    await cartaoCard.getByLabel("Valor (R$)").fill("7000,00");
+    const cartaoCard = paymentEditor.locator('[data-sale-payment="cartao"]');
+    await cartaoCard.getByLabel("Valor").fill("7000,00");
     await cartaoCard.getByLabel("Parcelas").fill("4");
 
     await form
@@ -216,12 +225,13 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
     });
     await expect(card).toContainText("2 versões de contrato");
 
-    // 5. Confirma que NÃO aparece em /admin/vendas nem em /admin/veiculos
+    // 5. Confirma que NÃO aparece em /admin/vendas (nem no placar) nem em /admin/veiculos
     await page.goto(`/admin/vendas?q=${encodeURIComponent(modelName)}`);
-    await expect(page.locator("body")).not.toContainText(modelName);
+    await expect(page.getByText("0 venda(s) encontrada(s)")).toBeVisible();
+    await expect(page.getByText("Nenhuma venda neste filtro")).toBeVisible();
 
     await page.goto(`/admin/veiculos?q=${encodeURIComponent(modelName)}`);
-    await expect(page.locator("body")).not.toContainText(modelName);
+    await expect(page.locator("table tbody tr, article").filter({ hasText: modelName })).toHaveCount(0);
 
     // 6. Busca o ID real no banco local e confirma 404/ausência em TODAS as rotas públicas
     const vehicle = await db.vehicle.findFirst({
