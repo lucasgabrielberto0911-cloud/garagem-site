@@ -27,6 +27,7 @@ import type {
   VehicleOption,
 } from "@/components/admin/SaleFlowStages";
 import { adminMutation } from "@/lib/admin-mutation";
+import { localDateInput } from "@/lib/admin-date";
 import { moneyInput, parseMoneyBR } from "@/lib/admin-money";
 import {
   applyMoneyDraftsToPayments,
@@ -92,6 +93,12 @@ function resolveAndFocusProblem(
         '[data-sale-section="customer"] input:not([type=hidden])',
       );
     if (focusAndReveal(customerTarget)) return;
+  }
+  if (/data da venda/i.test(message)) {
+    const dateTarget = container?.querySelector<HTMLElement>(
+      '[data-sale-field="saleDate"]',
+    );
+    if (focusAndReveal(dateTarget)) return;
   }
   if (/condições/i.test(message)) {
     const conditionsTarget = container?.querySelector<HTMLElement>(
@@ -249,6 +256,7 @@ export function SaleFlow({
   const [moneyDrafts, setMoneyDrafts] = useState<Record<string, string>>({});
   const [seller, setSeller] = useState("");
   const [commission, setCommission] = useState("");
+  const [saleDate, setSaleDate] = useState(() => localDateInput());
   const [sellerOpenSignal, setSellerOpenSignal] = useState(0);
   const [error, setError] = useState("");
   const [result, setResult] = useState<SaleResultData | null>(null);
@@ -297,6 +305,7 @@ export function SaleFlow({
       setSignal(restored.signal);
       setSeller(restored.seller);
       setCommission(restored.commission);
+      if (restored.saleDate) setSaleDate(restored.saleDate);
       if (restored.seller.trim() || restored.commission.trim()) {
         setSellerOpenSignal((value) => value + 1);
       }
@@ -318,6 +327,7 @@ export function SaleFlow({
       signal,
       seller,
       commission,
+      saleDate,
       includeProposal,
       conditions,
     }),
@@ -398,6 +408,7 @@ export function SaleFlow({
     total: totalNumber,
     payments: selectedPayments,
     commission,
+    saleDate,
     hasReservationMismatch: hasReservationCustomerMismatch(vehicle, customer),
   };
 
@@ -691,6 +702,7 @@ export function SaleFlow({
           signal,
           seller,
           commission: commission ? parseMoneyBR(commission) : null,
+          saleDate,
           conditions,
           includeProposal,
           chassis: ids.chassis,
@@ -860,11 +872,13 @@ export function SaleFlow({
               selectedPayments={selectedPayments}
               seller={seller}
               commission={commission}
+              saleDate={saleDate}
               sellerOpenSignal={sellerOpenSignal}
               includeProposal={includeProposal}
               conditions={conditions}
               onSellerChange={setSeller}
               onCommissionChange={setCommission}
+              onSaleDateChange={setSaleDate}
               onIncludeProposalChange={setIncludeProposal}
               onEditSection={editSection}
             />

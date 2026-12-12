@@ -10,6 +10,7 @@ import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./comm
 export { PDF_STORE } from "./commercial-store";
 import { site } from "./site";
 import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_WIDTH, drawCompanyStamp } from "./company-stamp";
+import { hasExplicitActionTime } from "./admin-date";
 import { extractPublicSaleNotes } from "./sales-goals";
 
 /** Campos opcionais não existem em documentos antigos; nesse caso a coluna/linha é omitida. */
@@ -96,7 +97,9 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   const validDate = !Number.isNaN(issued.getTime());
   const tz = "America/Sao_Paulo";
   const issuedText = validDate
-    ? issued.toLocaleString("pt-BR", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).replace(",", " às")
+    ? hasExplicitActionTime(issued)
+      ? issued.toLocaleString("pt-BR", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).replace(",", " às")
+      : issued.toLocaleDateString("pt-BR", { timeZone: tz, dateStyle: "short" })
     : "—";
   const longDate = validDate ? issued.toLocaleDateString("pt-BR", { timeZone: tz, dateStyle: "long" }) : "";
 

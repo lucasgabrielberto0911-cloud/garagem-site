@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PDFDocument, PDFPage } from "pdf-lib";
+import { businessDay } from "./admin-date";
 import { commercialPdf, preparationPdf, PDF_STORE, type DocumentSnapshot } from "./commercial-pdf";
 import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_LINES, COMPANY_STAMP_WIDTH } from "./company-stamp";
 
@@ -378,4 +379,39 @@ test("observações da venda saem no contrato e no recibo sem metadados internos
   assert.ok(!receiptText.includes("[vendedor:"));
   assert.ok(!receiptText.includes("comissao:"));
   assert.ok(!receiptText.includes("incluído no total da venda"));
+});
+
+test("data da venda escolhida aparece no contrato e no recibo sem deslocamento de fuso", async () => {
+  const chosenDate = businessDay("2026-12-09").toISOString();
+  for (const kind of ["contrato", "recibo"] as const) {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      drawn.push(text);
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          plate: "ABC1D23",
+          date: chosenDate,
+          amount: kind === "recibo" ? 5000 : 67000,
+          total: 67000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 67000 }],
+        },
+        `id-data-${kind}`,
+        11,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    const text = drawn.join(" ");
+    assert.ok(text.includes("Emitido em 09/12/2026"), `${kind} deve mostrar 09/12/2026 no cabeçalho`);
+    assert.ok(!text.includes("às 12:00"), `${kind} não deve inventar horário 12:00 para data civil`);
+    assert.ok(text.includes("9 de dezembro de 2026"), `${kind} deve mostrar 9 de dezembro de 2026 antes das assinaturas`);
+    assert.ok(!text.includes("8 de dezembro de 2026"), `${kind} não pode deslocar para dia anterior por UTC`);
+  }
 });

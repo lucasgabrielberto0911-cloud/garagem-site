@@ -390,7 +390,10 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               conditions: publicConditions,
               payment: paymentText.slice(0, 200),
               seller: session.email,
-              date: new Date().toISOString(),
+              date: (kind === "contrato" && vehicle.sale?.saleDate
+                ? vehicle.sale.saleDate
+                : new Date()
+              ).toISOString(),
               reservationId: reservation?.id ?? signalReservationId,
               saleId: vehicle.sale?.id ?? null,
             },

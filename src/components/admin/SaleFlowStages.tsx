@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { adminDate } from "@/lib/admin-date";
+import { localDateInput } from "@/lib/admin-date";
+import { formatIsoCivilDateBR } from "@/lib/admin-commercial";
 import {
   SalePaymentEditor,
   type MoneyFieldFactory,
@@ -778,11 +779,13 @@ export function ReviewStage({
   selectedPayments,
   seller,
   commission,
+  saleDate,
   sellerOpenSignal = 0,
   includeProposal,
   conditions,
   onSellerChange,
   onCommissionChange,
+  onSaleDateChange,
   onIncludeProposalChange,
   onEditSection,
 }: {
@@ -793,11 +796,13 @@ export function ReviewStage({
   selectedPayments: ContractPaymentItem[];
   seller: string;
   commission: string;
+  saleDate: string;
   sellerOpenSignal?: number;
   includeProposal: boolean;
   conditions: string;
   onSellerChange: (value: string) => void;
   onCommissionChange: (value: string) => void;
+  onSaleDateChange: (value: string) => void;
   onIncludeProposalChange: (value: boolean) => void;
   onEditSection: (
     targetStage: number,
@@ -960,6 +965,18 @@ export function ReviewStage({
         </div>
       </div>
 
+      <div className="border border-white/15 bg-asphalt/30 p-3">
+        <Control
+          label="Data da venda"
+          fieldKey="saleDate"
+          type="date"
+          max={localDateInput()}
+          hint="Usada no registro da venda, no contrato e no recibo (fuso de Brasília). Padrão: hoje; datas futuras não são permitidas."
+          value={saleDate}
+          onChange={(e) => onSaleDateChange(e.target.value)}
+        />
+      </div>
+
       <details
         data-sale-seller-details
         open={sellerOpen}
@@ -990,9 +1007,10 @@ export function ReviewStage({
       </details>
 
       <p className="text-xs text-muted">
-        Registro efetivo na conclusão, no horário de Brasília. Data de
-        referência: {adminDate(new Date())} · Vendedor: {seller || "—"} ·
-        Comissão: {formatAdminMoney(parseMoneyBR(commission) ?? 0)}
+        Data da venda:{" "}
+        {formatIsoCivilDateBR(saleDate) || formatIsoCivilDateBR(localDateInput())}{" "}
+        · Vendedor: {seller || "—"} · Comissão:{" "}
+        {formatAdminMoney(parseMoneyBR(commission) ?? 0)}
       </p>
       <label className="flex min-h-11 items-center gap-2 text-sm">
         <input

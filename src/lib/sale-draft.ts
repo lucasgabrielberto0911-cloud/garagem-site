@@ -48,6 +48,8 @@ export function saleDraftFields(value: unknown) {
   const shortText = (value: unknown, max: number) => sanitizeContractPaymentText(value, max);
   const seller = shortText(source.seller, 80);
   const plate = typeof source.plate === "string" ? normalizePlate(source.plate) : "";
+  const rawSaleDate = typeof source.saleDate === "string" ? source.saleDate.trim() : "";
+  const saleDate = rawSaleDate && isValidIsoCivilDate(rawSaleDate) ? rawSaleDate : "";
   const conditions =
     typeof source.conditions === "string"
       ? maskDraftConditions(source.conditions).slice(0, 3000)
@@ -83,6 +85,7 @@ export function saleDraftFields(value: unknown) {
     vehicleId: id(source.vehicleId), customerId: id(source.customerId),
     stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
     plate,
+    saleDate,
     total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
     conditions,
@@ -212,6 +215,7 @@ export async function restoreSaleDraftState<
       !missingRequiredPlate,
     ),
     total: saved.total,
+    saleDate: saved.saleDate,
     payments: saved.payments,
     signal: saved.signal,
     seller: saved.seller,

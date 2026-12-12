@@ -1051,6 +1051,9 @@ export function SalesManager({
       problems.vehicleId = "Escolha o veículo vendido.";
     }
     if (amount == null || amount <= 0) problems.salePrice = "Informe o valor em reais, por exemplo 35.000,50.";
+    if (saleDate && saleDate > todayInputValue()) {
+      problems.saleDate = "A data da venda não pode ser futura.";
+    }
 
     if (isEditingStock) {
       if (editVehicleMissingPlate) {
@@ -1626,6 +1629,7 @@ export function SalesManager({
                   <input
                     type="date"
                     name="saleDate"
+                    max={todayInputValue()}
                     value={saleDate}
                     onChange={(event) => setSaleDate(event.target.value)}
                     className={inputClass}

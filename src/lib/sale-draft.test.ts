@@ -24,7 +24,7 @@ test("rascunho permite valores, vendedor, condições, financiamento e carta de 
   };
   assert.deepEqual(saleDraftFields(source), {
     vehicleId: null, customerId: null,
-    stage: 2, plate: "", total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    stage: 2, plate: "", saleDate: "", total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
     conditions: "Carta contemplada liberada em 14 dias.\nTapetes inclusos.",
     payments: [
       { method: "financiamento", amount: 10000, installments: 12, installmentAmount: 980.5, bank: "Santander" },

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  parseSaleDateInput,
   parseSaleFlowInput,
   resolveBuyer,
   resolveSaleVehiclePlate,
@@ -8,6 +9,7 @@ import {
   validateSaleEditProtections,
   validateSalePayments,
 } from "./sale-flow";
+import { localDateInput } from "./admin-date";
 
 const base = {
   vehicleId: "v1", total: 50000, payments: [{ method: "pix", amount: 50000 }],
@@ -347,4 +349,51 @@ test("validateSaleEditProtections protege sinal de reserva/recibo e promissória
     }).ok,
     false,
   );
+});
+
+test("parseSaleDateInput e parseSaleFlowInput: padrão hoje (SP), aceita passada sem deslocar UTC e recusa futura", () => {
+  // 09/12/2026 22:30 BRT = 10/12/2026 01:30 UTC -> hoje em SP ainda é 2026-12-09
+  const nowSp = new Date("2026-12-09T22:30:00-03:00");
+
+  const def = parseSaleDateInput(undefined, nowSp);
+  assert.equal(def.ok, true);
+  if (def.ok) {
+    assert.equal(def.isoDate, "2026-12-09");
+    assert.equal(localDateInput(def.date), "2026-12-09");
+  }
+
+  const past = parseSaleDateInput("2026-12-01", nowSp);
+  assert.equal(past.ok, true);
+  if (past.ok) {
+    assert.equal(past.isoDate, "2026-12-01");
+    assert.equal(localDateInput(past.date), "2026-12-01");
+  }
+
+  // 2026-12-10 já é amanhã em SP (mesmo sendo hoje em UTC!) -> deve recusar
+  const future = parseSaleDateInput("2026-12-10", nowSp);
+  assert.equal(future.ok, false);
+  if (!future.ok) assert.match(future.message, /futura/i);
+
+  const invalid = parseSaleDateInput("2026-02-30", nowSp);
+  assert.equal(invalid.ok, false);
+
+  const tooOld = parseSaleDateInput("1989-12-31", nowSp);
+  assert.equal(tooOld.ok, false);
+
+  // Integração com parseSaleFlowInput
+  const okFlow = parseSaleFlowInput(
+    JSON.stringify({ ...base, saleDate: "2026-12-05" }),
+    nowSp,
+  );
+  assert.equal(okFlow.ok, true);
+  if (okFlow.ok) {
+    assert.equal(okFlow.value.saleDateIso, "2026-12-05");
+    assert.equal(localDateInput(okFlow.value.saleDate), "2026-12-05");
+  }
+
+  const futureFlow = parseSaleFlowInput(
+    JSON.stringify({ ...base, saleDate: "2026-12-15" }),
+    nowSp,
+  );
+  assert.equal(futureFlow.ok, false);
 });

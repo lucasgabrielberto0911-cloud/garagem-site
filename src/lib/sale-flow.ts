@@ -1,11 +1,12 @@
+import { businessDay, localDateInput } from "@/lib/admin-date";
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import type { Customer, Prisma } from "@prisma/client";
 import { lockCustomerIdentity } from "@/lib/admin-customer-lock";
-import { hasInvalidCartaCreditoDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments, validateNewFinancingPayment } from "@/lib/admin-commercial";
+import { hasInvalidCartaCreditoDate, isValidIsoCivilDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments, validateNewFinancingPayment } from "@/lib/admin-commercial";
 import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 
-export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean };
+export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean; saleDate?: string };
 
 export type ParsedSaleFlow = {
   input: SaleFlowPayload;
@@ -19,6 +20,8 @@ export type ParsedSaleFlow = {
   commission: number | null;
   cpf: string;
   plate: string;
+  saleDateIso: string;
+  saleDate: Date;
   identifiers: { chassis: string; renavam: string; rg: string };
 };
 
@@ -30,8 +33,39 @@ export function digitsOnly(value: unknown) {
 
 const fail = (message: string): { ok: false; message: string } => ({ ok: false, message });
 
-/** Valida o JSON enviado pelo fluxo de venda (pagamentos, soma, comprador, identificadores). Pura: não toca no banco. */
-export function parseSaleFlowInput(raw: string): SaleFlowParseResult {
+/**
+ * Valida a data civil da venda (AAAA-MM-DD) no fuso America/Sao_Paulo:
+ * - Vazia -> padrão hoje (preserva hora atual quando é hoje).
+ * - Data passada (>= 1990-01-01) -> aceita com `businessDay` (12:00-03:00, sem deslocar dia por UTC).
+ * - Data futura (> hoje em SP) -> recusada.
+ */
+export function parseSaleDateInput(
+  raw: unknown,
+  now = new Date(),
+): { ok: true; isoDate: string; date: Date } | { ok: false; message: string } {
+  const todayIso = localDateInput(now);
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) {
+    return { ok: true, isoDate: todayIso, date: now };
+  }
+  if (!isValidIsoCivilDate(trimmed)) {
+    return { ok: false, message: "Data da venda inválida." };
+  }
+  if (trimmed < "1990-01-01") {
+    return { ok: false, message: "Data da venda muito antiga. Confira o ano informado." };
+  }
+  if (trimmed > todayIso) {
+    return { ok: false, message: "A data da venda não pode ser futura." };
+  }
+  const date = trimmed === todayIso ? now : businessDay(trimmed);
+  if (Number.isNaN(date.getTime())) {
+    return { ok: false, message: "Data da venda inválida." };
+  }
+  return { ok: true, isoDate: trimmed, date };
+}
+
+/** Valida o JSON enviado pelo fluxo de venda (pagamentos, soma, comprador, identificadores, data). Pura: não toca no banco. */
+export function parseSaleFlowInput(raw: string, now = new Date()): SaleFlowParseResult {
   let payload: unknown;
   try { payload = JSON.parse(raw); } catch { return fail("Dados da venda inválidos."); }
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return fail("Dados da venda inválidos.");
@@ -54,10 +88,30 @@ export function parseSaleFlowInput(raw: string): SaleFlowParseResult {
     return fail("Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).");
   }
   const plate = rawPlate ? normalizePlate(rawPlate) : "";
+  const saleDateCheck = parseSaleDateInput(input.saleDate, now);
+  if (!saleDateCheck.ok) return saleDateCheck;
   const identifiers = parseVehicleCustomerIds({ chassis: input.chassis, renavam: input.renavam, rg: input.rg });
   if (cpf && !isValidCpf(cpf)) return fail("CPF inválido. Confira os 11 dígitos.");
   if (identifiers.error) return fail(identifiers.error);
-  return { ok: true, value: { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, identifiers } };
+  return {
+    ok: true,
+    value: {
+      input,
+      vehicleId,
+      total,
+      payments,
+      customerId,
+      customerName,
+      customerPhone,
+      sellerName,
+      commission,
+      cpf,
+      plate,
+      saleDateIso: saleDateCheck.isoDate,
+      saleDate: saleDateCheck.date,
+      identifiers,
+    },
+  };
 }
 
 export type ResolvedSaleVehiclePlate =

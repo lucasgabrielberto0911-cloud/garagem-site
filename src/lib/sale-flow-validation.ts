@@ -8,6 +8,7 @@ import {
   validateNewFinancingPayment,
 } from "./admin-commercial";
 import { isValidCpf, isValidPlate } from "./format";
+import { localDateInput } from "./admin-date";
 
 /** Etapas do assistente de venda, na ordem em que aparecem (3 etapas). */
 export const SALE_STAGE = {
@@ -24,6 +25,7 @@ export type SaleDraft = {
   total: number;
   payments: ContractPaymentItem[];
   commission: string;
+  saleDate?: string;
   hasReservationMismatch?: boolean;
 };
 
@@ -60,6 +62,13 @@ export function validateSaleStage(stage: number, draft: SaleDraft): string | nul
   }
   if (stage === SALE_STAGE.payment) return paymentProblem(draft.total, draft.payments);
   if (stage === SALE_STAGE.review) {
+    if (draft.saleDate !== undefined) {
+      const dateStr = draft.saleDate.trim();
+      if (!dateStr) return "Informe a data da venda.";
+      if (!isValidIsoCivilDate(dateStr)) return "Data da venda inválida.";
+      if (dateStr < "1990-01-01") return "Data da venda muito antiga. Confira o ano informado.";
+      if (dateStr > localDateInput()) return "A data da venda não pode ser futura.";
+    }
     const commission = draft.commission.trim();
     if (!commission) return null;
     const value = parseMoneyBR(commission);
