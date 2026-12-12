@@ -27,6 +27,19 @@ if [ -f "$ALLOWED_FILE" ]; then
   fi
 fi
 
+# Lista negra pura de status ("vendido") deixaria vazar veículos de status "repasse".
+# Use lista branca (PUBLIC_SITEMAP_VEHICLE_WHERE / PUBLIC_LISTING_VEHICLE_WHERE) ou PUBLIC_INTEREST_VEHICLE_WHERE.
+BLACKLIST_NEEDLE='status: { not: "vendido" }'
+while IFS= read -r file; do
+  [ -z "$file" ] && continue
+  case "$file" in
+    *.test.ts|*.test.tsx) continue ;;
+  esac
+  echo "ERRO: $BLACKLIST_NEEDLE vaza veículos de repasse (encontrado em $file). Use lista branca ou helper de src/lib/repasse.ts."
+  grep -Fn -- "$BLACKLIST_NEEDLE" "$file" || true
+  erro=1
+done < <(grep -FRl --include='*.ts' --include='*.tsx' -- "$BLACKLIST_NEEDLE" src 2>/dev/null || true)
+
 if [ "$erro" -ne 0 ]; then
   echo "Falha em scripts/check-footguns.sh"
   exit 1

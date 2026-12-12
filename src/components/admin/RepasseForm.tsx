@@ -131,7 +131,7 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
     initial?.saleDate ? localDateInput(new Date(initial.saleDate)) : todayIso,
   );
 
-  const initialPayments: ContractPaymentItem[] = useMemo(() => {
+  const [payments, setPayments] = useState<ContractPaymentItem[]>(() => {
     if (latestContract?.payments && latestContract.payments.length > 0) {
       return latestContract.payments;
     }
@@ -139,9 +139,7 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
       return [{ method: "pix", amount: initial.salePrice }];
     }
     return [{ method: "pix", amount: 0 }];
-  }, [initial?.salePrice, latestContract?.payments]);
-
-  const [payments, setPayments] = useState<ContractPaymentItem[]>(initialPayments);
+  });
   const [moneyDrafts, setMoneyDrafts] = useState<Record<string, string>>({});
   const [promissoryBusy, setPromissoryBusy] = useState(false);
 

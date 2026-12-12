@@ -150,7 +150,7 @@ export function parseRepasseFlowInput(
     return { ok: false, field: "total", message: "Informe um preço de venda válido." };
   }
 
-  const payResult = validateSalePayments(input.payments, total);
+  const payResult = validateSalePayments(total, input.payments);
   if (!payResult.ok) {
     return { ok: false, field: "payments", message: payResult.message };
   }
