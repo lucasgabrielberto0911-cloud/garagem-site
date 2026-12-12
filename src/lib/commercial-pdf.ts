@@ -3,7 +3,14 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatAdminMoney, moneySum } from "./admin-money";
-import { type ContractPaymentItem, formatCartaCreditoPhrase, formatContractPaymentRow, sumContractPayments } from "./admin-commercial";
+import {
+  buildEarlyReleaseParagraphs,
+  type ContractPaymentItem,
+  type EarlyReleaseConditions,
+  formatCartaCreditoPhrase,
+  formatContractPaymentRow,
+  sumContractPayments,
+} from "./admin-commercial";
 import { expectedMargin, extrasTotal, hasCostBasis, investedTotal, VEHICLE_COST_KINDS } from "./vehicle-ops";
 import { moneyInWords } from "./money-words";
 import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./commercial-store";
@@ -29,6 +36,8 @@ export type DocumentSnapshot = {
   warranty?: string;
   /** Prazo de entrega em dias úteis após a quitação (padrão: 5). */
   deliveryDays?: number;
+  /** Condições estruturadas de liberação antecipada do veículo antes da quitação. */
+  earlyRelease?: EarlyReleaseConditions;
 };
 
 const ADDRESS_PLACEHOLDER = "[ENDEREÇO DA SEDE — PREENCHER]";
@@ -310,10 +319,10 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
 
     y -= 8;
     paragraph(`Forma de pagamento${hasDetailedPayments ? "" : " do saldo"}: ${clean(data.payment)}.`, 10);
-    paragraph(`${signal > 0 ? "§ 1º O sinal tem natureza de garantia (arras): reserva o veículo ao(à) COMPRADOR(A) e, concretizada a compra, é integralmente abatido do preço. " : ""}§ ${signal > 0 ? "2º" : "1º"} Em caso de financiamento, a venda fica condicionada à aprovação do crédito; se negado, as partes poderão ajustar outra forma de pagamento ou rescindir o contrato.`, 10);
+    paragraph(`${signal > 0 ? "§ 1º O sinal tem natureza de garantia (arras): reserva o veículo ao(à) COMPRADOR(A) e, concretizada a compra, é integralmente abatido do preço. " : ""}§ ${signal > 0 ? "2º" : "1º"} Em caso de pagamento complementar por financiamento, carta de crédito de consórcio ou outra modalidade sujeita a aprovação ou liberação de terceiros, a conclusão do pagamento fica condicionada à aprovação e efetiva liberação do crédito; caso não se concretize, as partes poderão ajustar outra forma de pagamento ou rescindir o contrato.`, 10);
 
     clause("Cláusula 3ª — Da entrega", [
-      `A entrega do veículo ocorrerá em até ${days} (${days === 1 ? "um" : days === 5 ? "cinco" : String(days)}) dias úteis após a compensação integral dos valores devidos e a assinatura deste contrato, nas dependências da VENDEDORA, mediante termo de entrega, com o veículo limpo e acompanhado das chaves e do manual, quando existirem.`,
+      `A entrega do veículo ocorrerá em até ${days} (${days === 1 ? "um" : days === 5 ? "cinco" : String(days)}) dias úteis após a compensação integral dos valores devidos e a assinatura deste contrato, salvo se houver condições adicionais neste contrato, nas dependências da VENDEDORA, mediante termo de entrega, com o veículo limpo e acompanhado das chaves e do manual, quando existirem.`,
     ]);
     clause("Cláusula 4ª — Da transferência e da documentação", [
       "A VENDEDORA entregará o Certificado de Registro do Veículo (CRV/ATPV-e) devidamente preenchido e assinado, com firma reconhecida quando exigida, e o veículo licenciado. O(A) COMPRADOR(A) compromete-se a providenciar a transferência de propriedade no órgão de trânsito no prazo de 30 (trinta) dias, nos termos do art. 123 do Código de Trânsito Brasileiro, arcando com taxas, vistoria e emolumentos da transferência.",
@@ -335,8 +344,14 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       "Em caso de desistência da VENDEDORA, esta restituirá o sinal ao(à) COMPRADOR(A) nos termos da lei, sem prejuízo das demais consequências legais cabíveis.",
     ]);
     const nextClause = signal > 0 ? 9 : 8;
-    if (data.conditions.trim()) clause(`Cláusula ${nextClause}ª — Das condições adicionais`, [clean(data.conditions)]);
-    clause(`Cláusula ${nextClause + (data.conditions.trim() ? 1 : 0)}ª — Do foro`, [
+    const additionalParagraphs: string[] = [
+      ...(data.earlyRelease ? buildEarlyReleaseParagraphs(data.earlyRelease) : []),
+      ...(data.conditions.trim() ? [clean(data.conditions)] : []),
+    ];
+    if (additionalParagraphs.length > 0) {
+      clause(`Cláusula ${nextClause}ª — Das condições adicionais`, additionalParagraphs);
+    }
+    clause(`Cláusula ${nextClause + (additionalParagraphs.length > 0 ? 1 : 0)}ª — Do foro`, [
       `As partes elegem o foro da comarca de ${store.city}/${store.stateCode} para dirimir quaisquer controvérsias deste contrato, ressalvado o foro do domicílio do consumidor, quando aplicável. E, por estarem justas e contratadas, assinam este instrumento em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.`,
     ]);
 

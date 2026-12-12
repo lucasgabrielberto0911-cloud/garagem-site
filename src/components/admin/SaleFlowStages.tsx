@@ -4,6 +4,10 @@ import { useEffect, useId, useRef, useState } from "react";
 import { localDateInput } from "@/lib/admin-date";
 import { formatIsoCivilDateBR } from "@/lib/admin-commercial";
 import {
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "./SaleEarlyReleaseSection";
+import {
   SalePaymentEditor,
   type MoneyFieldFactory,
 } from "./SalePaymentEditor";
@@ -657,9 +661,12 @@ export function PaymentStage({
   paymentTotal,
   totalNumber,
   conditions,
+  earlyReleaseDraft,
+  defaultReleaseDate,
   moneyField,
   onTotalChange,
   onConditionsChange,
+  onEarlyReleaseChange,
   onToggle,
   updatePayment,
   onUseRemaining,
@@ -675,9 +682,12 @@ export function PaymentStage({
   paymentTotal: number;
   totalNumber: number;
   conditions: string;
+  earlyReleaseDraft: EarlyReleaseDraft;
+  defaultReleaseDate: string;
   moneyField: MoneyFieldFactory;
   onTotalChange: (value: string) => void;
   onConditionsChange: (value: string) => void;
+  onEarlyReleaseChange: (next: EarlyReleaseDraft) => void;
   onToggle: (method: ContractPaymentMethod) => void;
   updatePayment: (
     method: ContractPaymentMethod,
@@ -735,6 +745,17 @@ export function PaymentStage({
           />
         )}
       />
+      <SaleEarlyReleaseSection
+        draft={earlyReleaseDraft}
+        totalNumber={totalNumber}
+        selectedPayments={selectedPayments}
+        defaultReleaseDate={defaultReleaseDate}
+        disabled={notesBusy}
+        onChange={onEarlyReleaseChange}
+        onUpdateCreditLetterTotal={(totalLetterAmount) =>
+          updatePayment("carta_credito", { totalLetterAmount })
+        }
+      />
       <div
         data-sale-section="conditions"
         className="border-t border-white/10 pt-4"
@@ -783,6 +804,8 @@ export function ReviewStage({
   sellerOpenSignal = 0,
   includeProposal,
   conditions,
+  earlyReleaseEnabled = false,
+  earlyReleaseDate = "",
   onSellerChange,
   onCommissionChange,
   onSaleDateChange,
@@ -800,6 +823,8 @@ export function ReviewStage({
   sellerOpenSignal?: number;
   includeProposal: boolean;
   conditions: string;
+  earlyReleaseEnabled?: boolean;
+  earlyReleaseDate?: string;
   onSellerChange: (value: string) => void;
   onCommissionChange: (value: string) => void;
   onSaleDateChange: (value: string) => void;
@@ -945,13 +970,22 @@ export function ReviewStage({
             <p className="font-display text-xs font-semibold uppercase tracking-wider text-cream/75">
               Condições da negociação
             </p>
+            {earlyReleaseEnabled ? (
+              <p className="text-sm font-medium text-cream">
+                Liberação antecipada do veículo marcada
+                {earlyReleaseDate
+                  ? ` (entrega em ${formatIsoCivilDateBR(earlyReleaseDate) || earlyReleaseDate})`
+                  : ""}
+                .
+              </p>
+            ) : null}
             {conditions.trim() ? (
               <p className="whitespace-pre-line break-words text-sm text-cream/90">
                 {conditions}
               </p>
-            ) : (
+            ) : !earlyReleaseEnabled ? (
               <p className="text-sm text-muted">Sem condições adicionais</p>
-            )}
+            ) : null}
           </div>
           <button
             type="button"

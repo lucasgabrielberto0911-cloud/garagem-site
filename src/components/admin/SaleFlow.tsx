@@ -12,6 +12,11 @@ import {
 import { AdminPageHeader, btn } from "@/components/admin/ui";
 import { useConfirmDialog } from "@/components/admin/useConfirmDialog";
 import {
+  buildEarlyReleasePayload,
+  createInitialEarlyReleaseDraft,
+  type EarlyReleaseDraft,
+} from "@/components/admin/SaleEarlyReleaseSection";
+import {
   PaymentStage,
   ReviewStage,
   SaleResult,
@@ -229,7 +234,7 @@ function resolveAndFocusProblem(
 
 function isPaymentProblemMessage(message: string): boolean {
   return (
-    /^(Financiamento:|Carta de crédito:|Cartão:|Troca:|Promissória:|Condições|Informe o valor|Escolha pelo menos|A soma dos pagamentos|Selecione cada forma|Complete os campos|Faltam |Os pagamentos passam)/i.test(
+    /^(Financiamento:|Carta de crédito:|Cartão:|Troca:|Promissória:|Liberação antecipada:|Condições|Informe o valor|Escolha pelo menos|A soma dos pagamentos|Selecione cada forma|Complete os campos|Faltam |Os pagamentos passam)/i.test(
       message,
     ) || /condições/i.test(message)
   );
@@ -261,6 +266,9 @@ export function SaleFlow({
   const [error, setError] = useState("");
   const [result, setResult] = useState<SaleResultData | null>(null);
   const [conditions, setConditions] = useState("");
+  const [earlyReleaseDraft, setEarlyReleaseDraft] = useState<EarlyReleaseDraft>(
+    () => createInitialEarlyReleaseDraft(null, localDateInput()),
+  );
   const [includeProposal, setIncludeProposal] = useState(false);
   const [busy, setBusy] = useState(false);
   const [issuingNotes, setIssuingNotes] = useState(false);
@@ -399,6 +407,11 @@ export function SaleFlow({
     moneyDrafts,
   );
   const paymentTotal = sumContractPayments(selectedPayments);
+  const earlyReleasePayload = buildEarlyReleasePayload(
+    earlyReleaseDraft,
+    totalNumber,
+    selectedPayments,
+  );
 
   const draft: SaleDraft = {
     vehicleId: vehicle?.id ?? "",
@@ -409,6 +422,7 @@ export function SaleFlow({
     payments: selectedPayments,
     commission,
     saleDate,
+    earlyRelease: earlyReleasePayload,
     hasReservationMismatch: hasReservationCustomerMismatch(vehicle, customer),
   };
 
@@ -492,7 +506,7 @@ export function SaleFlow({
 
   function moneyField(
     key: string,
-    value: number,
+    value: number | undefined,
     update: (amount: number) => void,
   ) {
     const dropDraft = () =>
@@ -541,6 +555,9 @@ export function SaleFlow({
           delete next.financiado;
           delete next.entrada;
           delete next.parcela;
+        } else if (method === "carta_credito") {
+          delete next.carta_credito;
+          delete next.carta_credito_total;
         } else {
           delete next[method];
         }
@@ -704,6 +721,7 @@ export function SaleFlow({
           commission: commission ? parseMoneyBR(commission) : null,
           saleDate,
           conditions,
+          earlyRelease: earlyReleasePayload,
           includeProposal,
           chassis: ids.chassis,
           renavam: ids.renavam,
@@ -855,9 +873,12 @@ export function SaleFlow({
               paymentTotal={paymentTotal}
               totalNumber={totalNumber}
               conditions={conditions}
+              earlyReleaseDraft={earlyReleaseDraft}
+              defaultReleaseDate={saleDate}
               moneyField={moneyField}
               onTotalChange={setTotal}
               onConditionsChange={setConditions}
+              onEarlyReleaseChange={setEarlyReleaseDraft}
               onToggle={toggle}
               updatePayment={updatePayment}
               onUseRemaining={useRemainingForPayment}
@@ -876,6 +897,8 @@ export function SaleFlow({
               sellerOpenSignal={sellerOpenSignal}
               includeProposal={includeProposal}
               conditions={conditions}
+              earlyReleaseEnabled={earlyReleaseDraft.enabled}
+              earlyReleaseDate={earlyReleaseDraft.releaseDate}
               onSellerChange={setSeller}
               onCommissionChange={setCommission}
               onSaleDateChange={setSaleDate}

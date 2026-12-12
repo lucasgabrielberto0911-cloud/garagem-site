@@ -20,7 +20,7 @@ export type MoneyFieldProps = {
 
 export type MoneyFieldFactory = (
   key: string,
-  value: number,
+  value: number | undefined,
   update: (amount: number) => void,
 ) => MoneyFieldProps;
 
@@ -208,6 +208,20 @@ export function SalePaymentCard({
       )}
       {p.method === "carta_credito" && (
         <>
+          <PaymentControl
+            label="Valor total da carta (opcional)"
+            inputMode="decimal"
+            placeholder="Ex.: 70.000,00"
+            hint="Se a carta for maior que o valor usado na venda."
+            {...moneyField(
+              "carta_credito_total",
+              p.totalLetterAmount,
+              (totalLetterAmount) =>
+                updatePayment(p.method, {
+                  totalLetterAmount: totalLetterAmount > 0 ? totalLetterAmount : undefined,
+                }),
+            )}
+          />
           <PaymentControl
             label="Administradora"
             maxLength={120}

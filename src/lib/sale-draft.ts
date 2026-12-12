@@ -70,6 +70,9 @@ export function saleDraftFields(value: unknown) {
       if (administrator) payment.administrator = administrator;
       const expectedDate = typeof item.expectedDate === "string" ? item.expectedDate.trim() : "";
       if (expectedDate && isValidIsoCivilDate(expectedDate)) payment.expectedDate = expectedDate;
+      if (typeof item.totalLetterAmount === "number" && Number.isFinite(item.totalLetterAmount) && item.totalLetterAmount > 0) {
+        payment.totalLetterAmount = item.totalLetterAmount;
+      }
     }
     if (Array.isArray(item.noteIds)) payment.noteIds = item.noteIds.filter((id: unknown): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(id));
     if (Array.isArray(item.notes)) payment.notes = item.notes.flatMap((note: Record<string, unknown> | null) => {

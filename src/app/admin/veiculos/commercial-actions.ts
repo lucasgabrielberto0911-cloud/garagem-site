@@ -9,7 +9,7 @@ import { descriptionPriceSaveError } from "@/lib/admin-vehicle-validate";
 import { recordVehiclePriceChange } from "@/lib/vehicle-price-history";
 import { parseMoneyBR } from "@/lib/admin-money";
 import { isValidCpf } from "@/lib/format";
-import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateReissueFinancingPayment } from "@/lib/admin-commercial";
+import { ENTRY_ITEMS, FINANCE_STATUSES, financingSimulationDown, hasFinancingDetails, hasFinancingInstallments, hasInvalidCartaCreditoDate, parseAndValidateEarlyRelease, parseVehicleCustomerIds, resolveIdField, sanitizeContractPaymentText, signalExceedsTotal, signalMismatch, parseContractPaymentsJson, simulateFinancing, suggestPrice, summarizeContractPayments, sumContractPayments, validateCartaCreditoTotalAmount, validateReissueFinancingPayment } from "@/lib/admin-commercial";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { revalidatePublicStock, revalidatePublicStockMany } from "@/lib/public-stock-revalidate";
@@ -212,6 +212,13 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               if (adminText.length < 2) {
                 throw new CommercialError("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
               }
+              if (obj.totalLetterAmount !== undefined && obj.totalLetterAmount !== null) {
+                const totalLetterErr = validateCartaCreditoTotalAmount({
+                  amount: amountNum,
+                  totalLetterAmount: Number(obj.totalLetterAmount),
+                });
+                if (totalLetterErr) throw new CommercialError(totalLetterErr);
+              }
             }
             if (obj.method === "financiamento") {
               const finError = validateReissueFinancingPayment(
@@ -233,6 +240,25 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
           }
         }
         const parsedPayments = isContract ? parseContractPaymentsJson(rawPaymentsText) : undefined;
+        let earlyReleaseSnapshot = undefined;
+        if (isContract && form.has("earlyRelease")) {
+          const earlyRawText = text("earlyRelease");
+          if (earlyRawText) {
+            let earlyDecoded: unknown;
+            try {
+              earlyDecoded = JSON.parse(earlyRawText);
+            } catch {
+              earlyDecoded = "invalid";
+            }
+            const earlyCheck = parseAndValidateEarlyRelease(
+              earlyDecoded,
+              amount,
+              parsedPayments ?? [],
+            );
+            if (!earlyCheck.ok) throw new CommercialError(earlyCheck.message);
+            earlyReleaseSnapshot = earlyCheck.value;
+          }
+        }
         const promissoryItem = parsedPayments?.find((payment) => payment.method === "promissoria");
         if (promissoryItem) {
           if (kind !== "contrato" || !vehicle.sale) {
@@ -371,6 +397,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               downPayment: downPayment && downPayment > 0 ? downPayment : undefined,
               financed: financed && financed > 0 ? financed : undefined,
               payments: parsedPayments,
+              ...(earlyReleaseSnapshot ? { earlyRelease: earlyReleaseSnapshot } : {}),
               customer: customer.name,
               customerId: customer.id,
               cpf: customer.cpf ?? "",

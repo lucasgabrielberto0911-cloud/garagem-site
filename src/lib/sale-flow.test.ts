@@ -10,6 +10,10 @@ import {
   validateSalePayments,
 } from "./sale-flow";
 import { localDateInput } from "./admin-date";
+import {
+  defaultEarlyReleasePaidAmount,
+  parseAndValidateEarlyRelease,
+} from "./admin-commercial";
 
 const base = {
   vehicleId: "v1", total: 50000, payments: [{ method: "pix", amount: 50000 }],
@@ -396,4 +400,103 @@ test("parseSaleDateInput e parseSaleFlowInput: padrão hoje (SP), aceita passada
     nowSp,
   );
   assert.equal(futureFlow.ok, false);
+});
+
+test("parseAndValidateEarlyRelease e totalLetterAmount validam coerência de valores, datas e prazo", () => {
+  const payments = [
+    { method: "pix" as const, amount: 29000 },
+    {
+      method: "carta_credito" as const,
+      amount: 38000,
+      totalLetterAmount: 70000,
+      administrator: "Banco Exemplo",
+      expectedDate: "2026-12-14",
+    },
+  ];
+  assert.equal(defaultEarlyReleasePaidAmount(payments), 29000);
+
+  // Desativada -> undefined
+  assert.deepEqual(parseAndValidateEarlyRelease(null, 67000, payments), { ok: true, value: undefined });
+  assert.deepEqual(parseAndValidateEarlyRelease({ enabled: false }, 67000, payments), { ok: true, value: undefined });
+
+  // Exemplo fictício completo (sem prazo fixo -> fallbackDays undefined)
+  const validNoDays = parseAndValidateEarlyRelease(
+    {
+      enabled: true,
+      releaseDate: "2026-12-09",
+      paidAmount: 29000,
+      remainingAmount: 38000,
+      retainCrvUntilSettlement: true,
+    },
+    67000,
+    payments,
+  );
+  assert.equal(validNoDays.ok, true);
+  if (validNoDays.ok) {
+    assert.equal(validNoDays.value?.remainingAmount, 38000);
+    assert.equal(validNoDays.value?.fallbackDays, undefined);
+    assert.equal(validNoDays.value?.creditLetter?.totalAmount, 70000);
+    assert.equal(validNoDays.value?.creditLetter?.usedAmount, 38000);
+    assert.equal(validNoDays.value?.creditLetter?.administrator, "Banco Exemplo");
+    assert.equal(validNoDays.value?.creditLetter?.expectedDate, "2026-12-14");
+  }
+
+  // Data inválida
+  assert.equal(
+    parseAndValidateEarlyRelease(
+      { enabled: true, releaseDate: "2026-02-30", paidAmount: 29000 },
+      67000,
+      payments,
+    ).ok,
+    false,
+  );
+
+  // Valor já pago >= total (sem saldo restante)
+  assert.equal(
+    parseAndValidateEarlyRelease(
+      { enabled: true, releaseDate: "2026-12-09", paidAmount: 67000 },
+      67000,
+      payments,
+    ).ok,
+    false,
+  );
+
+  // Saldo divergente do total - já pago
+  assert.equal(
+    parseAndValidateEarlyRelease(
+      { enabled: true, releaseDate: "2026-12-09", paidAmount: 29000, remainingAmount: 30000 },
+      67000,
+      payments,
+    ).ok,
+    false,
+  );
+
+  // Prazo em dias inválido (0, decimal, > 365)
+  for (const badDays of [0, -3, 2.5, 400]) {
+    assert.equal(
+      parseAndValidateEarlyRelease(
+        { enabled: true, releaseDate: "2026-12-09", paidAmount: 29000, fallbackDays: badDays },
+        67000,
+        payments,
+      ).ok,
+      false,
+    );
+  }
+
+  // Valor usado da carta > valor total da carta -> rejeitado em validateSalePayments e parseAndValidateEarlyRelease
+  assert.equal(
+    validateSalePayments(67000, [
+      { method: "pix", amount: 29000 },
+      { method: "carta_credito", amount: 38000, totalLetterAmount: 30000, administrator: "Banco Exemplo" },
+    ]).ok,
+    false,
+  );
+  assert.equal(
+    parseAndValidateEarlyRelease(
+      { enabled: true, releaseDate: "2026-12-09", paidAmount: 29000, creditLetter: { totalAmount: 30000 } },
+      67000,
+      payments,
+    ).ok,
+    false,
+  );
 });

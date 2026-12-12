@@ -2,11 +2,23 @@ import { businessDay, localDateInput } from "@/lib/admin-date";
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import type { Customer, Prisma } from "@prisma/client";
 import { lockCustomerIdentity } from "@/lib/admin-customer-lock";
-import { hasInvalidCartaCreditoDate, isValidIsoCivilDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments, validateNewFinancingPayment } from "@/lib/admin-commercial";
-import type { ContractPaymentItem } from "@/lib/admin-commercial";
+import {
+  type ContractPaymentItem,
+  type EarlyReleaseConditions,
+  hasInvalidCartaCreditoDate,
+  isValidIsoCivilDate,
+  parseAndValidateEarlyRelease,
+  parseContractPaymentsJson,
+  parseVehicleCustomerIds,
+  signalExceedsTotal,
+  signalMismatch,
+  sumContractPayments,
+  validateCartaCreditoTotalAmount,
+  validateNewFinancingPayment,
+} from "@/lib/admin-commercial";
 import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 
-export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean; saleDate?: string };
+export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean; saleDate?: string; earlyRelease?: unknown };
 
 export type ParsedSaleFlow = {
   input: SaleFlowPayload;
@@ -22,6 +34,7 @@ export type ParsedSaleFlow = {
   plate: string;
   saleDateIso: string;
   saleDate: Date;
+  earlyRelease: EarlyReleaseConditions | undefined;
   identifiers: { chassis: string; renavam: string; rg: string };
 };
 
@@ -90,6 +103,8 @@ export function parseSaleFlowInput(raw: string, now = new Date()): SaleFlowParse
   const plate = rawPlate ? normalizePlate(rawPlate) : "";
   const saleDateCheck = parseSaleDateInput(input.saleDate, now);
   if (!saleDateCheck.ok) return saleDateCheck;
+  const earlyReleaseCheck = parseAndValidateEarlyRelease(input.earlyRelease, total, payments);
+  if (!earlyReleaseCheck.ok) return earlyReleaseCheck;
   const identifiers = parseVehicleCustomerIds({ chassis: input.chassis, renavam: input.renavam, rg: input.rg });
   if (cpf && !isValidCpf(cpf)) return fail("CPF inválido. Confira os 11 dígitos.");
   if (identifiers.error) return fail(identifiers.error);
@@ -109,6 +124,7 @@ export function parseSaleFlowInput(raw: string, now = new Date()): SaleFlowParse
       plate,
       saleDateIso: saleDateCheck.isoDate,
       saleDate: saleDateCheck.date,
+      earlyRelease: earlyReleaseCheck.value,
       identifiers,
     },
   };
@@ -179,8 +195,12 @@ export function validateSalePayments(
       const finError = validateNewFinancingPayment(payment);
       if (finError) return fail(finError);
     }
-    if (payment.method === "carta_credito" && (payment.administrator?.trim().length ?? 0) < 2) {
-      return fail("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+    if (payment.method === "carta_credito") {
+      if ((payment.administrator?.trim().length ?? 0) < 2) {
+        return fail("Carta de crédito: informe a administradora (mínimo 2 caracteres).");
+      }
+      const totalLetterErr = validateCartaCreditoTotalAmount(payment);
+      if (totalLetterErr) return fail(totalLetterErr);
     }
     if (payment.method === "troca" && (!payment.tradeVehicle?.trim() || !payment.tradePlate?.trim())) {
       return fail("Complete os campos da forma de pagamento selecionada.");

@@ -26,8 +26,27 @@ export type ContractPaymentItem = {
   signalDate?: string;
   administrator?: string;
   expectedDate?: string;
+  /** Valor total da carta de crédito contemplada (quando maior ou igual ao valor usado na venda). */
+  totalLetterAmount?: number;
   noteIds?: string[];
   notes?: ContractPromissoryNote[];
+};
+
+export type EarlyReleaseCreditLetter = {
+  totalAmount?: number;
+  usedAmount: number;
+  administrator?: string;
+  expectedDate?: string;
+};
+
+/** Condições adicionais de entrega/liberação antecipada do veículo antes da quitação integral. */
+export type EarlyReleaseConditions = {
+  releaseDate: string;
+  paidAmount: number;
+  remainingAmount: number;
+  retainCrvUntilSettlement: boolean;
+  fallbackDays?: number;
+  creditLetter?: EarlyReleaseCreditLetter;
 };
 
 const ISO_CIVIL_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -495,6 +514,13 @@ export function parseContractPaymentsJson(raw: string): ContractPaymentItem[] | 
         const candidate = obj.expectedDate.trim();
         if (isValidIsoCivilDate(candidate)) item.expectedDate = candidate;
       }
+      if (
+        typeof obj.totalLetterAmount === "number" &&
+        Number.isFinite(obj.totalLetterAmount) &&
+        obj.totalLetterAmount > 0
+      ) {
+        item.totalLetterAmount = Math.round(obj.totalLetterAmount * 100) / 100;
+      }
     }
     if (item.amount > 0 || (item.downPayment && item.downPayment > 0)) {
       result.push(item);
@@ -580,4 +606,212 @@ export function parseVehicleCustomerIds(input: { chassis?: string; renavam?: str
 /** Campo ausente mantém o valor salvo; campo enviado (mesmo vazio) o substitui. */
 export function resolveIdField(sent: boolean, value: string, saved: string | null | undefined): string {
   return sent ? value : saved || "";
+}
+
+/** Soma o valor já pago até a liberação (PIX, sinal, troca, cartão e entrada do financiamento). */
+export function defaultEarlyReleasePaidAmount(items: ContractPaymentItem[]): number {
+  const parts: number[] = [];
+  for (const item of items) {
+    if (
+      item.method === "pix" ||
+      item.method === "sinal" ||
+      item.method === "troca" ||
+      item.method === "cartao"
+    ) {
+      if (item.amount > 0) parts.push(item.amount);
+    } else if (item.method === "financiamento" && item.downPayment && item.downPayment > 0) {
+      parts.push(item.downPayment);
+    }
+  }
+  return moneySum(parts);
+}
+
+/** Valida valor total da carta de crédito quando informado (deve ser >= valor usado na venda). */
+export function validateCartaCreditoTotalAmount(
+  payment: Pick<ContractPaymentItem, "amount" | "totalLetterAmount">,
+): string | null {
+  if (payment.totalLetterAmount === undefined || payment.totalLetterAmount === null) {
+    return null;
+  }
+  if (
+    typeof payment.totalLetterAmount !== "number" ||
+    !Number.isFinite(payment.totalLetterAmount) ||
+    payment.totalLetterAmount <= 0
+  ) {
+    return "Carta de crédito: informe um valor total da carta válido maior que zero.";
+  }
+  if (payment.amount > payment.totalLetterAmount + 0.001) {
+    return "Carta de crédito: o valor usado na venda não pode superar o valor total da carta.";
+  }
+  return null;
+}
+
+/**
+ * Valida e normaliza os dados de liberação antecipada do veículo (cliente e servidor).
+ * Quando desativada (`null`, `undefined` ou `enabled === false`), retorna `{ ok: true, value: undefined }`.
+ */
+export function parseAndValidateEarlyRelease(
+  raw: unknown,
+  total: number,
+  payments: ContractPaymentItem[],
+): { ok: true; value: EarlyReleaseConditions | undefined } | { ok: false; message: string } {
+  if (raw === null || raw === undefined || raw === false) {
+    return { ok: true, value: undefined };
+  }
+  if (typeof raw !== "object" || Array.isArray(raw)) {
+    return { ok: false, message: "Liberação antecipada: dados inválidos." };
+  }
+  const obj = raw as Record<string, unknown>;
+  if (obj.enabled === false) {
+    return { ok: true, value: undefined };
+  }
+
+  const releaseDate = typeof obj.releaseDate === "string" ? obj.releaseDate.trim() : "";
+  if (!releaseDate || !isValidIsoCivilDate(releaseDate)) {
+    return {
+      ok: false,
+      message: "Liberação antecipada: informe uma data válida de liberação do veículo.",
+    };
+  }
+
+  const paidNum = Number(obj.paidAmount);
+  if (!Number.isFinite(paidNum) || paidNum < 0) {
+    return {
+      ok: false,
+      message: "Liberação antecipada: informe um valor já pago válido (zero ou positivo).",
+    };
+  }
+  const paidAmount = Math.round(paidNum * 100) / 100;
+  if (!(total > 0) || paidAmount >= total - 0.001) {
+    return {
+      ok: false,
+      message:
+        "Liberação antecipada: o valor já pago deve ser menor que o valor total da venda para haver saldo restante.",
+    };
+  }
+
+  const remainingAmount = Math.round((total - paidAmount) * 100) / 100;
+  if (obj.remainingAmount !== undefined && obj.remainingAmount !== null) {
+    const sentRemaining = Number(obj.remainingAmount);
+    if (!Number.isFinite(sentRemaining) || Math.abs(sentRemaining - remainingAmount) > 0.01) {
+      return {
+        ok: false,
+        message:
+          "Liberação antecipada: a soma do valor já pago com o saldo restante deve fechar com o total da venda.",
+      };
+    }
+  }
+
+  const retainCrvUntilSettlement =
+    typeof obj.retainCrvUntilSettlement === "boolean"
+      ? obj.retainCrvUntilSettlement
+      : true;
+
+  let fallbackDays: number | undefined;
+  if (
+    obj.fallbackDays !== undefined &&
+    obj.fallbackDays !== null &&
+    obj.fallbackDays !== ""
+  ) {
+    const daysNum = Number(obj.fallbackDays);
+    if (!Number.isInteger(daysNum) || daysNum < 1 || daysNum > 365) {
+      return {
+        ok: false,
+        message:
+          "Liberação antecipada: informe o prazo em dias como um número inteiro entre 1 e 365 (ou deixe em branco).",
+      };
+    }
+    fallbackDays = daysNum;
+  }
+
+  const carta = payments.find((item) => item.method === "carta_credito");
+  let creditLetter: EarlyReleaseCreditLetter | undefined;
+  if (carta) {
+    const rawLetter =
+      obj.creditLetter && typeof obj.creditLetter === "object"
+        ? (obj.creditLetter as Record<string, unknown>)
+        : undefined;
+    let totalAmount: number | undefined;
+    const candidateTotal = rawLetter?.totalAmount ?? carta.totalLetterAmount;
+    if (candidateTotal !== undefined && candidateTotal !== null && candidateTotal !== "") {
+      const parsedTotal = Number(candidateTotal);
+      if (!Number.isFinite(parsedTotal) || parsedTotal <= 0) {
+        return {
+          ok: false,
+          message:
+            "Liberação antecipada: informe um valor total da carta de crédito válido maior que zero.",
+        };
+      }
+      totalAmount = Math.round(parsedTotal * 100) / 100;
+      if (carta.amount > totalAmount + 0.001) {
+        return {
+          ok: false,
+          message:
+            "Liberação antecipada: o valor usado da carta de crédito não pode superar o valor total da carta.",
+        };
+      }
+    }
+    creditLetter = {
+      ...(totalAmount !== undefined ? { totalAmount } : {}),
+      usedAmount: carta.amount,
+      ...(carta.administrator ? { administrator: carta.administrator } : {}),
+      ...(carta.expectedDate ? { expectedDate: carta.expectedDate } : {}),
+    };
+  }
+
+  return {
+    ok: true,
+    value: {
+      releaseDate,
+      paidAmount,
+      remainingAmount,
+      retainCrvUntilSettlement,
+      ...(fallbackDays !== undefined ? { fallbackDays } : {}),
+      ...(creditLetter ? { creditLetter } : {}),
+    },
+  };
+}
+
+/** Gera os parágrafos da cláusula de condições adicionais para liberação antecipada do veículo no contrato. */
+export function buildEarlyReleaseParagraphs(early: EarlyReleaseConditions): string[] {
+  const money = (value: number) => formatAdminMoney(value).replace(/\u00a0/g, " ");
+  const releaseDateBR = formatIsoCivilDateBR(early.releaseDate) || early.releaseDate;
+  const paragraphs: string[] = [
+    `Por acordo expresso entre as partes, a VENDEDORA autoriza a liberação e entrega antecipada do veículo ao(à) COMPRADOR(A) em ${releaseDateBR}, antes da quitação integral do preço, tendo sido pago até a presente data o valor de ${money(early.paidAmount)} e permanecendo o saldo restante de ${money(early.remainingAmount)} a quitar.`,
+  ];
+
+  if (early.creditLetter) {
+    const { usedAmount, totalAmount, administrator, expectedDate } = early.creditLetter;
+    const expectedBR = expectedDate ? formatIsoCivilDateBR(expectedDate) : "";
+    const parts = [
+      `O saldo restante de ${money(usedAmount)} será quitado mediante carta de crédito de consórcio contemplada`,
+    ];
+    if (administrator) parts.push(`administradora ${administrator}`);
+    if (totalAmount && totalAmount > 0) {
+      parts.push(
+        `no valor total de ${money(totalAmount)}, sendo utilizados ${money(usedAmount)} na quitação deste veículo`,
+      );
+    }
+    if (expectedBR) parts.push(`com liberação prevista para ${expectedBR}`);
+    paragraphs.push(`${parts.join(", ")}.`);
+  }
+
+  if (early.retainCrvUntilSettlement) {
+    paragraphs.push(
+      "O Certificado de Registro do Veículo (CRV/ATPV-e) e a documentação de transferência permanecerão retidos em poder da VENDEDORA até a efetiva compensação e quitação integral do saldo devedor, sem prejuízo da responsabilidade integral do(a) COMPRADOR(A) por multas, infrações de trânsito, débitos, guarda, conservação e danos a terceiros a partir da data da entrega antecipada do veículo.",
+    );
+  }
+
+  if (early.fallbackDays && early.fallbackDays > 0) {
+    const unit = early.fallbackDays === 1 ? "dia" : "dias";
+    paragraphs.push(
+      `Caso o pagamento complementar não seja liberado na data prevista, o(a) COMPRADOR(A) terá o prazo de ${early.fallbackDays} ${unit} para quitar o saldo restante por outra forma de pagamento ajustada com a VENDEDORA ou devolver o veículo nas mesmas condições em que o recebeu.`,
+    );
+  } else {
+    paragraphs.push(
+      "Caso o pagamento complementar não seja liberado na data prevista, o(a) COMPRADOR(A) deverá ajustar imediatamente outra forma de quitação do saldo restante com a VENDEDORA ou devolver o veículo nas mesmas condições em que o recebeu.",
+    );
+  }
+
+  return paragraphs;
 }

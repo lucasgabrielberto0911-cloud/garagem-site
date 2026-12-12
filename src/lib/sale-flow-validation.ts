@@ -3,8 +3,10 @@ import { formatAdminMoney, moneyDifference, parseMoneyBR } from "./admin-money";
 import type { ContractPaymentItem, ContractPaymentMethod } from "./admin-commercial";
 import {
   isValidIsoCivilDate,
+  parseAndValidateEarlyRelease,
   sanitizeContractPaymentText,
   sumContractPayments,
+  validateCartaCreditoTotalAmount,
   validateNewFinancingPayment,
 } from "./admin-commercial";
 import { isValidCpf, isValidPlate } from "./format";
@@ -26,6 +28,7 @@ export type SaleDraft = {
   payments: ContractPaymentItem[];
   commission: string;
   saleDate?: string;
+  earlyRelease?: unknown;
   hasReservationMismatch?: boolean;
 };
 
@@ -60,7 +63,19 @@ export function validateSaleStage(stage: number, draft: SaleDraft): string | nul
     }
     return null;
   }
-  if (stage === SALE_STAGE.payment) return paymentProblem(draft.total, draft.payments);
+  if (stage === SALE_STAGE.payment) {
+    const payErr = paymentProblem(draft.total, draft.payments);
+    if (payErr) return payErr;
+    if (draft.earlyRelease) {
+      const earlyCheck = parseAndValidateEarlyRelease(
+        draft.earlyRelease,
+        draft.total,
+        draft.payments,
+      );
+      if (!earlyCheck.ok) return earlyCheck.message;
+    }
+    return null;
+  }
   if (stage === SALE_STAGE.review) {
     if (draft.saleDate !== undefined) {
       const dateStr = draft.saleDate.trim();
@@ -118,6 +133,17 @@ export function applyMoneyDraftsToPayments(
       return next;
     }
     if (item.method === "promissoria") return item;
+    if (item.method === "carta_credito") {
+      const next = { ...item };
+      if (drafts.carta_credito !== undefined) {
+        next.amount = parseMoneyDraftBR(drafts.carta_credito) ?? 0;
+      }
+      if (drafts.carta_credito_total !== undefined) {
+        const parsed = parseMoneyDraftBR(drafts.carta_credito_total);
+        next.totalLetterAmount = parsed && parsed > 0 ? parsed : undefined;
+      }
+      return next;
+    }
     const draft = drafts[item.method];
     if (draft === undefined) return item;
     return { ...item, amount: parseMoneyDraftBR(draft) ?? 0 };
@@ -264,6 +290,8 @@ export function paymentProblem(total: number, payments: ContractPaymentItem[]): 
       if (expectedDate && !isValidIsoCivilDate(expectedDate)) {
         return "Carta de crédito: informe uma data prevista de liberação válida.";
       }
+      const totalLetterErr = validateCartaCreditoTotalAmount(payment);
+      if (totalLetterErr) return totalLetterErr;
     }
     if (payment.method === "cartao" && !payment.installments) return "Cartão: informe o número de parcelas.";
     if (payment.method === "troca" && (!payment.tradeVehicle?.trim() || !payment.tradePlate?.trim())) return "Troca: informe o veículo e a placa.";

@@ -26,8 +26,10 @@ import {
 } from "@/lib/sales-goals";
 import {
   type ContractPaymentItem,
+  type EarlyReleaseConditions,
   matchesSaleDocumentSnapshot,
   matchesSaleReceiptSnapshot,
+  parseAndValidateEarlyRelease,
   parseVehicleCustomerIds,
   resolveIdField,
   summarizeContractPayments,
@@ -62,6 +64,7 @@ export type SaleContractPreviousSummary = {
   conditions: string;
   signal?: { amount?: number; receiptId?: string; date?: string };
   payments: ContractPaymentItem[];
+  earlyRelease?: EarlyReleaseConditions;
 };
 
 export type SaleContractContext = {
@@ -195,6 +198,7 @@ export async function getSaleContractContext(
       conditions?: string;
       signal?: { amount?: number; receiptId?: string; date?: string };
       payments?: ContractPaymentItem[];
+      earlyRelease?: EarlyReleaseConditions;
     } | null;
     return {
       id: d.id,
@@ -208,6 +212,7 @@ export async function getSaleContractContext(
       conditions: snapshot?.conditions,
       signal: snapshot?.signal,
       payments: snapshot?.payments,
+      earlyRelease: snapshot?.earlyRelease,
     };
   });
 
@@ -376,6 +381,7 @@ export async function getSaleContractContext(
           conditions: previous.conditions ?? "",
           signal: previous.signal,
           payments: previousPayments,
+          earlyRelease: previous.earlyRelease,
         }
       : null,
     preservedPromissory,
@@ -491,7 +497,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
   const session = await requireAdmin();
   const parsed = parseSaleFlowInput(raw);
   if (!parsed.ok) return { ok: false, message: parsed.message };
-  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, saleDate, identifiers } = parsed.value;
+  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, saleDate, earlyRelease, identifiers } = parsed.value;
   const publicConditions = extractPublicSaleNotes(String(input.conditions ?? "")).slice(0, 3000);
   const notes = formatSaleNotes(publicConditions || null, sellerName || null, commission);
   try {
@@ -554,7 +560,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
         if (linked.count !== promissory.noteIds!.length) throw new Error("PROMISSORY_UNAVAILABLE");
         await recordAdminAudit(tx, session.adminId, row.id, "promissory.link", { noteIds: promissory.noteIds });
       }
-      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: publicConditions, payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: saleDate.toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
+      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, ...(earlyRelease ? { earlyRelease } : {}), customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: publicConditions, payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: saleDate.toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
       let receipt = null;
       let usedHeldReceipt = false;
       if (signal) {
@@ -671,6 +677,7 @@ type ParsedSaleForm = {
   renavam: string;
   paymentMethod: string;
   structuredPayments: ContractPaymentItem[] | null;
+  earlyRelease: EarlyReleaseConditions | undefined;
   sellerName: string | null;
   commission: number | null;
   rawNotes: string | null;
@@ -712,6 +719,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
 
   const paymentMethodRaw = String(formData.get("paymentMethod") || "").trim();
   const paymentsRaw = String(formData.get("payments") || "").trim();
+  const earlyReleaseRaw = String(formData.get("earlyRelease") || "").trim();
   const sellerName = String(formData.get("sellerName") || "").trim() || null;
   const commissionRaw = String(formData.get("commission") || "").trim();
   const commission = commissionRaw ? parseMoneyBR(commissionRaw) : null;
@@ -766,6 +774,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
   }
 
   let structuredPayments: ContractPaymentItem[] | null = null;
+  let earlyRelease: EarlyReleaseConditions | undefined;
   let paymentMethod = paymentMethodRaw || (isHistorical ? "Histórico" : "");
   if (!isHistorical && paymentsRaw) {
     let decoded: unknown;
@@ -780,6 +789,24 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     } else {
       structuredPayments = paymentCheck.payments;
       paymentMethod = summarizeContractPayments(paymentCheck.payments);
+      if (earlyReleaseRaw) {
+        let decodedEarly: unknown;
+        try {
+          decodedEarly = JSON.parse(earlyReleaseRaw);
+        } catch {
+          decodedEarly = "invalid";
+        }
+        const earlyCheck = parseAndValidateEarlyRelease(
+          decodedEarly,
+          salePrice,
+          structuredPayments,
+        );
+        if (!earlyCheck.ok) {
+          fieldErrors.earlyRelease = earlyCheck.message;
+        } else {
+          earlyRelease = earlyCheck.value;
+        }
+      }
     }
   } else if (!paymentMethod) {
     fieldErrors.paymentMethod = "Escolha a forma de pagamento.";
@@ -815,6 +842,7 @@ function parseSaleForm(formData: FormData): ParsedSaleForm {
     renavam: idCheck.renavam,
     paymentMethod,
     structuredPayments,
+    earlyRelease,
     sellerName,
     commission,
     rawNotes,
@@ -1011,6 +1039,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
     renavam,
     paymentMethod,
     structuredPayments,
+    earlyRelease,
     sellerName,
     commission,
     rawNotes,
@@ -1369,6 +1398,7 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
                 address: buyer.address ?? "",
                 signal: signalSnapshot,
                 payments: structuredPayments,
+                ...(earlyRelease ? { earlyRelease } : {}),
                 customer: buyer.name,
                 customerId: buyer.id,
                 cpf: buyer.cpf ?? "",

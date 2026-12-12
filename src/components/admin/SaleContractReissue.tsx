@@ -32,6 +32,13 @@ import {
   commercialDocumentKindLabel,
 } from "@/lib/sold-vehicle-view";
 import { mergeContractConditions } from "@/lib/sales-goals";
+import {
+  buildEarlyReleasePayload,
+  createInitialEarlyReleaseDraft,
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "@/components/admin/SaleEarlyReleaseSection";
+import { localDateInput } from "@/lib/admin-date";
 
 const CONTRACT_METHODS = [
   { id: "pix", label: "À vista/PIX" },
@@ -110,6 +117,9 @@ export function SaleContractReissue({
   const [pending, start] = useTransition();
   const [message, setMessage] = useState("");
   const [plateInput, setPlateInput] = useState("");
+  const [earlyReleaseDraft, setEarlyReleaseDraft] = useState<EarlyReleaseDraft>(
+    () => createInitialEarlyReleaseDraft(null, localDateInput()),
+  );
 
   useEffect(() => {
     setPlateInput("");
@@ -146,6 +156,12 @@ export function SaleContractReissue({
         if (data?.vehicle.plate?.trim()) {
           setPlateInput("");
         }
+        setEarlyReleaseDraft(
+          createInitialEarlyReleaseDraft(
+            data?.previousContract?.earlyRelease ?? null,
+            data?.sale.saleDate ? localDateInput(new Date(data.sale.saleDate)) : localDateInput(),
+          ),
+        );
         const nextCustomerId = data?.sale.customerId ?? "";
         if (nextCustomerId || !dirtyFieldsRef.current.has("customerId")) {
           setSelectedCustomerId(nextCustomerId);
@@ -298,6 +314,8 @@ export function SaleContractReissue({
             ),
             expectedDate:
               String(form.get("legacyExpectedDate") ?? "").trim() || undefined,
+            totalLetterAmount:
+              parseMoneyBR(form.get("legacyTotalLetterAmount")) ?? undefined,
           }
         : {}),
     }));
@@ -314,6 +332,16 @@ export function SaleContractReissue({
     }
 
     form.set("payments", JSON.stringify(payload.payments));
+    const earlyPayload = buildEarlyReleasePayload(
+      earlyReleaseDraft,
+      ctx.sale.salePrice,
+      payload.payments,
+    );
+    if (earlyPayload) {
+      form.set("earlyRelease", JSON.stringify(earlyPayload));
+    } else {
+      form.delete("earlyRelease");
+    }
     start(async () => {
       try {
         const result = await saveCommercial(ctx.vehicle.id, form);
@@ -603,6 +631,11 @@ export function SaleContractReissue({
                         {id === "carta_credito" ? (
                           <>
                             <Field
+                              label="Valor total da carta (R$, opcional)"
+                              name="legacyTotalLetterAmount"
+                              value={moneyInput(payment?.totalLetterAmount)}
+                            />
+                            <Field
                               label="Administradora da carta de crédito"
                               name="legacyAdministrator"
                               value={payment?.administrator}
@@ -667,6 +700,14 @@ export function SaleContractReissue({
                   />
                   <Field label="RG do cliente" name="rg" />
                 </div>
+                <SaleEarlyReleaseSection
+                  draft={earlyReleaseDraft}
+                  totalNumber={sale.salePrice}
+                  selectedPayments={previousPayments}
+                  defaultReleaseDate={localDateInput(new Date(sale.saleDate))}
+                  disabled={pending}
+                  onChange={setEarlyReleaseDraft}
+                />
                 <label className="block text-sm">
                   <span>Observações / condições adicionais</span>
                   <textarea

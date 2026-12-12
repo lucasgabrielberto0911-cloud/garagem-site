@@ -31,6 +31,12 @@ import {
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
 import {
+  buildEarlyReleasePayload,
+  createInitialEarlyReleaseDraft,
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "@/components/admin/SaleEarlyReleaseSection";
+import {
   SalePaymentEditor,
   type LockedPromissoryInfo,
   type LockedSignalInfo,
@@ -47,6 +53,7 @@ import {
   type SaleContractContext,
 } from "@/app/admin/vendas/actions";
 import {
+  parseAndValidateEarlyRelease,
   parseVehicleCustomerIds,
   sumContractPayments,
   summarizeContractPayments,
@@ -395,6 +402,9 @@ export function SalesManager({
   const [editSignal, setEditSignal] = useState(false);
   const [editMoneyDrafts, setEditMoneyDrafts] = useState<Record<string, string>>({});
   const [editStructuredActive, setEditStructuredActive] = useState(false);
+  const [editEarlyReleaseDraft, setEditEarlyReleaseDraft] = useState<EarlyReleaseDraft>(
+    () => createInitialEarlyReleaseDraft(null, todayInputValue()),
+  );
   const [cancelTarget, setCancelTarget] = useState<SaleRow | null>(null);
   const [pickedVehicle, setPickedVehicle] = useState<SellableVehicle | null>(null);
   const [pickedCustomer, setPickedCustomer] = useState<CustomerOption | null>(
@@ -495,7 +505,7 @@ export function SalesManager({
 
   function editMoneyField(
     key: string,
-    value: number,
+    value: number | undefined,
     update: (amount: number) => void,
   ) {
     const dropDraft = () =>
@@ -551,6 +561,9 @@ export function SalesManager({
           delete copy.financiado;
           delete copy.entrada;
           delete copy.parcela;
+        } else if (method === "carta_credito") {
+          delete copy.carta_credito;
+          delete copy.carta_credito_total;
         } else {
           delete copy[method];
         }
@@ -901,6 +914,7 @@ export function SalesManager({
     setEditSignal(false);
     setEditMoneyDrafts({});
     setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(createInitialEarlyReleaseDraft(null, todayInputValue()));
     setErrors({});
   }
 
@@ -979,6 +993,9 @@ export function SalesManager({
     setEditSignal(false);
     setEditMoneyDrafts({});
     setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(
+      createInitialEarlyReleaseDraft(null, dateInputFrom(new Date(sale.saleDate))),
+    );
     setErrors({});
 
     if (!sale.vehicle.historical) {
@@ -1003,6 +1020,12 @@ export function SalesManager({
             setEditCustomerAddress(ctx.sale.customer.address ?? "");
           }
           const prevPayments = ctx.previousContract?.payments ?? [];
+          setEditEarlyReleaseDraft(
+            createInitialEarlyReleaseDraft(
+              ctx.previousContract?.earlyRelease ?? null,
+              dateInputFrom(new Date(ctx.sale.saleDate)),
+            ),
+          );
           const hasPreservedPromissory =
             ctx.preservedPromissory?.status === "preserved";
           const hasLockedSignal = Boolean(
@@ -1084,6 +1107,22 @@ export function SalesManager({
       } else if (editStructuredActive) {
         const payErr = paymentProblem(amount ?? 0, editSelectedPayments);
         if (payErr) problems.paymentMethod = payErr;
+        else if (editEarlyReleaseDraft.enabled) {
+          const earlyPayload = buildEarlyReleasePayload(
+            editEarlyReleaseDraft,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          const earlyCheck = parseAndValidateEarlyRelease(
+            earlyPayload,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          if (!earlyCheck.ok) problems.earlyRelease = earlyCheck.message;
+        }
+      } else if (editEarlyReleaseDraft.enabled) {
+        problems.earlyRelease =
+          "Selecione as formas de pagamento acima para ativar a liberação antecipada do veículo.";
       } else if (!paymentMethod) {
         problems.paymentMethod = "Escolha pelo menos uma forma de pagamento.";
       }
@@ -1105,6 +1144,7 @@ export function SalesManager({
       focusAdminError(form, problemNames[0]);
       toast.error(
         problems.paymentMethod ??
+          problems.earlyRelease ??
           (problemNames.length === 1
             ? "Corrija o campo destacado."
             : `Corrija os ${problemNames.length} campos destacados.`),
@@ -1135,8 +1175,19 @@ export function SalesManager({
       if (editStructuredActive) {
         formData.set("payments", JSON.stringify(editSelectedPayments));
         formData.set("paymentMethod", effectivePaymentSummary);
+        const earlyPayload = buildEarlyReleasePayload(
+          editEarlyReleaseDraft,
+          amount,
+          editSelectedPayments,
+        );
+        if (earlyPayload) {
+          formData.set("earlyRelease", JSON.stringify(earlyPayload));
+        } else {
+          formData.delete("earlyRelease");
+        }
       } else {
         formData.delete("payments");
+        formData.delete("earlyRelease");
         formData.set("paymentMethod", paymentMethod);
       }
       if (editVehicleMissingPlate) {
@@ -1511,6 +1562,25 @@ export function SalesManager({
                     {errors.paymentMethod ? (
                       <p role="alert" className="text-xs text-red-400">
                         {errors.paymentMethod}
+                      </p>
+                    ) : null}
+                    <SaleEarlyReleaseSection
+                      draft={editEarlyReleaseDraft}
+                      totalNumber={editTotalNumber}
+                      selectedPayments={editSelectedPayments}
+                      defaultReleaseDate={saleDate}
+                      disabled={isPending || editCtxLoading}
+                      onChange={(next) => {
+                        setEditEarlyReleaseDraft(next);
+                        setDirty(true);
+                      }}
+                      onUpdateCreditLetterTotal={(totalLetterAmount) =>
+                        updateEditPayment("carta_credito", { totalLetterAmount })
+                      }
+                    />
+                    {errors.earlyRelease ? (
+                      <p role="alert" className="text-xs text-red-400">
+                        {errors.earlyRelease}
                       </p>
                     ) : null}
                   </div>
