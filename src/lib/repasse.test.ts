@@ -17,7 +17,8 @@ import {
   isValidCnpj,
   parseRepasseFlowInput,
 } from "./repasse-flow";
-import { commercialPdf, PDF_STORE, type DocumentSnapshot } from "./commercial-pdf";
+import { commercialPdf, type DocumentSnapshot } from "./commercial-pdf";
+import { commercialStoreSnapshot } from "./commercial-store";
 import { COMPANY_STAMP_LINES } from "./company-stamp";
 
 // Todos os dados abaixo são 100% fictícios (placa, CPF, CNPJ, chassi, RENAVAM, telefone, nomes).
@@ -209,7 +210,7 @@ async function renderAndCollectText(kind: string, snapshot: DocumentSnapshot) {
 
 test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do veículo, carimbo oficial e sem aviso de advogado", async () => {
   const snapshot: DocumentSnapshot = {
-    store: PDF_STORE,
+    store: commercialStoreSnapshot(),
     isRepasse: true,
     buyerProfile: "consumidor",
     vehicleCondition: FICTITIOUS_VEHICLE.conditionNotes,
@@ -271,7 +272,7 @@ test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do
 
 test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem CDC e mantém carimbo", async () => {
   const snapshot: DocumentSnapshot = {
-    store: PDF_STORE,
+    store: commercialStoreSnapshot(),
     isRepasse: true,
     buyerProfile: "lojista",
     vehicleCondition: "Veículo com pintura queimada no teto e revisão pendente.",
@@ -308,7 +309,7 @@ test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem C
 
 test("PDF de recibo-repasse identifica repasse sem garantia contratual e não desenha carimbo", async () => {
   const snapshot: DocumentSnapshot = {
-    store: PDF_STORE,
+    store: commercialStoreSnapshot(),
     isRepasse: true,
     buyerProfile: "consumidor",
     customer: "Carlos Exemplo Fictício",

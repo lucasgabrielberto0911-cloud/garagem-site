@@ -42,6 +42,7 @@ const REPASSE_VEHICLE_FIXTURE = {
   fuel: "Flex",
   transmission: "Manual",
   color: "Prata",
+  description: "Veículo de repasse fictício para testes de exclusão.",
   status: REPASSE_STATUS,
   historical: true,
   featured: false,
@@ -143,7 +144,6 @@ test("fixture de repasse não entra em catálogo Meta, JSON-LD de oferta, estoqu
       {
         ...REPASSE_VEHICLE_FIXTURE,
         fipePrice: null,
-        photos: [],
         stockEnteredAt: null,
       },
     ],
@@ -160,7 +160,6 @@ test("fixture de repasse não entra em catálogo Meta, JSON-LD de oferta, estoqu
       vehicleInfo: "Volkswagen Gol 2017",
       status: "novo",
       notes: null,
-      createdAt: new Date("2026-12-10T12:00:00Z"),
     },
     REPASSE_VEHICLE_FIXTURE,
   );
