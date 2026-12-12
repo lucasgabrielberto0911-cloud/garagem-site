@@ -17,6 +17,7 @@ import { completeCustomerFields } from "@/lib/admin-customer-complete";
 import { PROMISSORY_COMPAT_OMIT } from "@/lib/promissory-notes";
 import { expireReservations } from "@/lib/reservations";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
+import { resolveSaleVehiclePlate } from "@/lib/sale-flow";
 import { normalizePromissoryNoteIds } from "@/lib/sold-vehicle-view";
 
 class CommercialError extends Error {}
@@ -133,6 +134,12 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
         const amount = money("amount");
         const ids = parseVehicleCustomerIds({ chassis: text("chassis"), renavam: text("renavam"), rg: text("rg") });
         if (ids.error) throw new CommercialError(ids.error);
+        const resolvedPlate = resolveSaleVehiclePlate(
+          vehicle.plate,
+          form.has("plate") ? text("plate") : "",
+          { required: kind === "contrato" },
+        );
+        if (!resolvedPlate.ok) throw new CommercialError(resolvedPlate.message);
         // Campo ausente mantém o cadastro; campo enviado vazio remove o valor.
         const chassis = resolveIdField(form.has("chassis"), ids.chassis, vehicle.chassis);
         const renavam = resolveIdField(form.has("renavam"), ids.renavam, vehicle.renavam);
@@ -333,8 +340,17 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
 
         // Dados informados no contrato voltam ao cadastro, para o próximo documento sair pré-preenchido.
         if (isContract) {
+          const vehicleUpdate: { chassis?: string | null; renavam?: string | null; plate?: string; plateEnd?: string | null } = {};
           if (chassis !== (vehicle.chassis ?? "") || renavam !== (vehicle.renavam ?? "")) {
-            await tx.vehicle.update({ where: { id: vehicleId }, data: { chassis: chassis || null, renavam: renavam || null } });
+            vehicleUpdate.chassis = chassis || null;
+            vehicleUpdate.renavam = renavam || null;
+          }
+          if (resolvedPlate.shouldSaveOnVehicle) {
+            vehicleUpdate.plate = resolvedPlate.plate;
+            vehicleUpdate.plateEnd = resolvedPlate.plateEnd;
+          }
+          if (Object.keys(vehicleUpdate).length > 0) {
+            await tx.vehicle.update({ where: { id: vehicleId }, data: vehicleUpdate });
           }
           if (rg !== (customer.rg ?? "")) await tx.customer.update({ where: { id: customer.id }, data: { rg: rg || null } });
         }
@@ -364,7 +380,7 @@ export async function saveCommercial(vehicleId: string, form: FormData): Promise
               warranty: vehicle.warranty?.trim() || undefined,
               km: vehicle.km,
               total: isContract ? amount : (parseMoneyBR(form.get("price")) ?? parseMoneyBR(form.get("total")) ?? vehicle.price),
-              plate: vehicle.plate ?? "",
+              plate: resolvedPlate.plate,
               amount,
               conditions: text("conditions"),
               payment: paymentText.slice(0, 200),

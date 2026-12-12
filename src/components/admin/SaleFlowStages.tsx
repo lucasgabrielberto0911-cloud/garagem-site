@@ -11,7 +11,12 @@ import {
   type ContractPaymentItem,
   type ContractPaymentMethod,
 } from "@/lib/admin-commercial";
-import { formatCpfBR, formatPhoneBR } from "@/lib/format";
+import {
+  formatCpfBR,
+  formatPhoneBR,
+  formatPlateDisplay,
+  formatPlateInput,
+} from "@/lib/format";
 import {
   computeRemainingForPayment,
   duplicateCustomerQueries,
@@ -30,6 +35,7 @@ export type Vehicle = {
   label: string;
   price: number;
   status: string;
+  plate: string | null;
   chassis: string | null;
   renavam: string | null;
   reservation: { customerId: string; customerName: string; deposit: number } | null;
@@ -44,7 +50,7 @@ export type Customer = {
   address: string;
 };
 export type VehicleOption = Vehicle & { reservedCustomer?: Customer };
-export type SaleIds = { chassis: string; renavam: string; rg: string };
+export type SaleIds = { plate: string; chassis: string; renavam: string; rg: string };
 export type SaleResultData = {
   saleId: string;
   vehicleId: string;
@@ -506,7 +512,26 @@ export function VehicleCustomerStage({
             reserva ou selecione o titular antes de continuar.
           </p>
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div
+          className={
+            vehicle && !vehicle.plate?.trim()
+              ? "grid gap-3 sm:grid-cols-3"
+              : "grid gap-3 sm:grid-cols-2"
+          }
+        >
+          {vehicle && !vehicle.plate?.trim() ? (
+            <Control
+              label="Placa"
+              fieldKey="plate"
+              maxLength={8}
+              placeholder="ABC1D23 ou ABC-1234"
+              hint="Obrigatória neste carro sem placa cadastrada. Também será salva no cadastro."
+              value={formatPlateInput(ids.plate)}
+              onChange={(e) =>
+                onIdsChange({ ...ids, plate: formatPlateInput(e.target.value) })
+              }
+            />
+          ) : null}
           <Control
             label="Chassi"
             fieldKey="chassis"
@@ -1083,6 +1108,9 @@ export function ReviewStage({
             </p>
             <p className="font-medium text-cream">{vehicle?.label ?? "—"}</p>
             <p className="text-xs text-muted">
+              {!vehicle?.plate?.trim() && ids.plate.trim()
+                ? `Placa: ${formatPlateDisplay(ids.plate)} · `
+                : ""}
               Chassi: {ids.chassis || "em branco"} · RENAVAM:{" "}
               {ids.renavam || "em branco"}
             </p>

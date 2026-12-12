@@ -22,7 +22,7 @@ import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
 import { formatSaleNotes } from "@/lib/sales-goals";
 import { type ContractPaymentItem, matchesSaleDocumentSnapshot, matchesSaleReceiptSnapshot, summarizeContractPayments } from "@/lib/admin-commercial";
 import { salePromissorySnapshots } from "@/lib/sale-promissories";
-import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSignal } from "@/lib/sale-flow";
+import { digitsOnly, parseSaleFlowInput, resolveBuyer, resolveSaleVehiclePlate, resolveSignal } from "@/lib/sale-flow";
 import {
   findContractForSale,
   findPreviousContractForReissue,
@@ -45,7 +45,7 @@ export type SaleContractPreviousSummary = {
 };
 
 export type SaleContractContext = {
-  vehicle: { id: string; chassis: string | null; renavam: string | null };
+  vehicle: { id: string; plate: string | null; chassis: string | null; renavam: string | null };
   sale: {
     id: string;
     salePrice: number;
@@ -90,7 +90,7 @@ export async function getSaleContractContext(
       customerId: true,
       customer: { select: { id: true, name: true, cpf: true } },
       vehicle: {
-        select: { id: true, historical: true, chassis: true, renavam: true },
+        select: { id: true, historical: true, plate: true, chassis: true, renavam: true },
       },
     },
   });
@@ -221,6 +221,7 @@ export async function getSaleContractContext(
   return {
     vehicle: {
       id: sale.vehicle.id,
+      plate: sale.vehicle.plate,
       chassis: sale.vehicle.chassis,
       renavam: sale.vehicle.renavam,
     },
@@ -279,6 +280,7 @@ export async function resolveSaleDraftEntities(input: {
             price: true,
             status: true,
             historical: true,
+            plate: true,
             chassis: true,
             renavam: true,
             sale: { select: { id: true } },
@@ -321,6 +323,7 @@ export async function resolveSaleDraftEntities(input: {
           label: `${validVehicle.brand} ${validVehicle.model} ${validVehicle.yearModel} · ${formatAdminMoney(validVehicle.price)}`,
           price: validVehicle.price,
           status: validVehicle.status,
+          plate: validVehicle.plate,
           chassis: validVehicle.chassis,
           renavam: validVehicle.renavam,
           reservation: activeReservation
@@ -356,7 +359,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
   const session = await requireAdmin();
   const parsed = parseSaleFlowInput(raw);
   if (!parsed.ok) return { ok: false, message: parsed.message };
-  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, identifiers } = parsed.value;
+  const { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, identifiers } = parsed.value;
   const notes = formatSaleNotes(null, sellerName || null, commission);
   try {
     const result = await prisma.$transaction(async (tx) => {
@@ -399,6 +402,8 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
         throw new Error("SALE_DOCUMENT_STALE");
       }
       if (!["disponivel", "reservado", "vendido"].includes(vehicle.status)) throw new Error("VEHICLE_UNAVAILABLE");
+      const resolvedPlate = resolveSaleVehiclePlate(vehicle.plate, plate, { required: true });
+      if (!resolvedPlate.ok) throw new Error(resolvedPlate.code);
       const reservation = await tx.vehicleReservation.findFirst({ where: { vehicleId, status: "ativa", expiresAt: { gt: new Date() } }, orderBy: { createdAt: "desc" } });
       if (!reservation && vehicle.status === "reservado") {
         const expired = await tx.vehicleReservation.findFirst({ where: { vehicleId, status: "ativa" }, orderBy: { createdAt: "desc" } });
@@ -416,7 +421,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
         if (linked.count !== promissory.noteIds!.length) throw new Error("PROMISSORY_UNAVAILABLE");
         await recordAdminAudit(tx, session.adminId, row.id, "promissory.link", { noteIds: promissory.noteIds });
       }
-      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: vehicle.plate ?? "", amount: total, conditions: String(input.conditions ?? "").slice(0, 3000), payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: new Date().toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
+      const snapshot = { store: commercialStoreSnapshot(), address: customer.address ?? "", signal, payments, customer: customer.name, customerId: customer.id, cpf: customer.cpf ?? "", rg: customer.rg ?? "", chassis: identifiers.chassis || vehicle.chassis || "", renavam: identifiers.renavam || vehicle.renavam || "", phone: customer.phone, vehicle: [vehicle.brand, vehicle.model, vehicle.version].filter(Boolean).join(" "), year: vehicle.year, yearModel: vehicle.yearModel, color: vehicle.color ?? "", warranty: vehicle.warranty ?? undefined, km: vehicle.km, total, plate: resolvedPlate.plate, amount: total, conditions: String(input.conditions ?? "").slice(0, 3000), payment: summarizeContractPayments(payments), seller: "Garagem", responsibleSeller: sellerName, commission, date: new Date().toISOString(), reservationId: reservation?.id ?? null, saleId: row.id };
       let receipt = null;
       if (signal) {
         const heldReceipt = reservation ? await tx.commercialDocument.findFirst({ where: { vehicleId, kind: "recibo", snapshot: { path: ["reservationId"], equals: reservation.id } }, orderBy: { createdAt: "desc" } }) : null;
@@ -428,7 +433,18 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
       const proposal = input.includeProposal === true ? await tx.commercialDocument.create({ data: { vehicleId, kind: "proposta", snapshot: contractSnapshot } }) : null;
       const contract = await tx.commercialDocument.create({ data: { vehicleId, kind: "contrato", snapshot: contractSnapshot } });
       await tx.vehicleReservation.updateMany({ where: { vehicleId, status: "ativa" }, data: { status: "convertida" } });
-      await tx.vehicle.update({ where: { id: vehicleId }, data: { status: "vendido", featured: false, chassis: snapshot.chassis || null, renavam: snapshot.renavam || null } });
+      await tx.vehicle.update({
+        where: { id: vehicleId },
+        data: {
+          status: "vendido",
+          featured: false,
+          chassis: snapshot.chassis || null,
+          renavam: snapshot.renavam || null,
+          ...(resolvedPlate.shouldSaveOnVehicle
+            ? { plate: resolvedPlate.plate, plateEnd: resolvedPlate.plateEnd }
+            : {}),
+        },
+      });
       await scheduleAfterSale(tx, row);
       await recordAdminAudit(tx, session.adminId, row.id, "sale.create", { salePrice: total, vehicleId, contractId: contract.id });
       return { saleId: row.id, contractId: contract.id, receiptId: receipt?.id, proposalId: proposal?.id };
@@ -437,7 +453,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
     return { ok: true, message: "Venda registrada e contrato gerado.", ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const messages: Record<string, string> = { PROMISSORY_UNAVAILABLE: "Uma nota foi paga, cancelada ou vinculada a outra venda. Volte ao pagamento e atualize as notas.", PROMISSORY_BUYER: "As promissórias devem pertencer ao comprador e ter o mesmo CPF. Confira o cliente selecionado.", PROMISSORY_TOTAL: "A soma das notas difere do valor em promissórias. Volte ao pagamento e selecione as notas novamente.", VEHICLE_UNAVAILABLE: "Veículo indisponível ou já vendido.", SALE_DOCUMENT_STALE: "Os dados da venda divergiram do contrato. Reemita o contrato na operação do veículo e tente novamente.", RESERVATION_CUSTOMER: "A reserva pertence a outro comprador. Cancele a reserva antes de continuar.", RESERVATION_SIGNAL_REQUIRED: "A reserva tem sinal. Marque o sinal para continuar.", INVALID_SIGNAL: "O sinal deve ser positivo e não pode superar o total negociado.", DUPLICATE_CUSTOMER: "Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", CUSTOMER_INVALID: "Cliente inválido." };
+    const messages: Record<string, string> = { PROMISSORY_UNAVAILABLE: "Uma nota foi paga, cancelada ou vinculada a outra venda. Volte ao pagamento e atualize as notas.", PROMISSORY_BUYER: "As promissórias devem pertencer ao comprador e ter o mesmo CPF. Confira o cliente selecionado.", PROMISSORY_TOTAL: "A soma das notas difere do valor em promissórias. Volte ao pagamento e selecione as notas novamente.", VEHICLE_UNAVAILABLE: "Veículo indisponível ou já vendido.", PLATE_REQUIRED: "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).", PLATE_INVALID: "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).", SALE_DOCUMENT_STALE: "Os dados da venda divergiram do contrato. Reemita o contrato na operação do veículo e tente novamente.", RESERVATION_CUSTOMER: "A reserva pertence a outro comprador. Cancele a reserva antes de continuar.", RESERVATION_SIGNAL_REQUIRED: "A reserva tem sinal. Marque o sinal para continuar.", INVALID_SIGNAL: "O sinal deve ser positivo e não pode superar o total negociado.", DUPLICATE_CUSTOMER: "Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", CUSTOMER_INVALID: "Cliente inválido." };
     return { ok: false, message: messages[message] ?? "Não foi possível registrar a venda." };
   }
 }

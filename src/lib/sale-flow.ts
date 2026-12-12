@@ -3,9 +3,9 @@ import type { Customer, Prisma } from "@prisma/client";
 import { lockCustomerIdentity } from "@/lib/admin-customer-lock";
 import { hasInvalidCartaCreditoDate, parseContractPaymentsJson, parseVehicleCustomerIds, signalExceedsTotal, signalMismatch, sumContractPayments, validateNewFinancingPayment } from "@/lib/admin-commercial";
 import type { ContractPaymentItem } from "@/lib/admin-commercial";
-import { isValidCpf } from "@/lib/format";
+import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 
-export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean };
+export type SaleFlowPayload = { vehicleId?: string; total?: number; payments?: unknown; customerId?: string; customerName?: string; customerPhone?: string; seller?: string; commission?: number | null; signal?: boolean; signalAmount?: number; plate?: string; chassis?: string; renavam?: string; cpf?: string; rg?: string; address?: string; conditions?: string; includeProposal?: boolean };
 
 export type ParsedSaleFlow = {
   input: SaleFlowPayload;
@@ -18,6 +18,7 @@ export type ParsedSaleFlow = {
   sellerName: string;
   commission: number | null;
   cpf: string;
+  plate: string;
   identifiers: { chassis: string; renavam: string; rg: string };
 };
 
@@ -47,10 +48,61 @@ export function parseSaleFlowInput(raw: string): SaleFlowParseResult {
   const commission = input.commission == null ? null : Number(input.commission);
   if (commission != null && (!Number.isFinite(commission) || commission < 0)) return fail("Comissão inválida.");
   const cpf = digitsOnly(input.cpf);
+  const rawPlate = typeof input.plate === "string" ? input.plate.trim() : "";
+  if (rawPlate && !isValidPlate(rawPlate)) {
+    return fail("Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).");
+  }
+  const plate = rawPlate ? normalizePlate(rawPlate) : "";
   const identifiers = parseVehicleCustomerIds({ chassis: input.chassis, renavam: input.renavam, rg: input.rg });
   if (cpf && !isValidCpf(cpf)) return fail("CPF inválido. Confira os 11 dígitos.");
   if (identifiers.error) return fail(identifiers.error);
-  return { ok: true, value: { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, identifiers } };
+  return { ok: true, value: { input, vehicleId, total, payments, customerId, customerName, customerPhone, sellerName, commission, cpf, plate, identifiers } };
+}
+
+export type ResolvedSaleVehiclePlate =
+  | { ok: true; plate: string; shouldSaveOnVehicle: boolean; plateEnd: string | null }
+  | { ok: false; code: "PLATE_REQUIRED" | "PLATE_INVALID"; message: string };
+
+/**
+ * Resolve a placa efetiva de um veículo na venda ou emissão/reemissão de contrato:
+ * - Se o veículo já tem placa cadastrada, preserva-a e nunca sobrescreve.
+ * - Se não tem placa cadastrada, valida e normaliza a placa digitada (antigo ou Mercosul)
+ *   para gravar no cadastro do veículo e no snapshot do documento.
+ */
+export function resolveSaleVehiclePlate(
+  savedPlate: string | null | undefined,
+  inputPlate: string | null | undefined,
+  options: { required?: boolean } = {},
+): ResolvedSaleVehiclePlate {
+  const existing = (savedPlate ?? "").trim();
+  if (existing) {
+    return { ok: true, plate: existing, shouldSaveOnVehicle: false, plateEnd: null };
+  }
+  const raw = (inputPlate ?? "").trim();
+  if (!raw) {
+    if (options.required ?? true) {
+      return {
+        ok: false,
+        code: "PLATE_REQUIRED",
+        message: "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).",
+      };
+    }
+    return { ok: true, plate: "", shouldSaveOnVehicle: false, plateEnd: null };
+  }
+  if (!isValidPlate(raw)) {
+    return {
+      ok: false,
+      code: "PLATE_INVALID",
+      message: "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).",
+    };
+  }
+  const normalized = normalizePlate(raw);
+  return {
+    ok: true,
+    plate: normalized,
+    shouldSaveOnVehicle: true,
+    plateEnd: normalized.slice(-1),
+  };
 }
 
 function validatePayments(vehicleId: string, rawTotalInput: unknown, paymentsInput: unknown): { ok: true; total: number; payments: ContractPaymentItem[] } | { ok: false; message: string } {

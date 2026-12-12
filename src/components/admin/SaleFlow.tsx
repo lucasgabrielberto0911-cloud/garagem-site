@@ -74,6 +74,12 @@ function resolveAndFocusProblem(
     );
     if (focusAndReveal(vehicleTarget)) return;
   }
+  if (/placa do veículo/i.test(message)) {
+    const plateTarget = container?.querySelector<HTMLElement>(
+      '[data-sale-field="plate"]',
+    );
+    if (focusAndReveal(plateTarget)) return;
+  }
   if (
     message.startsWith("Busque um cliente") ||
     message.startsWith("A reserva ativa")
@@ -254,6 +260,7 @@ export function SaleFlow({
   const [checkingDuplicate, setCheckingDuplicate] = useState(false);
   const [newCustomer, setNewCustomer] = useState(false);
   const [ids, setIds] = useState<SaleIds>({
+    plate: "",
     chassis: initialVehicle?.chassis ?? "",
     renavam: initialVehicle?.renavam ?? "",
     rg: initialCustomer?.rg ?? "",
@@ -305,6 +312,7 @@ export function SaleFlow({
       stage,
       vehicleId: vehicle?.id,
       customerId: customer?.id,
+      plate: vehicle && !vehicle.plate?.trim() ? ids.plate : "",
       total,
       payments,
       signal,
@@ -384,6 +392,8 @@ export function SaleFlow({
 
   const draft: SaleDraft = {
     vehicleId: vehicle?.id ?? "",
+    vehicleHasPlate: Boolean(vehicle?.plate?.trim()),
+    plate: ids.plate,
     customer,
     total: totalNumber,
     payments: selectedPayments,
@@ -561,6 +571,7 @@ export function SaleFlow({
           label: item.label,
           price: item.price,
           status: item.status,
+          plate: item.plate ?? null,
           reservation: item.reservation,
           chassis: item.chassis,
           renavam: item.renavam,
@@ -601,6 +612,7 @@ export function SaleFlow({
     setCustomer(nextCustomer);
     setNewCustomer(nextNewCustomer);
     setIds({
+      plate: "",
       chassis: v?.chassis ?? "",
       renavam: v?.renavam ?? "",
       rg:
@@ -681,13 +693,18 @@ export function SaleFlow({
           commission: commission ? parseMoneyBR(commission) : null,
           conditions,
           includeProposal,
-          ...ids,
+          chassis: ids.chassis,
+          renavam: ids.renavam,
+          rg: ids.rg,
+          plate: vehicle?.plate?.trim() ? undefined : ids.plate,
         }),
       ),
     );
     setBusy(false);
     if (!response.ok) {
-      if (isPaymentProblemMessage(response.message)) {
+      if (/placa do veículo/i.test(response.message)) {
+        showStageProblem(SALE_STAGE.vehicleCustomer, response.message);
+      } else if (isPaymentProblemMessage(response.message)) {
         showStageProblem(SALE_STAGE.payment, response.message);
       } else {
         setError(response.message);

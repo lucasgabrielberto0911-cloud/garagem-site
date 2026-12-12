@@ -4,6 +4,7 @@ import {
   sanitizeContractPaymentText,
   type ContractPaymentItem,
 } from "./admin-commercial";
+import { normalizePlate } from "./format";
 
 const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const CPF_RE = /(?<!\d)\d{3}[.\s]\d{3}[.\s]\d{3}[.\s-]\d{2}(?!\d)/g;
@@ -46,6 +47,7 @@ export function saleDraftFields(value: unknown) {
   const id = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(value) ? value : null;
   const shortText = (value: unknown, max: number) => sanitizeContractPaymentText(value, max);
   const seller = shortText(source.seller, 80);
+  const plate = typeof source.plate === "string" ? normalizePlate(source.plate) : "";
   const conditions =
     typeof source.conditions === "string"
       ? maskDraftConditions(source.conditions).slice(0, 3000)
@@ -80,6 +82,7 @@ export function saleDraftFields(value: unknown) {
   return {
     vehicleId: id(source.vehicleId), customerId: id(source.customerId),
     stage: typeof source.stage === "number" && Number.isInteger(source.stage) ? Math.min(2, Math.max(0, source.stage)) : 0,
+    plate,
     total: money(source.total), seller, commission: money(source.commission),
     signal: source.signal === true, includeProposal: source.includeProposal === true,
     conditions,
@@ -87,13 +90,14 @@ export function saleDraftFields(value: unknown) {
   };
 }
 
-/** Etapa segura ao restaurar um rascunho: só avança se veículo e comprador foram restaurados. */
+/** Etapa segura ao restaurar um rascunho: só avança se veículo e comprador foram restaurados e a placa está presente quando exigida. */
 export function resolveRestoredSaleStage(
   savedStage: number,
   hasVehicle: boolean,
   hasCustomer: boolean,
+  hasVehiclePlate = true,
 ): number {
-  if (!hasVehicle || !hasCustomer) return 0;
+  if (!hasVehicle || !hasCustomer || !hasVehiclePlate) return 0;
   return Number.isInteger(savedStage) ? Math.min(2, Math.max(0, savedStage)) : 0;
 }
 
@@ -134,6 +138,7 @@ export function resolveSaleDraftStatus(state: {
 
 export type RestorableSaleVehicle = {
   id: string;
+  plate?: string | null;
   chassis: string | null;
   renavam: string | null;
 };
@@ -183,10 +188,19 @@ export async function restoreSaleDraftState<
     if (needCustomerId) customer = resolved.customer;
   }
 
+  const vehicleHasSavedPlate = Boolean(vehicle?.plate?.trim());
+  const restoredPlate =
+    vehicle && !vehicleHasSavedPlate && vehicle.id === saved.vehicleId
+      ? saved.plate
+      : "";
+  const missingRequiredPlate =
+    Boolean(vehicle) && vehicle?.plate !== undefined && !vehicleHasSavedPlate && !restoredPlate;
+
   return {
     vehicle,
     customer,
     ids: {
+      plate: restoredPlate,
       chassis: vehicle?.chassis ?? "",
       renavam: vehicle?.renavam ?? "",
       rg: customer?.rg ?? "",
@@ -195,6 +209,7 @@ export async function restoreSaleDraftState<
       saved.stage,
       Boolean(vehicle),
       Boolean(customer),
+      !missingRequiredPlate,
     ),
     total: saved.total,
     payments: saved.payments,

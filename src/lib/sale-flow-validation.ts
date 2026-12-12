@@ -7,7 +7,7 @@ import {
   sumContractPayments,
   validateNewFinancingPayment,
 } from "./admin-commercial";
-import { isValidCpf } from "./format";
+import { isValidCpf, isValidPlate } from "./format";
 
 /** Etapas do assistente de venda, na ordem em que aparecem (3 etapas). */
 export const SALE_STAGE = {
@@ -18,6 +18,8 @@ export const SALE_STAGE = {
 
 export type SaleDraft = {
   vehicleId: string;
+  vehicleHasPlate?: boolean;
+  plate?: string;
   customer: { name: string; phone: string; cpf: string } | null;
   total: number;
   payments: ContractPaymentItem[];
@@ -39,6 +41,13 @@ const digits = (value: string) => value.replace(/\D/g, "");
 export function validateSaleStage(stage: number, draft: SaleDraft): string | null {
   if (stage === SALE_STAGE.vehicleCustomer) {
     if (!draft.vehicleId) return "Escolha o veículo vendido na busca.";
+    if (draft.vehicleHasPlate === false) {
+      const plate = (draft.plate ?? "").trim();
+      if (!plate) return "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).";
+      if (!isValidPlate(plate)) {
+        return "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).";
+      }
+    }
     if (!draft.customer) return "Busque um cliente já cadastrado ou marque “Cadastrar cliente nesta venda”.";
     if (!draft.customer.name.trim()) return "Informe o nome do comprador.";
     if (!normalizeAdminPhone(draft.customer.phone)) return "Informe o telefone do comprador com DDD (10 ou 11 dígitos).";
