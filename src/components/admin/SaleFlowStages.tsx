@@ -764,12 +764,12 @@ export function PaymentStage({
           htmlFor={conditionsId}
           className="block text-xs font-medium text-muted"
         >
-          Observações e condições da negociação
+          Condições da negociação
         </label>
         <p id={conditionsHintId} className="mt-1 text-xs text-muted">
-          Combinados salvos na venda que saem no contrato e no recibo: prazos,
-          acessórios, o que o cliente leva. Não digite CPF, RG, telefone ou
-          endereço aqui.
+          Observações e combinados salvos na venda que saem no contrato e no
+          recibo: prazos, acessórios, o que o cliente leva. Não digite CPF, RG,
+          telefone ou endereço aqui.
         </p>
         <textarea
           id={conditionsId}

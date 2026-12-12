@@ -128,8 +128,12 @@ export function SaleEarlyReleaseSection({
           disabled={disabled}
           onChange={(event) => handleToggle(event.target.checked)}
         />
-        Veículo liberado antes da quitação (condições adicionais no contrato)
+        Veículo liberado antes da quitação
       </label>
+      <p className="text-xs text-muted">
+        Adiciona a cláusula de entrega antecipada e retenção de documentação no
+        contrato.
+      </p>
 
       {draft.enabled ? (
         <div className="space-y-3 border-t border-white/10 pt-3">

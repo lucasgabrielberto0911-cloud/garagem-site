@@ -883,6 +883,7 @@ export function SalesManager({
   }
 
   function resetForm() {
+    editingIdRef.current = null;
     setEditingId(null);
     setContractAutoOpenSaleId(null);
     setContractPanelOpen(false);
@@ -934,6 +935,7 @@ export function SalesManager({
       return;
     setDirty(false);
     setOpen(true);
+    editingIdRef.current = sale.id;
     setEditingId(sale.id);
     setContractPanelOpen(Boolean(options?.preserveContractAutoOpen));
     if (!options?.preserveContractAutoOpen) {
