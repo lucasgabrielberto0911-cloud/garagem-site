@@ -78,6 +78,13 @@ const NAV: NavItem[] = [
     match: (pathname) => pathname.startsWith("/admin/vendas"),
   },
   {
+    href: "/admin/repasse",
+    label: "Repasse",
+    group: "Vendas",
+    Icon: IconCar,
+    match: (pathname) => pathname.startsWith("/admin/repasse"),
+  },
+  {
     href: "/admin/promissorias",
     label: "Promissórias",
     group: "Vendas",
