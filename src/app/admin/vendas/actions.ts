@@ -16,7 +16,7 @@ import type { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
-import { isRepasseVehicle } from "@/lib/repasse";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 import { privateMasterRefForPublicUrl, privatePreviousRefForPublicUrl } from "@/lib/photo-master";
 import { deleteUnusedAdminFiles } from "@/lib/admin-file-references";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
@@ -563,6 +563,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
     const result = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${vehicleId} FOR UPDATE`;
       const vehicle = await tx.vehicle.findUnique({ where: { id: vehicleId }, include: { sale: true } });
+      if (isRepasseVehicle(vehicle)) throw new Error("VEHICLE_REPASSE");
       if (!vehicle || vehicle.historical) throw new Error("VEHICLE_UNAVAILABLE");
       if (vehicle.sale) {
         let sameCustomer = Boolean(customerId && customerId !== "novo" && vehicle.sale.customerId === customerId);
@@ -651,7 +652,7 @@ export async function finalizeSaleFlow(raw: string): Promise<{ ok: boolean; mess
     return { ok: true, message: "Venda registrada e contrato gerado.", ...result };
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
-    const messages: Record<string, string> = { PROMISSORY_UNAVAILABLE: "Uma nota foi paga, cancelada ou vinculada a outra venda. Volte ao pagamento e atualize as notas.", PROMISSORY_BUYER: "As promissórias devem pertencer ao comprador e ter o mesmo CPF. Confira o cliente selecionado.", PROMISSORY_TOTAL: "A soma das notas difere do valor em promissórias. Volte ao pagamento e selecione as notas novamente.", VEHICLE_UNAVAILABLE: "Veículo indisponível ou já vendido.", PLATE_REQUIRED: "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).", PLATE_INVALID: "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).", SALE_DOCUMENT_STALE: "Os dados da venda divergiram do contrato. Reemita o contrato na operação do veículo e tente novamente.", RESERVATION_CUSTOMER: "A reserva pertence a outro comprador. Cancele a reserva antes de continuar.", RESERVATION_SIGNAL_REQUIRED: "A reserva tem sinal. Marque o sinal para continuar.", INVALID_SIGNAL: "O sinal deve ser positivo e não pode superar o total negociado.", DUPLICATE_CUSTOMER: "Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", CUSTOMER_INVALID: "Cliente inválido." };
+    const messages: Record<string, string> = { VEHICLE_REPASSE: REPASSE_ADMIN_BLOCK_MESSAGE, PROMISSORY_UNAVAILABLE: "Uma nota foi paga, cancelada ou vinculada a outra venda. Volte ao pagamento e atualize as notas.", PROMISSORY_BUYER: "As promissórias devem pertencer ao comprador e ter o mesmo CPF. Confira o cliente selecionado.", PROMISSORY_TOTAL: "A soma das notas difere do valor em promissórias. Volte ao pagamento e selecione as notas novamente.", VEHICLE_UNAVAILABLE: "Veículo indisponível ou já vendido.", PLATE_REQUIRED: "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).", PLATE_INVALID: "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).", SALE_DOCUMENT_STALE: "Os dados da venda divergiram do contrato. Reemita o contrato na operação do veículo e tente novamente.", RESERVATION_CUSTOMER: "A reserva pertence a outro comprador. Cancele a reserva antes de continuar.", RESERVATION_SIGNAL_REQUIRED: "A reserva tem sinal. Marque o sinal para continuar.", INVALID_SIGNAL: "O sinal deve ser positivo e não pode superar o total negociado.", DUPLICATE_CUSTOMER: "Já existe cliente com este telefone ou CPF; selecione o cadastro existente.", CUSTOMER_INVALID: "Cliente inválido." };
     return { ok: false, message: messages[message] ?? "Não foi possível registrar a venda." };
   }
 }
@@ -1200,6 +1201,9 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
 
       const nextVehicleId = vehicleId || existing.vehicleId;
       const nextVehicle = await tx.vehicle.findUnique({ where: { id: nextVehicleId } });
+      if (isRepasseVehicle(nextVehicle)) {
+        throw new SaleEditError(REPASSE_ADMIN_BLOCK_MESSAGE, "vehicleId");
+      }
       if (!nextVehicle || nextVehicle.historical) {
         throw new SaleEditError("Veículo indisponível.", "vehicleId");
       }

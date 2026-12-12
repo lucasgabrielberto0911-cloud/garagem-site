@@ -4,7 +4,7 @@ import { getSession } from "@/lib/auth";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { prisma } from "@/lib/prisma";
-import { isRepasseVehicle } from "@/lib/repasse";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
 import { parseAdminSellInput } from "@/lib/admin-sell";
 import { resolveBuyer } from "@/lib/sale-flow";
@@ -53,7 +53,10 @@ export async function PATCH(
         select: { id: true, status: true, historical: true },
       });
       if (!vehicle) throw new Error("VEHICLE_NOT_FOUND");
-      if (vehicle.historical || vehicle.status === "vendido" || isRepasseVehicle(vehicle)) {
+      if (isRepasseVehicle(vehicle)) {
+        throw new Error("VEHICLE_REPASSE");
+      }
+      if (vehicle.historical || vehicle.status === "vendido") {
         throw new Error("VEHICLE_UNAVAILABLE");
       }
       if (await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } })) {
@@ -159,10 +162,12 @@ export async function PATCH(
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
     const status = message === "VEHICLE_NOT_FOUND" ? 404 :
-      ["VEHICLE_UNAVAILABLE", "RESERVATION_CUSTOMER", "RESERVATION_SIGNAL_REQUIRED", "DUPLICATE_CUSTOMER"].includes(message) ? 409 : 500;
+      ["VEHICLE_REPASSE", "VEHICLE_UNAVAILABLE", "RESERVATION_CUSTOMER", "RESERVATION_SIGNAL_REQUIRED", "DUPLICATE_CUSTOMER"].includes(message) ? 409 : 500;
     const errorMessage = message === "VEHICLE_NOT_FOUND"
       ? "Veículo não encontrado."
-      : message === "RESERVATION_CUSTOMER"
+      : message === "VEHICLE_REPASSE"
+        ? REPASSE_ADMIN_BLOCK_MESSAGE
+        : message === "RESERVATION_CUSTOMER"
         ? "A venda deve usar os dados do cliente da reserva."
         : message === "RESERVATION_SIGNAL_REQUIRED"
           ? "A reserva tem sinal. Abrindo o assistente de venda para concluir."

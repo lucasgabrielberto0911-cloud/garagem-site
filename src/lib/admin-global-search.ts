@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { NON_REPASSE_VEHICLE_WHERE } from "./repasse";
 
 export const SEARCH_LIMIT = 5;
 export function normalizeAdminSearch(value: string | null) {
@@ -13,6 +14,7 @@ function literal(value: string) {
 export function vehicleGlobalWhere(query: string): Prisma.VehicleWhereInput {
   return {
     historical: false,
+    ...NON_REPASSE_VEHICLE_WHERE,
     AND: query.split(" ").map((word) => ({
       OR: [
         { brand: literal(word) },

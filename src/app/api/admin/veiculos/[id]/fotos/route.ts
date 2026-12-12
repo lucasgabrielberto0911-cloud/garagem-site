@@ -11,6 +11,7 @@ import {
   loadAdminJpegDetailed,
 } from "@/lib/photo-archive-download";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -29,6 +30,7 @@ export async function GET(
   const vehicle = await prisma.vehicle.findUnique({
     where: { id },
     select: {
+      status: true,
       brand: true,
       model: true,
       yearModel: true,
@@ -43,6 +45,12 @@ export async function GET(
     return NextResponse.json(
       { error: "Veículo não encontrado." },
       { status: 404 },
+    );
+  }
+  if (isRepasseVehicle(vehicle)) {
+    return NextResponse.json(
+      { error: REPASSE_ADMIN_BLOCK_MESSAGE },
+      { status: 409, headers: { "Cache-Control": "private, no-store" } },
     );
   }
 

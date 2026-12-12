@@ -1,5 +1,6 @@
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 import { expensesPdf } from "@/lib/commercial-pdf";
 import { VEHICLE_COST_KINDS, costKindLabel } from "@/lib/vehicle-ops";
 
@@ -14,6 +15,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     include: { costs: true, sale: { select: { salePrice: true } } },
   });
   if (!vehicle) return new Response("Veículo não encontrado.", { status: 404, headers });
+  if (isRepasseVehicle(vehicle)) return new Response(REPASSE_ADMIN_BLOCK_MESSAGE, { status: 409, headers });
   const order = VEHICLE_COST_KINDS.map((item) => item.value as string);
   const rank = (kind: string) => (order.includes(kind) ? order.indexOf(kind) : order.length);
   try {
