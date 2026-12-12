@@ -30,6 +30,13 @@ test("extrai somente a galeria do veículo, sem confundir foto da loja", () => {
     { "@type": "Car", sku: "carro-a", name: "Carro A", image: ["a.jpg", { url: "b.jpg" }] },
   ] }) + "</script>";
   assert.deepEqual(parseAuditVehicle(html, base).photos, ["a.jpg", "b.jpg"]);
+  const productCar = '<script type="application/ld+json">' + JSON.stringify({
+    "@type": ["Product", "Car"],
+    sku: "carro-b",
+    name: "Carro B",
+    image: ["c.jpg"],
+  }) + "</script>";
+  assert.deepEqual(parseAuditVehicle(productCar, base).photos, ["c.jpg"]);
   assert.throws(() => parseAuditVehicle("<html></html>", base), /sem JSON-LD/);
 });
 
