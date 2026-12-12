@@ -620,32 +620,43 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
           </legend>
 
           <div className="space-y-2">
-            <p className="text-xs font-medium text-muted">
+            <p
+              id="repasse-buyer-profile-label"
+              className="text-xs font-medium text-muted"
+            >
               Perfil do comprador (define a cláusula jurídica do contrato):
             </p>
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div
+              role="radiogroup"
+              aria-labelledby="repasse-buyer-profile-label"
+              className="grid gap-2.5 sm:grid-cols-2"
+            >
               {REPASSE_BUYER_PROFILES.map((profile) => {
                 const selected = buyerProfile === profile.id;
                 return (
-                  <button
+                  <label
                     key={profile.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setBuyerProfile(profile.id)}
-                    className={`border p-3 text-left transition ${
+                    className={`block cursor-pointer border p-3 text-left transition focus-within:outline-none focus-within:ring-2 focus-within:ring-brand/80 ${
                       selected
                         ? "border-brand bg-brand/15 text-cream"
                         : "border-white/15 bg-ink/50 text-cream/80 hover:border-white/35"
                     }`}
                   >
+                    <input
+                      type="radio"
+                      name="repasseBuyerProfile"
+                      value={profile.id}
+                      checked={selected}
+                      onChange={() => setBuyerProfile(profile.id)}
+                      className="sr-only"
+                    />
                     <span className="block font-display text-sm font-semibold">
                       {profile.label}
                     </span>
                     <span className="mt-1 block text-xs leading-relaxed text-cream/75">
                       {profile.description}
                     </span>
-                  </button>
+                  </label>
                 );
               })}
             </div>
@@ -744,17 +755,25 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
 
           <div className="grid gap-3 sm:grid-cols-3">
             <label className="block space-y-1 text-xs font-medium text-muted">
-              {buyerProfile === "lojista" ? "CPF ou CNPJ" : "CPF"}
+              {buyerProfile === "lojista" ? "CNPJ *" : "CPF *"}
               <input
                 name="repasseCustomerCpf"
                 inputMode="numeric"
+                required
                 value={cpf}
                 onChange={(e) => setCpf(formatCpfOrCnpjBR(e.target.value))}
                 placeholder={
-                  buyerProfile === "lojista" ? "CPF ou CNPJ" : "000.000.000-00"
+                  buyerProfile === "lojista"
+                    ? "00.000.000/0001-00"
+                    : "000.000.000-00"
                 }
                 className={inputClass}
               />
+              <span className="block text-[11px] font-normal text-muted">
+                {buyerProfile === "lojista"
+                  ? "Obrigatório CNPJ válido (14 dígitos) para perfil lojista."
+                  : "Obrigatório CPF válido (11 dígitos) no contrato de repasse."}
+              </span>
             </label>
             <label className="block space-y-1 text-xs font-medium text-muted">
               {buyerProfile === "lojista" ? "RG / Inscrição Estadual" : "RG"}

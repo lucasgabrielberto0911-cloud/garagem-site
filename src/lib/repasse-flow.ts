@@ -123,19 +123,37 @@ export function parseRepasseFlowInput(
   }
 
   const cpfDigits = digitsOnly(input.cpf);
-  if (cpfDigits) {
-    const validDoc =
-      buyerProfile === "lojista"
-        ? isValidCpf(cpfDigits) || isValidCnpj(cpfDigits)
-        : isValidCpf(cpfDigits);
-    if (!validDoc) {
+  if (buyerProfile === "lojista") {
+    if (!cpfDigits) {
       return {
         ok: false,
         field: "cpf",
         message:
-          buyerProfile === "lojista"
-            ? "CPF/CNPJ inválido. Informe 11 dígitos (CPF), 14 dígitos (CNPJ) ou deixe em branco."
-            : "CPF inválido. Confira os 11 dígitos ou deixe em branco.",
+          "Informe um CNPJ válido (14 dígitos) para finalizar no perfil lojista/revendedor. Sem CNPJ, use o perfil Consumidor final.",
+      };
+    }
+    if (!isValidCnpj(cpfDigits)) {
+      return {
+        ok: false,
+        field: "cpf",
+        message:
+          "CNPJ inválido. Para o perfil lojista/revendedor é obrigatório informar um CNPJ válido (14 dígitos); se for pessoa física, use o perfil Consumidor final.",
+      };
+    }
+  } else {
+    if (!cpfDigits) {
+      return {
+        ok: false,
+        field: "cpf",
+        message:
+          "Informe um CPF válido (11 dígitos) do comprador para emitir o contrato de repasse.",
+      };
+    }
+    if (!isValidCpf(cpfDigits)) {
+      return {
+        ok: false,
+        field: "cpf",
+        message: "CPF inválido. Confira os 11 dígitos do comprador.",
       };
     }
   }
@@ -193,5 +211,66 @@ export function parseRepasseFlowInput(
       earlyRelease: earlyCheck.value,
       expectedUpdatedAt: String(input.expectedUpdatedAt ?? "").trim(),
     },
+  };
+}
+
+/**
+ * Exige token otimista `expectedUpdatedAt` não vazio e igual ao `updatedAt` atual da venda
+ * para operações mutantes de repasse (update, reissue e delete).
+ */
+export function hasMatchingRepasseUpdatedAt(
+  expectedUpdatedAt: string | null | undefined,
+  currentUpdatedAt: Date,
+): boolean {
+  const expected = String(expectedUpdatedAt ?? "").trim();
+  if (!expected) return false;
+  return expected === currentUpdatedAt.toISOString();
+}
+
+export type RepassePromissoryCleanupClient = {
+  promissoryNote: {
+    findFirst: (args: {
+      where: { saleId: string; status: string };
+      select: { id: true };
+    }) => Promise<{ id: string } | null>;
+    updateMany: (args: {
+      where: { saleId: string; status: string | { not: string } };
+      data: { saleId: null; status?: string };
+    }) => Promise<{ count: number }>;
+  };
+};
+
+/**
+ * Prepara as notas promissórias ligadas a um repasse antes da exclusão da venda:
+ * 1. Bloqueia a exclusão se houver nota já paga (`PROMISSORY_PAID_LOCK`).
+ * 2. Volta notas `vinculada` para `emitida` com `saleId = null`.
+ * 3. Desvincula explicitamente quaisquer outras notas ligadas à venda (ex.: `cancelada`),
+ *    zerando `saleId` sem alterar o status histórico nem depender só do `ON DELETE SET NULL`.
+ */
+export async function detachRepassePromissoriesForDelete(
+  tx: RepassePromissoryCleanupClient,
+  saleId: string,
+): Promise<{ releasedLinked: number; detachedOthers: number }> {
+  const paidPromissory = await tx.promissoryNote.findFirst({
+    where: { saleId, status: "paga" },
+    select: { id: true },
+  });
+  if (paidPromissory) {
+    throw new Error("PROMISSORY_PAID_LOCK");
+  }
+
+  const released = await tx.promissoryNote.updateMany({
+    where: { saleId, status: "vinculada" },
+    data: { saleId: null, status: "emitida" },
+  });
+
+  const detached = await tx.promissoryNote.updateMany({
+    where: { saleId, status: { not: "paga" } },
+    data: { saleId: null },
+  });
+
+  return {
+    releasedLinked: released.count,
+    detachedOthers: detached.count,
   };
 }

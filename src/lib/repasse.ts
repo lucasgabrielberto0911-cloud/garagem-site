@@ -8,6 +8,9 @@ import { isValidPlate, normalizePlate, resolvePlateEnd } from "@/lib/format";
  */
 export const REPASSE_STATUS = "repasse" as const;
 
+export const REPASSE_ADMIN_BLOCK_MESSAGE =
+  "Este veículo é de repasse. Use a aba Repasse (/admin/repasse) para consultar, editar ou excluir.";
+
 export const REPASSE_CONTRACT_KIND = "contrato-repasse" as const;
 export const REPASSE_RECEIPT_KIND = "recibo-repasse" as const;
 export const REPASSE_DOCUMENT_KINDS = [
@@ -28,14 +31,14 @@ export const REPASSE_BUYER_PROFILES: ReadonlyArray<{
     label: "Consumidor final (pessoa física)",
     shortLabel: "Consumidor final",
     description:
-      "Sem garantia contratual, com ciência do estado, vistoria prévia e preço abaixo de mercado, preservando apenas direitos legais irrenunciáveis (CDC).",
+      "Exige CPF válido. Sem garantia contratual, com ciência do estado, oportunidade de vistoria e preço abaixo de mercado, preservando apenas a garantia legal irrenunciável do CDC para vícios ocultos.",
   },
   {
     id: "lojista",
     label: "Empresa / revendedor (lojista)",
     shortLabel: "Lojista / revendedor",
     description:
-      "Negócio empresarial/civil entre revendedores, venda no estado e sem garantia, regido pelo Código Civil (arts. 441 a 446), sem incidência do CDC.",
+      "Exige CNPJ válido. Negócio empresarial/civil entre revendedores, venda no estado e sem garantia, regido pelo Código Civil (arts. 441 a 446), sem incidência do CDC.",
   },
 ];
 

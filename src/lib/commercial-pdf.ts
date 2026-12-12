@@ -282,7 +282,13 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       });
     };
 
-    const buyerDocLabel = isRepasseContract && buyerProfile === "lojista" ? "CPF/CNPJ" : "CPF";
+    const buyerDocDigits = String(data.cpf ?? "").replace(/\D/g, "");
+    const buyerDocLabel =
+      isRepasseContract && buyerProfile === "lojista"
+        ? buyerDocDigits.length === 11
+          ? "CPF/CNPJ"
+          : "CNPJ"
+        : "CPF";
     const buyerProfileSubtitle =
       buyerProfile === "lojista"
         ? "Venda de repasse entre empresas/revendedores (Código Civil) · Sem garantia contratual · Preço abaixo do valor de mercado"
@@ -403,11 +409,11 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
     ]);
     if (isRepasseContract) {
       const conditionText = clean(data.vehicleCondition ?? "").trim();
-      clause("Cláusula 6ª — Do estado de conservação, ciência e vistoria prévia", [
+      clause("Cláusula 6ª — Do estado de conservação, ciência e oportunidade de vistoria", [
         ...(conditionText
           ? [`Estado de conservação descrito e ciente pelas partes: ${conditionText}`]
           : ["As partes registram que o veículo é entregue no estado de conservação em que se encontra, compatível com sua idade, quilometragem e negociação de repasse."]),
-        "O(A) COMPRADOR(A) declara que vistoriou pessoalmente o veículo, verificou sua documentação e características e teve plena oportunidade prévia de examiná-lo e de submetê-lo à avaliação de mecânico, funileiro ou perito/vistoria cautelar de sua confiança antes da assinatura deste instrumento.",
+        "O(A) COMPRADOR(A) teve plena oportunidade de vistoriar o veículo, verificar sua documentação e características e de levá-lo a mecânico, funileiro ou perito/vistoria cautelar de sua confiança antes da assinatura deste instrumento, declarando ciência do estado descrito.",
         "O(A) COMPRADOR(A) declara ciência expressa de que o preço ajustado encontra-se abaixo do valor médio de mercado em razão de tratar-se de venda de repasse, aceitando o veículo no estado de conservação em que se encontra, inclusive quanto a vícios aparentes, detalhes estéticos, itens de desgaste natural, revisões pendentes e demais observações descritas neste contrato.",
       ]);
       if (buyerProfile === "lojista") {
@@ -419,7 +425,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       } else {
         clause("Cláusula 7ª — Da ausência de garantia contratual", [
           "Por tratar-se de venda de repasse de veículo usado por preço abaixo do valor de mercado, a VENDEDORA não oferece garantia contratual (art. 50 da Lei nº 8.078/1990), não concedendo garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, ar-condicionado, lataria, pintura, pneus ou de qualquer outro item, nem revisões ou reparos pós-entrega.",
-          "Permanecem somente os direitos que a lei assegura de forma irrenunciável, observados a natureza de bem usado negociado em regime de repasse, o preço abaixo do valor de mercado, a idade, a quilometragem e o estado de conservação expressamente descrito e aceito pelo(a) COMPRADOR(A), não caracterizando vício o desgaste natural de peças pelo uso, avarias aparentes ou informadas neste contrato, revisões periódicas, modificações feitas por terceiros, acidentes, falta de manutenção ou mau uso após a entrega.",
+          "Permanece apenas a garantia legal que o Código de Defesa do Consumidor (Lei nº 8.078/1990) assegura de forma irrenunciável para vícios ocultos não aparentes nem informados, observados a natureza de bem usado negociado em regime de repasse, o preço abaixo do valor de mercado, a idade, a quilometragem e o estado de conservação descrito neste contrato, ressalvados o desgaste natural de peças pelo uso, avarias aparentes ou informadas, itens de desgaste, revisões periódicas, modificações feitas por terceiros, acidentes, falta de manutenção ou mau uso após a entrega.",
         ]);
       }
     } else {
@@ -577,7 +583,13 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
 
     section("Declaração");
     const vehicleLine = [fit(data.vehicle, regular, 11, 240, 1), data.yearModel ? `ano ${data.year && data.year !== data.yearModel ? `${data.year}/${data.yearModel}` : data.yearModel}` : "", data.color ? `cor ${data.color}` : "", data.plate ? `placa ${data.plate}` : ""].filter(Boolean).join(", ");
-    const receiptDocLabel = isRepasseReceipt && buyerProfile === "lojista" ? "CPF/CNPJ" : "CPF";
+    const receiptDocDigits = String(data.cpf ?? "").replace(/\D/g, "");
+    const receiptDocLabel =
+      isRepasseReceipt && buyerProfile === "lojista"
+        ? receiptDocDigits.length === 11
+          ? "CPF/CNPJ"
+          : "CNPJ"
+        : "CPF";
     paragraph(
       isRepasseReceipt
         ? `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, ${receiptDocLabel} ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal da compra em regime de REPASSE (sem garantia contratual, no estado em que se encontra) do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`
