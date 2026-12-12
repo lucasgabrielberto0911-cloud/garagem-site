@@ -285,3 +285,48 @@ test("recibo e proposta não desenham o carimbo da loja", async () => {
     assert.ok(!fullText.includes("Insc. Est.:"), `${kind} não deve conter Insc. Est.:`);
   }
 });
+
+test("contrato e recibo desenham a placa informada na venda em vez de linha em branco ou Não informada", async () => {
+  const captureText = async (kind: "contrato" | "recibo", plate: string) => {
+    const drawn: string[] = [];
+    const origText = PDFPage.prototype.drawText;
+    PDFPage.prototype.drawText = function (text, options) {
+      drawn.push(text);
+      return origText.call(this, text, options);
+    };
+    try {
+      await commercialPdf(
+        kind,
+        {
+          ...base,
+          vehicle: "Chevrolet Onix",
+          color: "Prata",
+          chassis: "9BWZZZ377VT004251",
+          renavam: "12345678901",
+          plate,
+          amount: kind === "recibo" ? 5000 : 65000,
+          total: 65000,
+          payment: kind === "recibo" ? "Sinal" : "À vista/PIX",
+          payments: [{ method: kind === "recibo" ? "sinal" : "pix", amount: kind === "recibo" ? 5000 : 65000 }],
+        },
+        `id-placa-${kind}`,
+        7,
+      );
+    } finally {
+      PDFPage.prototype.drawText = origText;
+    }
+    return drawn;
+  };
+
+  const contractWithPlate = await captureText("contrato", "ABC1D23");
+  assert.ok(contractWithPlate.includes("ABC1D23"), "contrato deve exibir placa ABC1D23");
+  assert.ok(!contractWithPlate.includes("__________"), "contrato preenchido não deve desenhar placa em branco");
+
+  const contractBlank = await captureText("contrato", "");
+  assert.ok(contractBlank.includes("__________"), "contrato sem placa no snapshot mantém linha em branco");
+
+  const receiptWithPlate = await captureText("recibo", "ABC1234");
+  assert.ok(receiptWithPlate.includes("ABC1234"), "recibo deve exibir placa na tabela");
+  assert.ok(receiptWithPlate.join(" ").includes("placa ABC1234"), "recibo deve exibir placa na declaração");
+  assert.ok(!receiptWithPlate.includes("Não informada"), "recibo com placa não deve exibir Não informada");
+});

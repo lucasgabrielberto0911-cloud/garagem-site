@@ -24,7 +24,7 @@ test("rascunho permite valores, vendedor, condições, financiamento e carta de 
   };
   assert.deepEqual(saleDraftFields(source), {
     vehicleId: null, customerId: null,
-    stage: 2, total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
+    stage: 2, plate: "", total: "80.000,00", seller: "Lucas", commission: "500,00", signal: true, includeProposal: true,
     conditions: "Carta contemplada liberada em 14 dias.\nTapetes inclusos.",
     payments: [
       { method: "financiamento", amount: 10000, installments: 12, installmentAmount: 980.5, bank: "Santander" },
@@ -175,10 +175,59 @@ test("restoreSaleDraftState restaura veículo, cliente e vendedor via resolveEnt
     expectedDate: "2026-12-24",
   });
   assert.deepEqual(restored.ids, {
+    plate: "",
     chassis: "9BWZZZ377VT004251",
     renavam: "12345678901",
     rg: "MG-12.345.678",
   });
+});
+
+test("restoreSaleDraftState preserva placa digitada só quando o veículo restaurado não tem placa cadastrada", async () => {
+  const saved = saleDraftFields({
+    vehicleId: "veh-sem-placa",
+    customerId: "cust-1",
+    stage: 2,
+    plate: "abc-1d23",
+  });
+  assert.equal(saved.plate, "ABC1D23");
+
+  const withoutPlate = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({
+      vehicle: { id: "veh-sem-placa", plate: null, chassis: null, renavam: null },
+      customer: null,
+    }),
+  });
+  assert.equal(withoutPlate.ids.plate, "ABC1D23");
+  assert.equal(withoutPlate.stage, 2);
+
+  const nowHasPlate = await restoreSaleDraftState(saved, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({
+      vehicle: { id: "veh-sem-placa", plate: "XYZ9K88", chassis: null, renavam: null },
+      customer: null,
+    }),
+  });
+  assert.equal(nowHasPlate.ids.plate, "");
+  assert.equal(nowHasPlate.stage, 2);
+
+  const savedWithoutPlate = saleDraftFields({
+    vehicleId: "veh-sem-placa",
+    customerId: "cust-1",
+    stage: 2,
+    plate: "",
+  });
+  const missingPlateBackToZero = await restoreSaleDraftState(savedWithoutPlate, {
+    initialVehicle: null,
+    initialCustomer: { id: "cust-1", rg: "" },
+    resolveEntities: async () => ({
+      vehicle: { id: "veh-sem-placa", plate: null, chassis: null, renavam: null },
+      customer: null,
+    }),
+  });
+  assert.equal(missingPlateBackToZero.stage, 0);
 });
 
 test("restoreSaleDraftState propaga erro quando resolveEntities falha (sem zerar nem marcar salvo)", async () => {

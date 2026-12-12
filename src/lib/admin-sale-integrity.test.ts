@@ -10,6 +10,7 @@ const vehicle = (id = vehicleId) => ({
   fuel: "Flex", transmission: "Manual", color: "Preto", locationCity: "linhares",
   status: "vendido", historical: false, featured: false,
   updatedAt: date, createdAt: date, description: "Veículo de teste", accessories: [],
+  plate: "XYZ9K88" as string | null, plateEnd: "8" as string | null,
   chassis: null, renavam: null, costs: [],
 });
 type Sale = { id: string; vehicleId: string; salePrice: number; customerId: string | null };
@@ -22,7 +23,7 @@ function fixture() {
     documents: [] as { id?: string; vehicleId?: string; createdAt?: Date; kind: string; snapshot: Record<string, unknown> }[],
     calls: [] as string[], writes: [] as { model: string; args: unknown }[], cache: [] as unknown[],
     onLock: () => {},
-    customer: { id: "cliente", name: "Cliente de teste", phone: "27999991234", chassis: null, renavam: null, rg: null },
+    customer: { id: "cliente", name: "Cliente de teste", phone: "27999991234", cpf: null, address: null, chassis: null, renavam: null, rg: null },
   };
   const write = (model: string, result: unknown = { count: 1 }) => async (args: unknown) => {
     data.writes.push({ model, args });
@@ -56,12 +57,28 @@ function fixture() {
         data.calls.push("sale");
         return data.sales.find(row => where.vehicleId.in.includes(row.vehicleId)) ?? null;
       },
+      create: async (args: { data: Record<string, unknown> }) => {
+        data.writes.push({ model: "sale", args });
+        return { id: "venda-nova", saleDate: date, ...args.data };
+      },
     },
     vehicleReservation: {
       findFirst: async () => { data.calls.push("reservation"); return data.reservation; },
       updateMany: write("reservation"),
     },
-    customer: { findUnique: async () => data.customer },
+    customer: {
+      findUnique: async () => data.customer,
+      findFirst: async () => null,
+      update: async (args: { where: { id: string }; data: Record<string, unknown> }) => {
+        data.writes.push({ model: "customer", args });
+        return { ...data.customer, ...args.data };
+      },
+    },
+    afterSaleTask: {
+      createMany: write("afterSaleTask"),
+      updateMany: write("afterSaleTask"),
+      deleteMany: write("afterSaleTask"),
+    },
     photo: { findMany: async () => [] },
     vehiclePriceHistory: { count: async () => 1 },
     adminAudit: { create: write("audit") },
@@ -104,7 +121,7 @@ function fixture() {
         }
         return matched[0].doc;
       },
-      create: write("document", { id: "documento", number: 1 }),
+      create: write("document", { id: "documento", number: 1, createdAt: date }),
     },
     $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(client),
   };
@@ -130,10 +147,12 @@ loader._load = function (id, parent, isMain) {
 };
 let actions: typeof import("../app/admin/veiculos/actions");
 let commercial: typeof import("../app/admin/veiculos/commercial-actions");
+let vendas: typeof import("../app/admin/vendas/actions");
 let sell: typeof import("../app/api/admin/vehicles/[id]/sell/route");
 try {
   actions = require("../app/admin/veiculos/actions.ts");
   commercial = require("../app/admin/veiculos/commercial-actions.ts");
+  vendas = require("../app/admin/vendas/actions.ts");
   sell = require("../app/api/admin/vehicles/[id]/sell/route.ts");
 } finally { loader._load = originalLoad; }
 
@@ -464,4 +483,97 @@ test("venda completa mantém bloqueio de sinal já existente", async () => {
   state.reservation = { id: "reserva", deposit: 1000, status: "ativa", customerId: "cliente", customer: state.customer };
   assert.equal((await patch({ buyerName: "Cliente de teste", buyerPhone: "27999991234", salePrice: 50000, paymentMethod: "Pix" })).status, 409);
   untouched();
+});
+
+test("saveCommercial (reemissão de contrato): exige placa se veículo não tiver, grava no cadastro e nunca sobrescreve placa existente", async () => {
+  addSale(50000);
+  state.vehicles[0].plate = null;
+  state.vehicles[0].plateEnd = null;
+
+  const missing = await commercial.saveCommercial(vehicleId, documentForm("50.000,00"));
+  assert.equal(missing.ok, false);
+  assert.match(missing.message, /placa do veículo/i);
+  untouched();
+
+  const invalidForm = documentForm("50.000,00");
+  invalidForm.set("plate", "ABC1D234");
+  const invalid = await commercial.saveCommercial(vehicleId, invalidForm);
+  assert.equal(invalid.ok, false);
+  assert.match(invalid.message, /Placa do veículo inválida/i);
+  untouched();
+
+  const okForm = documentForm("50.000,00");
+  okForm.set("plate", "abc-1d23");
+  const created = await commercial.saveCommercial(vehicleId, okForm);
+  assert.equal(created.ok, true, created.message);
+  const docWrite = state.writes.find((w) => w.model === "document")!.args as { data: { snapshot: { plate: string } } };
+  assert.equal(docWrite.data.snapshot.plate, "ABC1D23");
+  const vehicleWrite = state.writes.find((w) => w.model === "vehicle")!.args as { data: { plate?: string; plateEnd?: string } };
+  assert.equal(vehicleWrite.data.plate, "ABC1D23");
+  assert.equal(vehicleWrite.data.plateEnd, "3");
+
+  // Recibo continua funcionando mesmo quando o veículo não tem placa cadastrada.
+  state.writes.length = 0;
+  const receiptRes = await commercial.saveCommercial(vehicleId, documentForm("1.000,00", "recibo"));
+  assert.equal(receiptRes.ok, true, receiptRes.message);
+
+  // Quando o veículo já tem placa cadastrada, nunca sobrescreve mesmo se o form enviar outra placa.
+  state.writes.length = 0;
+  state.vehicles[0].plate = "XYZ9K88";
+  const overwriteAttempt = documentForm("50.000,00");
+  overwriteAttempt.set("plate", "ABC1234");
+  const preserved = await commercial.saveCommercial(vehicleId, overwriteAttempt);
+  assert.equal(preserved.ok, true, preserved.message);
+  const preservedDoc = state.writes.find((w) => w.model === "document")!.args as { data: { snapshot: { plate: string } } };
+  assert.equal(preservedDoc.data.snapshot.plate, "XYZ9K88");
+  assert.equal(state.writes.some((w) => w.model === "vehicle"), false);
+});
+
+test("finalizeSaleFlow: exige placa quando veículo está sem placa, grava no cadastro/contrato/recibo e não sobrescreve placa existente", async () => {
+  state.vehicles[0].status = "disponivel";
+  state.vehicles[0].plate = null;
+  state.vehicles[0].plateEnd = null;
+
+  const basePayload = {
+    vehicleId,
+    customerId: "cliente",
+    customerName: "Cliente de teste",
+    customerPhone: "27999991234",
+    total: 50000,
+    signal: true,
+    payments: [
+      { method: "sinal", amount: 5000 },
+      { method: "pix", amount: 45000 },
+    ],
+  };
+
+  const missing = await vendas.finalizeSaleFlow(JSON.stringify(basePayload));
+  assert.equal(missing.ok, false);
+  assert.match(missing.message, /placa do veículo/i);
+  untouched();
+
+  const created = await vendas.finalizeSaleFlow(JSON.stringify({ ...basePayload, plate: "abc-1d23" }));
+  assert.equal(created.ok, true, created.message);
+  const docWrites = state.writes.filter((w) => w.model === "document").map((w) => w.args as { data: { kind: string; snapshot: { plate: string } } });
+  const receiptDoc = docWrites.find((d) => d.data.kind === "recibo");
+  const contractDoc = docWrites.find((d) => d.data.kind === "contrato");
+  assert.equal(receiptDoc?.data.snapshot.plate, "ABC1D23");
+  assert.equal(contractDoc?.data.snapshot.plate, "ABC1D23");
+  const vehicleWrite = state.writes.find((w) => w.model === "vehicle")!.args as { data: { plate?: string; plateEnd?: string } };
+  assert.equal(vehicleWrite.data.plate, "ABC1D23");
+  assert.equal(vehicleWrite.data.plateEnd, "3");
+
+  // Quando o veículo já tem placa cadastrada, preserva-a e não sobrescreve.
+  state.writes.length = 0;
+  state.vehicles[0].status = "disponivel";
+  state.vehicles[0].plate = "XYZ9K88";
+  state.vehicles[0].plateEnd = "8";
+  const preserved = await vendas.finalizeSaleFlow(JSON.stringify({ ...basePayload, plate: "ABC1234" }));
+  assert.equal(preserved.ok, true, preserved.message);
+  const preservedDocs = state.writes.filter((w) => w.model === "document").map((w) => w.args as { data: { kind: string; snapshot: { plate: string } } });
+  assert.equal(preservedDocs.find((d) => d.data.kind === "contrato")?.data.snapshot.plate, "XYZ9K88");
+  assert.equal(preservedDocs.find((d) => d.data.kind === "recibo")?.data.snapshot.plate, "XYZ9K88");
+  const preservedVehicleWrite = state.writes.find((w) => w.model === "vehicle")!.args as { data: Record<string, unknown> };
+  assert.equal("plate" in preservedVehicleWrite.data, false);
+  assert.equal("plateEnd" in preservedVehicleWrite.data, false);
 });

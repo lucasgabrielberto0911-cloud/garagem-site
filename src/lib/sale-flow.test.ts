@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseSaleFlowInput, resolveBuyer, resolveSignal } from "./sale-flow";
+import { parseSaleFlowInput, resolveBuyer, resolveSaleVehiclePlate, resolveSignal } from "./sale-flow";
 
 const base = {
   vehicleId: "v1", total: 50000, payments: [{ method: "pix", amount: 50000 }],
@@ -78,6 +78,55 @@ test("comprador, comissão, CPF e identificadores", () => {
   assert.equal(message(parse({ renavam: "12" })), "RENAVAM deve ter 11 dígitos.");
   assert.equal(message(parse({ chassis: "ABC" })), "Chassi deve ter 17 caracteres (letras e números).");
   assert.equal(message(parse({ rg: "x".repeat(21) })), "RG deve ter até 20 caracteres.");
+  assert.match(message(parse({ plate: "ABC1D234" })), /Placa do veículo inválida/);
+  assert.match(message(parse({ plate: "1234567" })), /Placa do veículo inválida/);
+  const mercosul = parse({ plate: " abc-1d23 " });
+  assert.ok(mercosul.ok);
+  assert.equal(mercosul.value.plate, "ABC1D23");
+  const antigo = parse({ plate: "abc-1234" });
+  assert.ok(antigo.ok);
+  assert.equal(antigo.value.plate, "ABC1234");
+});
+
+test("resolveSaleVehiclePlate: não sobrescreve placa existente, normaliza quando vazia e exige quando obrigatória", () => {
+  assert.deepEqual(resolveSaleVehiclePlate("XYZ9K88", "ABC1D23"), {
+    ok: true,
+    plate: "XYZ9K88",
+    shouldSaveOnVehicle: false,
+    plateEnd: null,
+  });
+  assert.deepEqual(resolveSaleVehiclePlate("XYZ9K88", "invalida"), {
+    ok: true,
+    plate: "XYZ9K88",
+    shouldSaveOnVehicle: false,
+    plateEnd: null,
+  });
+  assert.deepEqual(resolveSaleVehiclePlate(null, " abc-1d23 "), {
+    ok: true,
+    plate: "ABC1D23",
+    shouldSaveOnVehicle: true,
+    plateEnd: "3",
+  });
+  assert.deepEqual(resolveSaleVehiclePlate("", "abc-1234"), {
+    ok: true,
+    plate: "ABC1234",
+    shouldSaveOnVehicle: true,
+    plateEnd: "4",
+  });
+  const missing = resolveSaleVehiclePlate(null, "");
+  assert.equal(missing.ok, false);
+  if (!missing.ok) assert.equal(missing.code, "PLATE_REQUIRED");
+
+  const invalid = resolveSaleVehiclePlate(null, "ABC1D234");
+  assert.equal(invalid.ok, false);
+  if (!invalid.ok) assert.equal(invalid.code, "PLATE_INVALID");
+
+  assert.deepEqual(resolveSaleVehiclePlate(null, "", { required: false }), {
+    ok: true,
+    plate: "",
+    shouldSaveOnVehicle: false,
+    plateEnd: null,
+  });
 });
 
 test("comissão ausente vira null", () => {
