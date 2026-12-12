@@ -16,6 +16,7 @@ import type { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { isValidCpf, isValidPlate, normalizePlate } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import { privateMasterRefForPublicUrl, privatePreviousRefForPublicUrl } from "@/lib/photo-master";
 import { deleteUnusedAdminFiles } from "@/lib/admin-file-references";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
@@ -197,11 +198,11 @@ export async function getSaleContractContext(
         select: { id: true, name: true, phone: true, cpf: true, rg: true, address: true },
       },
       vehicle: {
-        select: { id: true, historical: true, plate: true, chassis: true, renavam: true },
+        select: { id: true, status: true, historical: true, plate: true, chassis: true, renavam: true },
       },
     },
   });
-  if (!sale || sale.vehicle.historical) return null;
+  if (!sale || sale.vehicle.historical || isRepasseVehicle(sale.vehicle)) return null;
   const [signalProtection, docs, documentsTotal, saleLatestContract, linkedDbNotes] =
     await Promise.all([
       findSaleSignalProtection(prisma, {
@@ -1123,9 +1124,12 @@ export async function updateSale(formData: FormData): Promise<SaleActionState> {
 
   const existing = await prisma.sale.findUnique({
     where: { id: saleId },
-    include: { vehicle: { select: { id: true, historical: true } } },
+    include: { vehicle: { select: { id: true, status: true, historical: true } } },
   });
   if (!existing) return { ok: false, message: "Venda não encontrada." };
+  if (isRepasseVehicle(existing.vehicle)) {
+    return { ok: false, message: "Este registro é um repasse. Edite-o na aba Repasse." };
+  }
 
   if (existing.vehicle.historical !== isHistorical) {
     return {
@@ -1549,9 +1553,12 @@ export async function deleteSale(
 
   const sale = await prisma.sale.findUnique({
     where: { id },
-    include: { vehicle: { select: { id: true, historical: true } } },
+    include: { vehicle: { select: { id: true, status: true, historical: true } } },
   });
   if (!sale) return { ok: false, message: "Venda não encontrada." };
+  if (isRepasseVehicle(sale.vehicle)) {
+    return { ok: false, message: "Este registro é um repasse. Gerencie-o na aba Repasse." };
+  }
   if (expectedUpdatedAt !== sale.updatedAt.toISOString())
     return {
       ok: false,

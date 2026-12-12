@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth";
 import { recordAdminAudit } from "@/lib/admin-audit";
 import { scheduleAfterSale } from "@/lib/after-sale";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
 import { parseAdminSellInput } from "@/lib/admin-sell";
 import { resolveBuyer } from "@/lib/sale-flow";
@@ -52,7 +53,7 @@ export async function PATCH(
         select: { id: true, status: true, historical: true },
       });
       if (!vehicle) throw new Error("VEHICLE_NOT_FOUND");
-      if (vehicle.historical || vehicle.status === "vendido") {
+      if (vehicle.historical || vehicle.status === "vendido" || isRepasseVehicle(vehicle)) {
         throw new Error("VEHICLE_UNAVAILABLE");
       }
       if (await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } })) {

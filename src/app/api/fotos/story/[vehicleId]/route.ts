@@ -5,6 +5,7 @@ import {
   vehiclePhotoStoragePath,
 } from "@/lib/photo-archive-download";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/public-stock";
 import { isPublicPhotoSource } from "@/lib/public-photo-source";
 import { extractVehicleIdFromParam } from "@/lib/vehicle-slug";
 
@@ -42,7 +43,7 @@ export async function GET(
   }
 
   const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, historical: false },
+    where: { id: vehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
     select: {
       photos: {
         orderBy: { order: "asc" },

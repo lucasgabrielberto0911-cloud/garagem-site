@@ -13,6 +13,7 @@ import type { ContractPaymentItem } from "@/lib/admin-commercial";
 import { editListingGapLine } from "@/lib/stock-quality";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import {
   mergeCommercialDocumentsWithSaleContract,
   shouldRenderSoldVehicleView,
@@ -115,6 +116,9 @@ export default async function EditVehiclePage({
 
   if (!vehicle) {
     notFound();
+  }
+  if (isRepasseVehicle(vehicle)) {
+    redirect("/admin/repasse");
   }
 
   if (view === "venda") {
