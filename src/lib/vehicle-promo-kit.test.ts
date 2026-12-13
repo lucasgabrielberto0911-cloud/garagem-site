@@ -198,15 +198,16 @@ test("resolvePromoTransmission e sanitizePromoText: câmbio só Manual ou Autom�
   assert.doesNotMatch(cleaned, /cv\b|marchas?|consignad/i);
 });
 
-test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares #vitoria #aracruz, sem parcela, sem dados sensíveis e sem preço quando vendido", () => {
-  const text = buildInstagramPromo({
+test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da ficha, @suagaragem1, sem parcela, sem dados sensíveis e sem preço quando vendido", () => {
+  const hrvVehicle: PromoVehicle = {
     ...mockVehicle,
     model: "HR-V",
     version: "EXL 1.8 140cv 7 marchas CVT",
     transmission: "CVT",
     consigned: true,
-    accessories: ["Bancos em couro", "Placa RBA1E23", "Multimídia"],
-  });
+    accessories: ["Bancos em couro", "Placa RBA1E23", "CPF 123.456.789-00", "Multimídia"],
+  };
+  const text = buildInstagramPromo(hrvVehicle);
 
   assert.match(text, /Toyota HR-V EXL 1\.8 — 2021\/2022/);
   assert.match(text, /💰 R\$\s*119\.900 à vista/);
@@ -216,14 +217,32 @@ test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares 
   assert.match(text, /Aceitamos troca e financiamos em até 60x\./);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
+  assert.ok(text.includes(site.whatsappLabel));
+  assert.ok(text.includes(site.instagram));
   assert.ok(text.includes(PROMO_DOMAIN_TEXT));
-  assert.match(text, /#garagem #hrv #linhares #vitoria #aracruz/);
+  assert.match(
+    text,
+    /https:\/\/www\.suagaragem\.net\/estoque\/toyota-hr-v-exl-1-8-140cv-7-marchas-cvt-2022-cmshv22g9000fl204fk6qz9l2/,
+  );
 
-  // Regras proibidas
-  assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890/);
-  assert.doesNotMatch(text, /140cv|7 marchas|consignad/i);
+  const hashtags = text.match(/#[a-z0-9]+/g) ?? [];
+  assert.ok(hashtags.length > 0 && hashtags.length <= 5, `Esperado até 5 hashtags, obteve ${hashtags.length}: ${hashtags.join(" ")}`);
+  assert.deepEqual(hashtags, [
+    "#garagem",
+    "#hrv",
+    "#toyota",
+    "#linhares",
+    "#seminovos",
+  ]);
+
+  // Regras proibidas (o slug canônico vem de vehiclePath(vehicle), então cv/marchas só é conferido fora da URL)
+  const textWithoutUrl = text.replace(/https?:\/\/\S+/g, "");
+  assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|123\.456\.789-00|\bCPF\b/);
+  assert.doesNotMatch(textWithoutUrl, /140cv|7 marchas/i);
+  assert.doesNotMatch(text, /consignad/i);
   assert.doesNotMatch(text, /parcela|entrada\s*\+/i);
   assert.doesNotMatch(text, /Sua Garagem/);
+  assert.doesNotMatch(text, /Lagoa Santa|\(31\)|24x|\/veiculo\//i);
   assert.doesNotMatch(
     text,
     /loja digital|loja física|pontos de venda|atendimento com hora marcada/i,
@@ -235,7 +254,7 @@ test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares 
   assert.doesNotMatch(soldText, /119\.900/);
 });
 
-test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automático, atendimento regional e respeita vendido e consignado", () => {
+test("buildWhatsAppPromo: inclui link canônico da ficha, @suagaragem1, câmbio Manual/Automático, atendimento regional e respeita vendido e consignado", () => {
   const text = buildWhatsAppPromo({
     ...mockVehicle,
     consigned: true,
@@ -250,11 +269,14 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automá
   assert.match(text, /Aceitamos troca · Financiamos em até 60x/);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
+  assert.ok(text.includes(site.whatsappLabel));
+  assert.ok(text.includes(site.instagram));
   assert.match(
     text,
     /https:\/\/www\.suagaragem\.net\/estoque\/toyota-corolla-xei-2-0-2022-cmshv22g9000fl204fk6qz9l2/,
   );
   assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|consignad/i);
+  assert.doesNotMatch(text, /Lagoa Santa|\(31\)|24x|\/veiculo\//i);
   assert.doesNotMatch(
     text,
     /loja digital|loja física|pontos de venda|atendimento com hora marcada|Sua Garagem/i,
@@ -263,6 +285,101 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automá
   const soldText = buildWhatsAppPromo({ ...mockVehicle, status: "vendido" });
   assert.match(soldText, /Veículo vendido/);
   assert.doesNotMatch(soldText, /119\.900/);
+});
+
+test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente dados reais da Garagem e bloqueia regressão de outra loja", () => {
+  const ecosportAvailable: PromoVehicle = {
+    id: "cmficticioecosport0001",
+    brand: "Ford",
+    model: "EcoSport",
+    version: "FreeStyle 1.5",
+    year: 2019,
+    yearModel: 2020,
+    km: 68000,
+    transmission: "Automático",
+    fuel: "Flex",
+    color: "Branco",
+    price: 69900,
+    status: "disponivel",
+    consigned: false,
+    plate: "PPD9A12",
+    chassis: "9BFZB55P9L8123456",
+    renavam: "00987654321",
+    accessories: [
+      "Ar-condicionado",
+      "Direção elétrica",
+      "Central multimídia",
+      "Câmera de ré",
+    ],
+  };
+  const ecosportSold: PromoVehicle = {
+    ...ecosportAvailable,
+    status: "vendido",
+  };
+
+  for (const [label, vehicle, isSold] of [
+    ["disponível", ecosportAvailable, false],
+    ["vendido", ecosportSold, true],
+  ] as const) {
+    const ig = buildInstagramPromo(vehicle);
+    const wa = buildWhatsAppPromo(vehicle);
+
+    for (const [channel, text] of [
+      ["Instagram", ig],
+      ["WhatsApp", wa],
+    ] as const) {
+      assert.doesNotMatch(
+        text,
+        /Lagoa Santa/i,
+        `${channel} (${label}) não pode conter Lagoa Santa`,
+      );
+      assert.doesNotMatch(
+        text,
+        /\(31\)/,
+        `${channel} (${label}) não pode conter DDD (31)`,
+      );
+      assert.doesNotMatch(
+        text,
+        /24x/i,
+        `${channel} (${label}) não pode conter 24x`,
+      );
+      assert.doesNotMatch(
+        text,
+        /\/veiculo\//i,
+        `${channel} (${label}) não pode conter /veiculo/`,
+      );
+      assert.doesNotMatch(
+        text,
+        /99263|8706/,
+        `${channel} (${label}) não pode conter telefone de outra loja`,
+      );
+
+      assert.match(text, /Linhares/);
+      assert.ok(text.includes("(27) 99633-0706"));
+      assert.ok(text.includes("@suagaragem1"));
+      assert.match(
+        text,
+        /https:\/\/www\.suagaragem\.net\/estoque\/ford-ecosport-freestyle-1-5-2020-cmficticioecosport0001/,
+      );
+      assert.match(text, /60x/i);
+
+      if (isSold) {
+        assert.match(text, /Veículo vendido/);
+        assert.doesNotMatch(text, /69\.900/);
+      } else {
+        assert.match(text, /69\.900/);
+      }
+    }
+
+    const hashtags = ig.match(/#[^\s#]+/g) ?? [];
+    assert.ok(
+      hashtags.length <= 5,
+      `Legenda do Instagram (${label}) deve ter no máximo 5 hashtags, obteve ${hashtags.length}: ${hashtags.join(" ")}`,
+    );
+    for (const tag of hashtags) {
+      assert.match(tag, /^#[a-z0-9]+$/);
+    }
+  }
 });
 
 test("layout e geometria das 3 artes: FEED 1080x1350, STORY 1080x1920 e CAPA 1080x1080 com quadros 4:3, fundo desfocado sem barras pretas e safe zones", () => {
