@@ -1,0 +1,45 @@
+{
+  "modo": "demo",
+  "apiUrl": "https://www.suagaragem.net/api/painel-loja",
+  "apiToken": "",
+  "intervaloAtualizacaoSegundos": 45,
+  "telaCheia": true,
+  "minimizarAoAbrirApp": true,
+  "atalhos": [
+    {
+      "nome": "Arquivos",
+      "descricao": "Explorador de arquivos",
+      "comando": "explorer.exe",
+      "simbolo": "\uE8B7"
+    },
+    {
+      "nome": "Edge",
+      "descricao": "Microsoft Edge",
+      "comando": "msedge.exe",
+      "simbolo": "\uE774",
+      "caminhosAlternativos": [
+        "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe",
+        "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe"
+      ]
+    },
+    {
+      "nome": "WhatsApp",
+      "descricao": "WhatsApp Desktop",
+      "comando": "whatsapp:",
+      "simbolo": "\uE8BD",
+      "caminhosAlternativos": [
+        "%LOCALAPPDATA%\\WhatsApp\\WhatsApp.exe"
+      ]
+    },
+    {
+      "nome": "Telegram",
+      "descricao": "Telegram Desktop",
+      "comando": "%APPDATA%\\Telegram Desktop\\Telegram.exe",
+      "simbolo": "\uE724",
+      "caminhosAlternativos": [
+        "%LOCALAPPDATA%\\Telegram Desktop\\Telegram.exe",
+        "tg:"
+      ]
+    }
+  ]
+}
