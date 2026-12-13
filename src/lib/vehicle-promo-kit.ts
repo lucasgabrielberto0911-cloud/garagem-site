@@ -282,7 +282,7 @@ export function sanitizePromoText(raw?: string | null): string {
   return raw
     .replace(/\b(?:placa\s*:?\s*)?[A-Z]{3}-?\d[A-Z0-9]\d{2}\b/gi, " ")
     .replace(/\b(?:renavam\s*:?\s*)\d{9,11}\b/gi, " ")
-    .replace(/\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/g, " ")
+    .replace(/\b(?:cpf\s*:?\s*)?\d{3}\.\d{3}\.\d{3}-\d{2}\b/gi, " ")
     .replace(/\b\d{11}\b/g, " ")
     .replace(
       /\b(?:chassi\s*:?\s*)?(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/gi,
@@ -510,6 +510,17 @@ export function buildPromoZipFileName(vehicle: VehiclePathInput): string {
   return `kit-divulgacao-${vehicleSlug(vehicle)}.zip`;
 }
 
+const MAX_INSTAGRAM_HASHTAGS = 5;
+
+function buildPromoVehicleUrl(
+  vehicle: VehiclePathInput,
+  siteOrigin = site.url,
+): string {
+  const origin =
+    (siteOrigin || site.url).trim().replace(/\/+$/, "") || site.url;
+  return `${origin}${vehiclePath(vehicle)}`;
+}
+
 export function buildWhatsAppPromo(
   vehicle: PromoVehicle,
   siteOrigin = site.url,
@@ -527,7 +538,7 @@ export function buildWhatsAppPromo(
     vehicle.version,
     vehicle.transmission,
   );
-  const url = `${siteOrigin.replace(/\/$/, "")}${vehiclePath(vehicle)}`;
+  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
 
   const lines = [
     `🚗 *${title}*`,
@@ -541,6 +552,7 @@ export function buildWhatsAppPromo(
     `✅ Aceitamos troca · Financiamos em até 60x`,
     `📍 ${PROMO_SERVICE_AREAS_TEXT}`,
     `📲 ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}`,
+    `📸 Instagram: ${site.instagram}`,
     `🔗 Veja as fotos e a ficha completa: ${url}`,
   ];
 
@@ -565,23 +577,22 @@ export function buildInstagramPromo(
     vehicle.transmission,
   );
   const accessories = parseAccessories(vehicle.accessories).slice(0, 4);
+  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
 
   const modelTag = formatPromoTag(vehicle.model);
   const brandTag = formatPromoTag(vehicle.brand);
-  const domain =
-    siteOrigin.replace(/^https?:\/\//, "").replace(/\/$/, "") ||
-    PROMO_DOMAIN_TEXT;
 
-  const hashtags = [
-    "#garagem",
-    ...(modelTag ? [`#${modelTag}`] : []),
-    "#linhares",
-    "#vitoria",
-    "#aracruz",
-    "#grandevitoria",
-    ...(brandTag && brandTag !== modelTag ? [`#${brandTag}`] : []),
-    "#seminovos",
-  ].join(" ");
+  const hashtags = Array.from(
+    new Set([
+      "#garagem",
+      ...(modelTag ? [`#${modelTag}`] : []),
+      ...(brandTag ? [`#${brandTag}`] : []),
+      "#linhares",
+      "#seminovos",
+    ]),
+  )
+    .slice(0, MAX_INSTAGRAM_HASHTAGS)
+    .join(" ");
 
   const lines = [
     `${title} — ${yearText}`,
@@ -596,7 +607,8 @@ export function buildInstagramPromo(
     "",
     "Aceitamos troca e financiamos em até 60x.",
     `${PROMO_SERVICE_AREAS_TEXT}. ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}.`,
-    `Confira no site: ${domain}`,
+    `Instagram: ${site.instagram}`,
+    `Confira no site: ${url}`,
     "",
     hashtags,
   ];
