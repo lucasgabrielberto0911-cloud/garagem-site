@@ -47,7 +47,7 @@ export async function GET(
     select: {
       photos: {
         orderBy: { order: "asc" },
-        select: { url: true },
+        select: { id: true, url: true, thumbnailUrl: true },
       },
     },
   });
@@ -59,7 +59,15 @@ export async function GET(
     );
   }
 
-  const requestedUrl = new URL(request.url).searchParams.get("url")?.trim() ?? "";
+  const searchParams = new URL(request.url).searchParams;
+  if (searchParams.get("list") === "1") {
+    return NextResponse.json(
+      { photos: vehicle.photos },
+      { status: 200, headers: noStoreHeaders },
+    );
+  }
+
+  const requestedUrl = searchParams.get("url")?.trim() ?? "";
   let targetUrl = "";
 
   if (requestedUrl) {

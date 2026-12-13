@@ -1921,23 +1921,91 @@ export function renderStoryV2Art(
       panel.width,
       panel.height,
       panel.radius,
-      options.detailFocus ?? [0.5, 0.5],
+      options.detailFocus ?? [0.5, 0.55],
     );
     record("visual", panel.x, panel.y, panel.width, panel.height, "painel");
     drawFooterDomain(1866);
   } else {
+    // Sem foto de painel (anúncio com 1 foto ou "Sem painel"):
+    // ocupa a mesma caixa visual 960×210 com cartão institucional escuro,
+    // moldura fina, filete vermelho e logo centralizada para evitar vazio grande.
+    const panel = STORY_V2_DETAIL_BOX;
     ctx.fillStyle = STORY_V2_RED;
-    ctx.fillRect((W - 120) / 2, 1590, 120, 5);
+    ctx.fillRect(MX, 1580, 120, 5);
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0,0,0,0.45)";
+    ctx.shadowBlur = 20;
+    ctx.shadowOffsetY = 8;
+    if (typeof ctx.createLinearGradient === "function") {
+      const cardGrad = ctx.createLinearGradient(
+        0,
+        panel.y,
+        0,
+        panel.y + panel.height,
+      );
+      cardGrad.addColorStop(0, "#17171C");
+      cardGrad.addColorStop(1, "#0F0F13");
+      ctx.fillStyle = cardGrad;
+    } else {
+      ctx.fillStyle = "#141418";
+    }
+    traceRoundedRect(
+      ctx,
+      panel.x,
+      panel.y,
+      panel.width,
+      panel.height,
+      panel.radius,
+    );
+    if (typeof ctx.fill === "function") {
+      ctx.fill();
+    } else {
+      ctx.fillRect(panel.x, panel.y, panel.width, panel.height);
+    }
+    ctx.restore();
+
+    // Acento vermelho discreto dentro do cartão + moldura fina translúcida
+    ctx.save();
+    traceRoundedRect(
+      ctx,
+      panel.x,
+      panel.y,
+      panel.width,
+      panel.height,
+      panel.radius,
+    );
+    ctx.clip();
+    ctx.fillStyle = STORY_V2_RED;
+    ctx.fillRect(panel.x, panel.y, 8, panel.height);
+    ctx.restore();
+
+    ctx.save();
+    ctx.strokeStyle = "rgba(255,255,255,0.22)";
+    ctx.lineWidth = 2;
+    traceRoundedRect(
+      ctx,
+      panel.x,
+      panel.y,
+      panel.width,
+      panel.height,
+      panel.radius,
+    );
+    ctx.stroke?.();
+    ctx.restore();
+
     if (isUsableImage(options?.logoImg)) {
-      const baseLogoH = 84;
+      const baseLogoH = 82;
       const baseLogoW = Math.min(
-        STORY_V2_CONTENT_WIDTH,
-        (options.logoImg.naturalWidth * baseLogoH) / options.logoImg.naturalHeight,
+        panel.width - 140,
+        (options.logoImg.naturalWidth * baseLogoH) /
+          options.logoImg.naturalHeight,
       );
       const actualH =
-        (baseLogoW * options.logoImg.naturalHeight) / options.logoImg.naturalWidth;
-      const bx = (W - baseLogoW) / 2;
-      const by = 1640 + (baseLogoH - actualH) / 2;
+        (baseLogoW * options.logoImg.naturalHeight) /
+        options.logoImg.naturalWidth;
+      const bx = panel.x + (panel.width - baseLogoW) / 2;
+      const by = panel.y + (panel.height - actualH) / 2;
       ctx.save();
       ctx.filter = "none";
       ctx.drawImage(
@@ -1950,6 +2018,7 @@ export function renderStoryV2Art(
       ctx.restore();
       record("visual", bx, by, baseLogoW, actualH, "logo-base");
     }
-    drawFooterDomain(1790);
+    record("visual", panel.x, panel.y, panel.width, panel.height, "painel-base");
+    drawFooterDomain(1866);
   }
 }

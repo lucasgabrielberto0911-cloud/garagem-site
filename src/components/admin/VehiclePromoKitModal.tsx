@@ -12,8 +12,11 @@ import {
   buildWhatsAppPromo,
   buildZipArchive,
   renderPromoArt,
+  resolvePromoDetailProbeSrc,
+  resolvePromoPhotoListUrl,
   resolvePromoPhotoSrc,
   sanitizePromoText,
+  shouldFetchPromoVehiclePhotos,
   type PromoArtKind,
   type PromoVehicle,
 } from "@/lib/vehicle-promo-kit";
@@ -21,6 +24,12 @@ import {
   resolveDefaultDetailPhotoIndex,
   shouldDefaultArrivalTag,
 } from "@/lib/vehicle-promo-story-v2";
+import {
+  STORY_DETAIL_DEFAULT_FOCUS_Y,
+  analyzeStoryHeroCarBox,
+  pickBestStoryDetailPhoto,
+  resolveDetailProbeIndices,
+} from "@/lib/vehicle-promo-story-analysis";
 import {
   STORY_FONT_ERROR_MESSAGE,
   ensureStoryV2FontLoaded,
@@ -113,8 +122,23 @@ type ModalSelectionOverrides = {
   arrivalTag?: boolean;
 };
 
+type PromoVehiclePhotoItem = NonNullable<PromoVehicle["photos"]>[number];
+
+type HydratedPhotoListState = {
+  vehicleId: string;
+  status: "idle" | "loading" | "ready";
+  photos: PromoVehiclePhotoItem[] | null;
+};
+
+type AutoDetailSelectionState = {
+  key: string;
+  index: number | null;
+  focusY: number;
+};
+
 const MAX_SELECTABLE_PHOTOS = 10;
 const STORY_REDRAW_DEBOUNCE_MS = 50;
+const EMPTY_PROMO_PHOTOS: PromoVehiclePhotoItem[] = [];
 
 export function VehiclePromoKitModal({
   vehicle,
@@ -128,6 +152,17 @@ export function VehiclePromoKitModal({
   const [overrides, setOverrides] = useState<ModalSelectionOverrides>({
     vehicleId: "",
   });
+  const [photoListState, setPhotoListState] = useState<HydratedPhotoListState>({
+    vehicleId: "",
+    status: "idle",
+    photos: null,
+  });
+  const [autoDetailState, setAutoDetailState] =
+    useState<AutoDetailSelectionState>({
+      key: "",
+      index: null,
+      focusY: STORY_DETAIL_DEFAULT_FOCUS_Y,
+    });
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -158,7 +193,21 @@ export function VehiclePromoKitModal({
 
   const vehicleKey = vehicle?.id ?? "";
   const isSold = vehicle?.status === "vendido";
-  const photoCount = vehicle?.photos?.length ?? 0;
+  const needsPhotoHydration = Boolean(
+    open && vehicle && shouldFetchPromoVehiclePhotos(vehicle),
+  );
+  const hasHydratedPhotos =
+    photoListState.vehicleId === vehicleKey && photoListState.status === "ready";
+  const isWaitingForPhotoList = needsPhotoHydration && !hasHydratedPhotos;
+
+  const effectivePhotos =
+    photoListState.vehicleId === vehicleKey &&
+    photoListState.photos &&
+    photoListState.photos.length > 0
+      ? photoListState.photos
+      : (vehicle?.photos ?? EMPTY_PROMO_PHOTOS);
+  const photoCount = effectivePhotos.length;
+
   const activeOverrides =
     overrides.vehicleId === vehicleKey ? overrides : undefined;
 
@@ -170,10 +219,24 @@ export function VehiclePromoKitModal({
     photoCount,
     activePhotoIdx,
   );
+  const autoDetailKey = `${vehicleKey}|main:${activePhotoIdx}|count:${photoCount}`;
+  const hasAutoDetailResult = autoDetailState.key === autoDetailKey;
+  const isWaitingForAutoDetail = Boolean(
+    open &&
+      vehicle &&
+      !isWaitingForPhotoList &&
+      photoCount > 1 &&
+      activeOverrides?.detailIdx === undefined &&
+      !hasAutoDetailResult,
+  );
+
+  const resolvedAutoDetailIdx = hasAutoDetailResult
+    ? autoDetailState.index
+    : defaultDetailIdx;
   const rawDetailIdx =
     activeOverrides?.detailIdx !== undefined
       ? activeOverrides.detailIdx
-      : defaultDetailIdx;
+      : resolvedAutoDetailIdx;
 
   // Impede que o painel seja igual à foto principal (evita duplicar a mesma foto)
   const activeDetailIdx =
@@ -182,6 +245,13 @@ export function VehiclePromoKitModal({
         ? defaultDetailIdx
         : rawDetailIdx
       : null;
+
+  const activeDetailFocusY =
+    activeOverrides?.detailIdx !== undefined
+      ? STORY_DETAIL_DEFAULT_FOCUS_Y
+      : hasAutoDetailResult
+        ? autoDetailState.focusY
+        : STORY_DETAIL_DEFAULT_FOCUS_Y;
 
   const defaultArrivalTag = shouldDefaultArrivalTag(vehicle);
   const arrivalTagEnabled = isSold
@@ -192,13 +262,161 @@ export function VehiclePromoKitModal({
     vehicleId: vehicleKey,
     photoIdx: activePhotoIdx,
   });
-  const expectedStoryKey = buildPromoStoryRenderKey({
-    vehicleId: vehicleKey,
-    photoIdx: activePhotoIdx,
-    detailIdx: activeDetailIdx,
-    arrivalTag: arrivalTagEnabled,
-    storyFontFamily,
-  });
+  const expectedStoryKey =
+    isWaitingForPhotoList || isWaitingForAutoDetail
+      ? ""
+      : buildPromoStoryRenderKey({
+          vehicleId: vehicleKey,
+          photoIdx: activePhotoIdx,
+          detailIdx: activeDetailIdx,
+          arrivalTag: arrivalTagEnabled,
+          storyFontFamily,
+        });
+
+  // Hidrata a lista completa de fotos quando o modal abre pela tabela (/admin/veiculos),
+  // cuja query de listagem traz apenas a foto de capa (take: 1).
+  useEffect(() => {
+    if (!open || !vehicleKey || !needsPhotoHydration) return;
+
+    const listUrl = resolvePromoPhotoListUrl(vehicleKey);
+    if (!listUrl) return;
+
+    const controller = new AbortController();
+    let cancelled = false;
+    setPhotoListState({
+      vehicleId: vehicleKey,
+      status: "loading",
+      photos: null,
+    });
+
+    async function hydratePhotos() {
+      try {
+        const res = await fetch(listUrl, {
+          credentials: "same-origin",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          throw new Error("Falha ao listar fotos do anúncio.");
+        }
+        const data = (await res.json()) as {
+          photos?: PromoVehiclePhotoItem[];
+        };
+        if (cancelled) return;
+        const validPhotos = Array.isArray(data.photos)
+          ? data.photos.filter(
+              (item): item is PromoVehiclePhotoItem =>
+                Boolean(item && typeof item.url === "string" && item.url.trim()),
+            )
+          : [];
+        setPhotoListState({
+          vehicleId: vehicleKey,
+          status: "ready",
+          photos: validPhotos.length > 0 ? validPhotos : null,
+        });
+      } catch {
+        if (cancelled) return;
+        setPhotoListState({
+          vehicleId: vehicleKey,
+          status: "ready",
+          photos: null,
+        });
+      }
+    }
+
+    void hydratePhotos();
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [open, vehicleKey, needsPhotoHydration]);
+
+  // Escolha local automática da melhor foto de painel (interior) quando o usuário
+  // ainda não escolheu manualmente: analisa até 6 candidatas em baixa resolução.
+  useEffect(() => {
+    if (
+      !open ||
+      !vehicle ||
+      isWaitingForPhotoList ||
+      photoCount <= 1 ||
+      activeOverrides?.detailIdx !== undefined ||
+      hasAutoDetailResult
+    ) {
+      return;
+    }
+
+    const currentVehicle: PromoVehicle = {
+      ...vehicle,
+      photos: effectivePhotos,
+    };
+    const probeIndices = resolveDetailProbeIndices(photoCount, activePhotoIdx);
+    const targetKey = autoDetailKey;
+    const fallbackIdx = defaultDetailIdx;
+    let cancelled = false;
+
+    async function detectBestDetail() {
+      try {
+        const mainProbeSrc = resolvePromoDetailProbeSrc(
+          currentVehicle,
+          activePhotoIdx,
+        );
+        const [mainRes, ...candidateResults] = await Promise.allSettled([
+          loadSameOriginImage(mainProbeSrc),
+          ...probeIndices.map((idx) =>
+            loadSameOriginImage(resolvePromoDetailProbeSrc(currentVehicle, idx)),
+          ),
+        ]);
+        if (cancelled) return;
+
+        const mainImg =
+          mainRes.status === "fulfilled" ? mainRes.value : undefined;
+        const candidates = probeIndices.map((idx, pos) => {
+          const item = candidateResults[pos];
+          return {
+            index: idx,
+            img: item?.status === "fulfilled" ? item.value : undefined,
+          };
+        });
+
+        const picked = pickBestStoryDetailPhoto({
+          mainImg,
+          candidates,
+          totalCount: photoCount,
+          mainPhotoIndex: activePhotoIdx,
+          fallbackIndex: fallbackIdx,
+        });
+
+        setAutoDetailState({
+          key: targetKey,
+          index: picked.index,
+          focusY: picked.focusY,
+        });
+      } catch {
+        if (cancelled) return;
+        setAutoDetailState({
+          key: targetKey,
+          index: fallbackIdx,
+          focusY: STORY_DETAIL_DEFAULT_FOCUS_Y,
+        });
+      }
+    }
+
+    void detectBestDetail();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    vehicle,
+    effectivePhotos,
+    isWaitingForPhotoList,
+    photoCount,
+    activePhotoIdx,
+    activeOverrides?.detailIdx,
+    hasAutoDetailResult,
+    autoDetailKey,
+    defaultDetailIdx,
+  ]);
 
   // Limpa tudo ao fechar o modal para nunca manter arte antiga em memória
   useEffect(() => {
@@ -210,6 +428,12 @@ export function VehiclePromoKitModal({
     readyStoryKeyRef.current = null;
     setReadyNonStoryKey(null);
     setReadyStoryKey(null);
+    setPhotoListState({ vehicleId: "", status: "idle", photos: null });
+    setAutoDetailState({
+      key: "",
+      index: null,
+      focusY: STORY_DETAIL_DEFAULT_FOCUS_Y,
+    });
     setErrorMessage(null);
     setStoryFontError(null);
   }, [open]);
@@ -217,7 +441,10 @@ export function VehiclePromoKitModal({
   // Caminho 1 (independente): Feed e Capa — NUNCA dependem da Archivo nem da foto do painel
   useEffect(() => {
     if (!open || !vehicle) return;
-    const currentVehicle: PromoVehicle = vehicle;
+    const currentVehicle: PromoVehicle = {
+      ...vehicle,
+      photos: effectivePhotos,
+    };
     const targetKey = expectedNonStoryKey;
     let cancelled = false;
 
@@ -276,20 +503,31 @@ export function VehiclePromoKitModal({
     return () => {
       cancelled = true;
     };
-  }, [open, vehicle, activePhotoIdx, expectedNonStoryKey]);
+  }, [open, vehicle, effectivePhotos, activePhotoIdx, expectedNonStoryKey]);
 
   // Caminho 2 (independente): Story V2 — exige Archivo carregada; falha no painel vira "sem painel"
   useEffect(() => {
     if (!open || !vehicle) return;
-    const currentVehicle: PromoVehicle = vehicle;
-    const currentVehicleId = vehicleKey;
-    let cancelled = false;
-    let rafId = 0;
 
     // Limpa imediatamente o canvas do Story ao trocar veículo ou seleção
     clearCanvas(storyCanvasRef.current);
     readyStoryKeyRef.current = null;
     setReadyStoryKey(null);
+
+    // Aguarda a hidratação das fotos do anúncio e a seleção automática do painel
+    // para não desenhar nem liberar download prematuro sem a foto interna.
+    if (isWaitingForPhotoList || isWaitingForAutoDetail) {
+      return;
+    }
+
+    const currentVehicle: PromoVehicle = {
+      ...vehicle,
+      photos: effectivePhotos,
+    };
+    const currentVehicleId = vehicleKey;
+    const focusY = activeDetailFocusY;
+    let cancelled = false;
+    let rafId = 0;
 
     async function drawStory() {
       try {
@@ -338,11 +576,14 @@ export function VehiclePromoKitModal({
           detailResult.status === "fulfilled" ? detailResult.value : undefined;
         const logoImg =
           logoResult.status === "fulfilled" ? logoResult.value : undefined;
+        const estimatedCarBox = analyzeStoryHeroCarBox(photoImg);
 
         renderPromoArt(storyCtx, currentVehicle, "story", {
           photoImg: photoImg ?? null,
           logoImg: logoImg ?? null,
           detailImg: detailImg ?? null,
+          detailFocus: [0.5, focusY],
+          carBox: estimatedCarBox,
           arrivalTag: arrivalTagEnabled,
           storyFontFamily: fontLoaded.family,
         });
@@ -391,10 +632,14 @@ export function VehiclePromoKitModal({
   }, [
     open,
     vehicle,
+    effectivePhotos,
     vehicleKey,
     activePhotoIdx,
     activeDetailIdx,
+    activeDetailFocusY,
     arrivalTagEnabled,
+    isWaitingForPhotoList,
+    isWaitingForAutoDetail,
   ]);
 
   if (!open || !vehicle) return null;
@@ -409,8 +654,7 @@ export function VehiclePromoKitModal({
 
   const instagramText = buildInstagramPromo(vehicle);
   const whatsappText = buildWhatsAppPromo(vehicle);
-  const selectablePhotos =
-    vehicle.photos?.slice(0, MAX_SELECTABLE_PHOTOS) ?? [];
+  const selectablePhotos = effectivePhotos.slice(0, MAX_SELECTABLE_PHOTOS);
   const storyBlocked = storyFontError !== null;
 
   const readinessState: PromoDownloadReadinessState = {
@@ -431,13 +675,16 @@ export function VehiclePromoKitModal({
       busyAction,
       expectedNonStoryKey,
       readyNonStoryKey: readyNonStoryKeyRef.current,
-      expectedStoryKey: buildPromoStoryRenderKey({
-        vehicleId: vehicleKey,
-        photoIdx: activePhotoIdx,
-        detailIdx: activeDetailIdx,
-        arrivalTag: arrivalTagEnabled,
-        storyFontFamily: liveFontFamily,
-      }),
+      expectedStoryKey:
+        isWaitingForPhotoList || isWaitingForAutoDetail
+          ? ""
+          : buildPromoStoryRenderKey({
+              vehicleId: vehicleKey,
+              photoIdx: activePhotoIdx,
+              detailIdx: activeDetailIdx,
+              arrivalTag: arrivalTagEnabled,
+              storyFontFamily: liveFontFamily,
+            }),
       readyStoryKey: readyStoryKeyRef.current,
       storyFontFamily: liveFontFamily,
       storyFontError,

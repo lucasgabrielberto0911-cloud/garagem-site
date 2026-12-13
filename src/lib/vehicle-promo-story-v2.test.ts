@@ -62,6 +62,13 @@ import {
   shouldAbortPromoDownload,
 } from "./vehicle-promo-kit-state";
 import { STORY_BRAND_ICON_PATHS } from "./vehicle-promo-story-icons";
+import {
+  computePhotoColorSignature,
+  estimateHorizontalCarBoxFromPixels,
+  resolveDetailProbeIndices,
+  scoreDetailPhotoPixels,
+  selectBestDetailPhoto,
+} from "./vehicle-promo-story-analysis";
 import { VehiclePromoKitModal } from "@/components/admin/VehiclePromoKitModal";
 
 const baseVehicle: PromoVehicle = {
@@ -1085,4 +1092,190 @@ test("renderStoryV2Art: funciona sem foto principal (fallback limpo) e sem preç
   assert.doesNotMatch(allText, /R\$\s*0/);
   const check = evaluateStoryV2SelfCheck(diagnostics.boxes);
   assert.equal(check.ok, true, check.issues.join(" | "));
+});
+
+test("Story V2 painel de interior: desenha o panorama 960×210 quando há foto interna e cartão base composto quando não há", () => {
+  // 1. Com foto interna: presença do painel na caixa 960×210 em y=1596 e domínio em 1866
+  const withDetail = createRichStoryMockContext();
+  const diagWithDetail: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(withDetail.ctx, baseVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    detailImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagWithDetail,
+  });
+
+  const panelBox = diagWithDetail.boxes.find((b) => b.label === "painel");
+  assert.ok(panelBox, "Painel de interior precisa aparecer quando detailImg existe");
+  assert.equal(panelBox.x, 60);
+  assert.equal(panelBox.y, 1596);
+  assert.equal(panelBox.w, 960);
+  assert.equal(panelBox.h, 210);
+  assert.equal(
+    diagWithDetail.boxes.some((b) => b.label === "painel-base"),
+    false,
+  );
+  // 4 drawImages: fundo blur + foto principal + logo topo + foto do painel
+  assert.equal(withDetail.draws.length, 4);
+  assert.equal(withDetail.draws[3].filter, "none");
+  assert.equal(evaluateStoryV2SelfCheck(diagWithDetail.boxes).ok, true);
+
+  // 2. Sem foto interna: base institucional na mesma caixa 960×210 + logo + domínio sem vazio grande
+  const withoutDetail = createRichStoryMockContext();
+  const diagWithoutDetail: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(withoutDetail.ctx, baseVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    detailImg: null,
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagWithoutDetail,
+  });
+
+  const basePanel = diagWithoutDetail.boxes.find((b) => b.label === "painel-base");
+  const baseLogo = diagWithoutDetail.boxes.find((b) => b.label === "logo-base");
+  assert.ok(basePanel);
+  assert.ok(baseLogo);
+  assert.equal(basePanel.x, 60);
+  assert.equal(basePanel.y, 1596);
+  assert.equal(basePanel.w, 960);
+  assert.equal(basePanel.h, 210);
+  assert.equal(evaluateStoryV2SelfCheck(diagWithoutDetail.boxes).ok, true);
+});
+
+test("escolha local da foto interna e estimação de carBox: prefere painel horizontal sobre externas e verticais", () => {
+  const makeSyntheticRgba = (
+    w: number,
+    h: number,
+    paint: (x: number, y: number) => [number, number, number],
+  ) => {
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const [r, g, b] = paint(x, y);
+        const i = (y * w + x) * 4;
+        out[i] = r;
+        out[i + 1] = g;
+        out[i + 2] = b;
+        out[i + 3] = 255;
+      }
+    }
+    return out;
+  };
+
+  const w = 64;
+  const h = 48;
+
+  // Cena externa típica: céu azul no topo, vegetação na faixa média, asfalto cinza embaixo
+  const exteriorRgba = makeSyntheticRgba(w, h, (_x, y) => {
+    if (y < h * 0.35) return [170, 200, 235]; // céu azul claro
+    if (y < h * 0.52) return [70, 125, 65]; // vegetação verde
+    return [135, 138, 142]; // asfalto homogêneo
+  });
+  const mainSignature = computePhotoColorSignature(exteriorRgba, w, h);
+
+  // Cena interna de painel frontal: metade inferior escura/neutra com botões e detalhes equilibrados L/R
+  const interiorRgba = makeSyntheticRgba(w, h, (x, y) => {
+    if (y < h * 0.22) return [190, 196, 202]; // para-brisa
+    const detail = ((x + y) % 3 === 0 ? 42 : 0) + (x % 7 === 0 ? 28 : 0);
+    const base = 32 + detail;
+    return [base, base + 2, base + 4];
+  });
+
+  const extScore = scoreDetailPhotoPixels({
+    rgba: exteriorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 1,
+    totalCount: 6,
+    mainSignature,
+  });
+  const intHorizontal = scoreDetailPhotoPixels({
+    rgba: interiorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 3,
+    totalCount: 6,
+    mainSignature,
+  });
+  const intVertical = scoreDetailPhotoPixels({
+    rgba: interiorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 960,
+    naturalHeight: 1280,
+    index: 5,
+    totalCount: 6,
+    mainSignature,
+  });
+
+  assert.equal(intHorizontal.isLikelyInterior, true);
+  assert.equal(extScore.isLikelyInterior, false);
+  assert.ok(intHorizontal.score > extScore.score + 40);
+  assert.ok(intHorizontal.score > intVertical.score + 40);
+
+  const picked = selectBestDetailPhoto(
+    [extScore, intVertical, intHorizontal],
+    0,
+    5,
+  );
+  assert.equal(picked.index, 3);
+  assert.ok(picked.focusY >= 0.46 && picked.focusY <= 0.6);
+
+  // Fallback determinístico quando não há análises válidas
+  assert.equal(selectBestDetailPhoto([], 0, 5).index, 5);
+  // Nunca devolve o índice da foto principal
+  assert.equal(selectBestDetailPhoto([intHorizontal], 3, 2).index, 2);
+
+  // Lista de sondagem exclui a principal e inclui o fallback tradicional
+  assert.deepEqual(resolveDetailProbeIndices(1, 0), []);
+  const probes6 = resolveDetailProbeIndices(6, 0);
+  assert.equal(probes6.includes(0), false);
+  assert.equal(probes6.includes(5), true);
+  assert.ok(probes6.length <= 6);
+
+  // Estimação de carBox: foto vertical retorna null; foto horizontal com carro centralizado retorna caixa válida
+  const carW = 96;
+  const carH = 72;
+  const outdoorCarRgba = makeSyntheticRgba(carW, carH, (x, y) => {
+    const insideCar =
+      x >= carW * 0.22 &&
+      x <= carW * 0.78 &&
+      y >= carH * 0.34 &&
+      y <= carH * 0.84;
+    if (insideCar) return [24, 58, 168]; // carro azul saturado no centro
+    if (y < carH * 0.32) return [185, 208, 232]; // céu uniforme
+    return [136, 138, 140]; // asfalto uniforme
+  });
+
+  assert.equal(
+    estimateHorizontalCarBoxFromPixels({
+      rgba: outdoorCarRgba,
+      width: carW,
+      height: carH,
+      naturalWidth: 960,
+      naturalHeight: 1280,
+    }),
+    null,
+  );
+
+  const estBox = estimateHorizontalCarBoxFromPixels({
+    rgba: outdoorCarRgba,
+    width: carW,
+    height: carH,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+  });
+  assert.ok(estBox !== null);
+  // Contém o carro inteiro com margem de segurança (nunca corta)
+  assert.ok(estBox[0] <= 0.22);
+  assert.ok(estBox[0] + estBox[2] >= 0.78);
+  assert.ok(estBox[1] <= 0.34);
+  assert.ok(estBox[1] + estBox[3] >= 0.84);
 });
