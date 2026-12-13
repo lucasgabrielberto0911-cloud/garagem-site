@@ -1,4 +1,5 @@
 import { COVER_HD_WIDTH, hdCardCompanion, isCardVariantPath, isFramedCardUrl } from "@/lib/cover-frame";
+import { galleryPreviewObjectPath } from "@/lib/gallery-preview-path";
 import { publicPhotoOriginal } from "@/lib/public-photo-url";
 import {
   filterAccessoriesForCategory,
@@ -312,13 +313,55 @@ export function galleryPreviewSrc(photo: GalleryPhoto) {
 }
 
 /**
+ * Preview de 800 px gravado no upload ao lado do `-g800.webp`.
+ * O nome `-g800` só é publicado quando esse arquivo já existe.
+ */
+/** Se o preview de 800 px falhar, a ficha volta ao arquivo de 1280 do mesmo upload. */
+export function galleryMasterFromPreviewUrl(url: string) {
+  try {
+    const parsed = new URL(url, "https://www.suagaragem.net");
+    if (!/-g800-preview\.webp$/i.test(parsed.pathname)) return null;
+    parsed.pathname = parsed.pathname.replace(/-g800-preview\.webp$/i, "-g800.webp");
+    parsed.search = "";
+    parsed.hash = "";
+    const absolute = parsed.toString();
+    if (url.startsWith("/") && parsed.origin === "https://www.suagaragem.net") return parsed.pathname;
+    return absolute;
+  } catch {
+    return null;
+  }
+}
+
+function storedGalleryPreviewUrl(url: string) {
+  try {
+    const parsed = new URL(url, "https://www.suagaragem.net");
+    const previewPath = galleryPreviewObjectPath(parsed.pathname);
+    if (!previewPath) return null;
+    parsed.pathname = previewPath;
+    parsed.search = "";
+    parsed.hash = "";
+    return url.startsWith("/") ? parsed.pathname : parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
+/** 800 px: arquivo já gravado no R2, ou recorte do Storage quando não há preview. */
+function galleryNarrowSrc(url: string) {
+  const stored = storedGalleryPreviewUrl(url);
+  if (stored) return stored;
+  if (!canTransform(url) || isCardDerivative(url)) return null;
+  return supabaseTransformSrc(url, HERO_NARROW_WIDTH, undefined, "contain", HERO_NARROW_QUALITY);
+}
+
+/**
  * `src` da ficha. O srcset ainda oferece o arquivo de 1280 em telas grandes;
  * se o navegador ignorar o srcset, o padrão é o WebP de 800, não o original.
  */
 export function galleryLcpSrc(photo: GalleryPhoto) {
   const url = photo.url;
-  if (!url || !canTransform(url) || isCardDerivative(url)) return galleryPreviewSrc(photo);
-  return supabaseTransformSrc(url, HERO_NARROW_WIDTH, undefined, "contain", HERO_NARROW_QUALITY);
+  if (!url) return galleryPreviewSrc(photo);
+  return galleryNarrowSrc(url) ?? galleryPreviewSrc(photo);
 }
 
 /**
@@ -328,18 +371,25 @@ export function galleryLcpSrc(photo: GalleryPhoto) {
  */
 export function galleryPreviewSrcSet(photo: GalleryPhoto) {
   const url = photo.url;
-  if (!url || !canTransform(url) || isCardDerivative(url)) return undefined;
-  const narrow = supabaseTransformSrc(
-    url,
-    HERO_NARROW_WIDTH,
-    undefined,
-    "contain",
-    HERO_NARROW_QUALITY,
-  );
+  if (!url || isCardDerivative(url)) return undefined;
+  const narrow = galleryNarrowSrc(url);
+  if (!narrow) return undefined;
   const wide = galleryPreviewSrc(photo);
   const wideW = wide === url ? GALLERY_FILE_WIDTH : HERO_CAP_WIDTH;
   if (narrow === wide) return undefined;
   return `${narrow} ${HERO_NARROW_WIDTH}w, ${wide} ${wideW}w`;
+}
+
+/**
+ * No celular o visor é ~100vw. Em tela 3x isso passa de 800 px e o srcset
+ * completo escolhe o 1280. O `<source media>` fica só com o candidato de 800.
+ * https://web.dev/articles/serve-responsive-images
+ */
+export function galleryMobileLcpSrcSet(photo: GalleryPhoto) {
+  const set = galleryPreviewSrcSet(photo);
+  if (!set) return undefined;
+  const narrow = set.split(",")[0]?.trim();
+  return narrow?.endsWith(` ${HERO_NARROW_WIDTH}w`) ? narrow : undefined;
 }
 
 /**
