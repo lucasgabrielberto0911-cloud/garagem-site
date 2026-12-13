@@ -834,11 +834,12 @@ export function VehicleLeadHit({
 /**
  * Lead sem veículo do catálogo (ajuda no hero, avise-me, busca vazia).
  * `VehicleLeadHit` ignora clique sem `contentId`.
+ * `searchString` é aceito por compatibilidade, mas o texto digitado no
+ * formulário não vai para Meta/GA4.
  */
 export function SiteLeadHit({
   children,
   contentName,
-  searchString,
 }: {
   children: ReactNode;
   contentName: string;
@@ -852,7 +853,6 @@ export function SiteLeadHit({
         trackLead({
           content_ids: [],
           content_name: contentName,
-          search_string: searchString,
         });
       },
     },
