@@ -20,6 +20,13 @@ import {
   WhatsAppButton,
 } from "@/components/site/ui";
 import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
+import {
+  COMO_FUNCIONA_HOWTO_DESCRIPTION,
+  COMO_FUNCIONA_HOWTO_NAME,
+  COMO_FUNCIONA_STEPS,
+  comoFuncionaHowToJsonLd,
+  type ComoFuncionaStepKey,
+} from "@/lib/seo-howto";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
 import { getFeaturedVehicles } from "@/lib/vehicles";
@@ -50,33 +57,18 @@ const HIGHLIGHTS = [
   },
 ] as const;
 
-const STEPS = [
-  {
-    Icon: IconShieldCheck,
-    title: "Vistoria e procedência",
-    text: "Todo veículo passa por vistoria antes de entrar no estoque. Conferimos histórico, documentação e estado de conservação, para você saber de onde o carro vem.",
-  },
-  {
-    Icon: IconClipboardCheck,
-    title: "Preparação do carro",
-    text: "Revisamos e deixamos o veículo pronto para a entrega: limpeza, itens de segurança e os ajustes necessários.",
-  },
-  {
-    Icon: IconPlay,
-    title: "Vídeo detalhado e atendimento no WhatsApp",
-    text: "Você escolhe o carro no site e pede o vídeo detalhado no WhatsApp. Se quiser, já alinhamos financiamento em até 60x ou avaliação de troca na mesma conversa.",
-  },
-  {
-    Icon: IconFileText,
-    title: "Documentação para transferência",
-    text: "Deixamos a documentação preparada para a transferência, com orientação em cada etapa, sem burocracia desnecessária.",
-  },
-  {
-    Icon: IconHandshake,
-    title: "Entrega combinada",
-    text: "Combinamos com você a forma e a data da entrega. Dúvidas depois da compra? Falamos pelo mesmo WhatsApp.",
-  },
-] as const;
+const STEP_ICONS: Record<ComoFuncionaStepKey, typeof IconShieldCheck> = {
+  vistoria: IconShieldCheck,
+  preparacao: IconClipboardCheck,
+  video: IconPlay,
+  documentacao: IconFileText,
+  entrega: IconHandshake,
+};
+
+const STEPS = COMO_FUNCIONA_STEPS.map((step) => ({
+  ...step,
+  Icon: STEP_ICONS[step.key],
+}));
 
 const WHATSAPP_PERKS = [
   "Vídeo detalhado do veículo que você escolheu",
@@ -119,6 +111,7 @@ export default async function ComoFuncionaPage() {
           { name: "Como funciona", path: "/como-funciona" },
         ])}
       />
+      <JsonLd data={comoFuncionaHowToJsonLd()} />
 
       {/* 1. HERO INSTITUCIONAL COM PROFUNDIDADE */}
       <section className="hero-red-black relative isolate overflow-hidden border-b border-white/10 py-10 sm:py-14 lg:py-16">
@@ -131,8 +124,8 @@ export default async function ComoFuncionaPage() {
         <Container>
           <PageHeader
             eyebrow="Como funciona"
-            title={`Comprar na ${site.name}, passo a passo`}
-            description="Atendemos Linhares, Aracruz e Grande Vitória. Combinamos o atendimento pelo WhatsApp: você escolhe, confere e fecha com segurança."
+            title={COMO_FUNCIONA_HOWTO_NAME}
+            description={COMO_FUNCIONA_HOWTO_DESCRIPTION}
           />
 
           <div className="mx-auto mt-7 flex max-w-xl flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">
@@ -189,12 +182,13 @@ export default async function ComoFuncionaPage() {
           />
 
           <ol className="mt-7 grid gap-4 sm:grid-cols-2 lg:mt-9 lg:grid-cols-6 lg:gap-5">
-            {STEPS.map(({ Icon, title, text }, index) => {
+            {STEPS.map(({ Icon, id, title, text }, index) => {
               const spanClass =
                 index < 3 ? "lg:col-span-2" : "lg:col-span-3";
               return (
                 <li
-                  key={title}
+                  key={id}
+                  id={id}
                   className={`relative flex flex-col overflow-hidden rounded-2xl border border-white/15 bg-asphalt/95 p-5 text-left shadow-[0_16px_38px_-14px_rgba(0,0,0,0.85)] transition hover:border-brand/50 sm:p-6 ${spanClass}`}
                 >
                   <div className="flex items-center justify-between gap-3">
