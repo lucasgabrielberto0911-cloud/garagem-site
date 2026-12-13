@@ -3,7 +3,7 @@ import { isValidPlate, normalizePlate, resolvePlateEnd } from "@/lib/format";
 
 /**
  * Status dedicado para veículos vendidos em regime de repasse (sem anúncio no site,
- * sem garantia contratual, fora do estoque público, placar e metas).
+ * sem garantia, fora do estoque público, placar e metas).
  * Combinado com `Vehicle.historical = true`, cria dupla barreira sem exigir migração.
  */
 export const REPASSE_STATUS = "repasse" as const;
@@ -31,14 +31,14 @@ export const REPASSE_BUYER_PROFILES: ReadonlyArray<{
     label: "Consumidor final (pessoa física)",
     shortLabel: "Consumidor final",
     description:
-      "Exige CPF válido. Sem garantia contratual, com ciência do estado, oportunidade de vistoria e preço abaixo de mercado, preservando apenas a garantia legal irrenunciável do CDC para vícios ocultos.",
+      "Exige CPF válido. Garantia zero: sem garantia de nenhuma natureza, com ciência do estado, oportunidade de vistoria e preço abaixo de mercado.",
   },
   {
     id: "lojista",
     label: "Empresa / revendedor (lojista)",
     shortLabel: "Lojista / revendedor",
     description:
-      "Exige CNPJ válido. Negócio empresarial/civil entre revendedores, venda no estado e sem garantia, regido pelo Código Civil (arts. 441 a 446), sem incidência do CDC.",
+      "Exige CNPJ válido. Negócio empresarial/civil entre revendedores, venda no estado e sem garantia de nenhuma natureza, regido pelo Código Civil (arts. 441 a 446), sem incidência do CDC.",
   },
 ];
 

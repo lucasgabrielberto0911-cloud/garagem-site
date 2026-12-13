@@ -420,7 +420,7 @@ export function RepasseForm({ mode, initial, onSuccess, onCancel }: Props) {
         <p className="border-l-2 border-brand bg-asphalt/50 px-3 py-2 text-xs text-cream/85">
           Veículos cadastrados aqui ficam em regime de <strong>repasse</strong>: nunca
           aparecem no site público, catálogo Meta, sitemap, chat ou placar de vendas. O
-          contrato gerado é próprio de repasse, sem garantia contratual.
+          contrato gerado é próprio de repasse, sem garantia (garantia zero).
         </p>
 
         {error ? (
