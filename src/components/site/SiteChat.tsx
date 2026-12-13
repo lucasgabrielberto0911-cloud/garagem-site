@@ -77,6 +77,7 @@ import {
 } from "@/lib/chat-text";
 import { buildWhatsAppCarMessage } from "@/lib/whatsapp-car-message";
 import { pageWhatsAppMessage } from "@/lib/whatsapp-cta";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 import {
   classifyChatIntent,
   trackChatEvent,
@@ -293,6 +294,7 @@ function ChatWhatsAppButton({
         href={href}
         target="_blank"
         rel="noopener noreferrer"
+        {...whatsappPreconnectHandlers(href)}
         onClick={() => trackWhatsAppClick(trackingLabel, chatFunnelRef(vehicle))}
         className="group flex min-h-14 w-full items-center gap-3 rounded-2xl bg-brand py-2.5 pl-2.5 pr-4 text-left text-white transition hover:bg-brand/90 active:bg-brand/80 touch-manipulation"
       >
@@ -1292,6 +1294,7 @@ export function SiteChat() {
                     href={headerWhatsAppHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    {...whatsappPreconnectHandlers(headerWhatsAppHref)}
                     onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))}
                     className="relative flex h-10 w-10 items-center justify-center rounded-full before:absolute before:-inset-0.5 before:content-[''] bg-[#25D366]/[0.12] text-[#25D366] ring-1 ring-inset ring-[#25D366]/25 transition hover:bg-[#25D366]/20 active:bg-[#25D366]/25 touch-manipulation"
                     aria-label="Falar com um vendedor no WhatsApp"
@@ -1532,6 +1535,7 @@ export function SiteChat() {
                     href={headerWhatsAppHref}
                     target="_blank"
                     rel="noopener noreferrer"
+                    {...whatsappPreconnectHandlers(headerWhatsAppHref)}
                     onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))}
                     className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#25D366]"
                   >
