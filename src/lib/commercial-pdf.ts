@@ -84,7 +84,7 @@ const RECEIPT_TERMS = [
 ];
 
 const REPASSE_RECEIPT_TERMS = [
-  "O sinal é uma garantia (arras) referente a veículo negociado em regime de repasse, por preço abaixo do valor de mercado, no estado de conservação em que se encontra e sem garantia contratual. Concretizada a compra, o sinal é abatido do preço no Contrato de Compra e Venda de Veículo — Repasse. Este recibo não substitui o contrato nem a transferência.",
+  "O sinal é uma garantia (arras) referente a veículo negociado em regime de repasse, por preço abaixo do valor de mercado, no estado de conservação em que se encontra e sem garantia. Concretizada a compra, o sinal é abatido do preço no Contrato de Compra e Venda de Veículo — Repasse. Este recibo não substitui o contrato nem a transferência.",
   "O veículo fica reservado ao comprador pelo prazo combinado; vencido o prazo sem a conclusão, a reserva pode ser desfeita.",
   "Em caso de desistência do comprador, o sinal não é restituído e fica com a Garagem; se a desistência for da Garagem, o sinal é devolvido na forma da lei (cláusula 8ª do contrato).",
 ];
@@ -291,8 +291,8 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
         : "CPF";
     const buyerProfileSubtitle =
       buyerProfile === "lojista"
-        ? "Venda de repasse entre empresas/revendedores (Código Civil) · Sem garantia contratual · Preço abaixo do valor de mercado"
-        : "Venda de repasse no estado em que se encontra · Sem garantia contratual · Preço abaixo do valor de mercado";
+        ? "Venda de repasse entre empresas/revendedores (Código Civil) · Sem garantia · Preço abaixo do valor de mercado"
+        : "Venda de repasse no estado em que se encontra · Sem garantia · Preço abaixo do valor de mercado";
 
     if (isRepasseContract) {
       y -= 14;
@@ -321,7 +321,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
     y -= 4;
     paragraph(
       isRepasseContract
-        ? "As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo — Repasse, sem garantia contratual, que se rege pelas cláusulas abaixo."
+        ? "As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo — Repasse, sem garantia, que se rege pelas cláusulas abaixo."
         : "As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo, que se rege pelas cláusulas abaixo.",
       10,
     );
@@ -419,13 +419,13 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       if (buyerProfile === "lojista") {
         clause("Cláusula 7ª — Da ausência de garantia e regime jurídico (venda entre empresas/revendedores)", [
           "O(A) COMPRADOR(A) declara adquirir o veículo na condição de empresa ou revendedor(a) profissional do ramo automotivo, sem destinação final de consumo, razão pela qual esta operação possui natureza civil/empresarial e não se submete ao Código de Defesa do Consumidor.",
-          "A venda é realizada em caráter de repasse, no estado em que o veículo se encontra e sem garantia contratual de qualquer natureza — não havendo garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, lataria, pintura ou qualquer outro componente ou acessório.",
+          "A venda é realizada em caráter de repasse, no estado em que o veículo se encontra e sem garantia de qualquer natureza — não havendo garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, lataria, pintura ou qualquer outro componente ou acessório.",
           "Eventuais questões relativas a vícios redibitórios regem-se exclusivamente pelo disposto nos arts. 441 a 446 do Código Civil (Lei nº 10.406/2002), assumindo o(a) COMPRADOR(A) todos os custos de revisão, reparo, regularização estética ou mecânica e preparação para eventual revenda.",
         ]);
       } else {
-        clause("Cláusula 7ª — Da ausência de garantia contratual", [
-          "Por tratar-se de venda de repasse de veículo usado por preço abaixo do valor de mercado, a VENDEDORA não oferece garantia contratual (art. 50 da Lei nº 8.078/1990), não concedendo garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, ar-condicionado, lataria, pintura, pneus ou de qualquer outro item, nem revisões ou reparos pós-entrega.",
-          "Permanece apenas a garantia legal que o Código de Defesa do Consumidor (Lei nº 8.078/1990) assegura de forma irrenunciável para vícios ocultos não aparentes nem informados, observados a natureza de bem usado negociado em regime de repasse, o preço abaixo do valor de mercado, a idade, a quilometragem e o estado de conservação descrito neste contrato, ressalvados o desgaste natural de peças pelo uso, avarias aparentes ou informadas, itens de desgaste, revisões periódicas, modificações feitas por terceiros, acidentes, falta de manutenção ou mau uso após a entrega.",
+        clause("Cláusula 7ª — Da ausência de garantia", [
+          "Por tratar-se de venda de repasse de veículo usado por preço abaixo do valor de mercado, a venda é realizada sem garantia de nenhuma natureza: não há garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, ar-condicionado, lataria, pintura, pneus ou de qualquer outro item, nem revisões ou reparos pós-entrega.",
+          "O veículo é vendido no estado de conservação em que se encontra, do qual o(a) COMPRADOR(A) declara ciência, tendo tido plena oportunidade de vistoriá-lo e de levá-lo a mecânico de sua confiança, e aceita que todos os custos de revisão, reparo ou manutenção após a entrega correm por sua conta.",
         ]);
       }
     } else {
@@ -592,7 +592,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
         : "CPF";
     paragraph(
       isRepasseReceipt
-        ? `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, ${receiptDocLabel} ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal da compra em regime de REPASSE (sem garantia contratual, no estado em que se encontra) do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`
+        ? `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, ${receiptDocLabel} ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal da compra em regime de REPASSE (sem garantia, no estado em que se encontra) do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`
         : `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, CPF ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`,
       11,
     );
@@ -653,11 +653,11 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       isProposal
         ? "Proposta comercial para análise. Condições sujeitas à confirmação."
         : isRepasseReceipt
-          ? "Recibo de sinal — Repasse (sem garantia contratual). Confira os dados antes de assinar."
+          ? "Recibo de sinal — Repasse (sem garantia). Confira os dados antes de assinar."
           : isReceipt
             ? "Confira os dados antes de assinar."
             : isRepasseContract
-              ? "Contrato de compra e venda de veículo — Repasse (sem garantia contratual). Rubrique as páginas e confira os dados antes de assinar."
+              ? "Contrato de compra e venda de veículo — Repasse (sem garantia). Rubrique as páginas e confira os dados antes de assinar."
               : "Contrato de compra e venda de veículo. Rubrique as páginas e confira os dados antes de assinar.",
       { x: MARGIN, y: FOOTER_Y - 4, size: 8, font: regular, color: MUTED },
     );

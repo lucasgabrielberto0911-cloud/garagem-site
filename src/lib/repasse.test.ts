@@ -4,6 +4,7 @@ import { PDFDocument, PDFPage } from "pdf-lib";
 import {
   DEFAULT_REPASSE_FUEL,
   DEFAULT_REPASSE_TRANSMISSION,
+  REPASSE_BUYER_PROFILES,
   REPASSE_CONTRACT_KIND,
   REPASSE_RECEIPT_KIND,
   REPASSE_STATUS,
@@ -361,7 +362,17 @@ async function renderAndCollectText(kind: string, snapshot: DocumentSnapshot) {
   }
 }
 
-test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do veículo, carimbo oficial e sem aviso de advogado", async () => {
+test("REPASSE_BUYER_PROFILES descreve garantia zero sem mencionar garantia legal ou contratual", () => {
+  for (const profile of REPASSE_BUYER_PROFILES) {
+    assert.match(profile.description, /sem garantia/i);
+    assert.doesNotMatch(profile.description, /irrenunci/i);
+    assert.doesNotMatch(profile.description, /garantia legal/i);
+    assert.doesNotMatch(profile.description, /garantia contratual/i);
+    assert.doesNotMatch(profile.description, /art\.?\s*50/i);
+  }
+});
+
+test("PDF de contrato-repasse (consumidor) traz REPASSE com garantia zero, estado do veículo, carimbo oficial e sem aviso de advogado", async () => {
   const snapshot: DocumentSnapshot = {
     store: commercialStoreSnapshot(),
     isRepasse: true,
@@ -401,8 +412,15 @@ test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do
 
   assert.ok(pageCount >= 2, "contrato completo deve paginar adequadamente");
   assert.match(fullText, /CONTRATO DE COMPRA E VENDA DE VEÍCULO — REPASSE/);
-  assert.match(fullText, /sem garantia contratual/i);
-  assert.match(fullText, /não oferece garantia contratual/i);
+  assert.match(fullText, /Sem garantia · Preço abaixo do valor de mercado/);
+  assert.match(fullText, /CLÁUSULA 7ª — DA AUSÊNCIA DE GARANTIA/);
+  assert.match(fullText, /sem garantia de nenhuma natureza/i);
+  assert.match(fullText, /não há garantia de motor, câmbio, embreagem/i);
+  assert.match(fullText, /vendido no estado de conservação em que se encontra/i);
+  assert.match(
+    fullText,
+    /todos os custos de revisão, reparo ou manutenção após a entrega correm por sua conta/i,
+  );
   assert.match(fullText, /abaixo do valor de mercado/i);
   assert.match(fullText, /não foi anunciado nem exposto ao público/i);
   assert.match(fullText, /Para-choque traseiro com risco superficial/i);
@@ -414,12 +432,12 @@ test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do
   assert.match(fullText, /teve plena oportunidade de vistoriar o veículo/i);
   assert.match(fullText, /mecânico, funileiro ou perito/i);
   assert.match(fullText, /declarando ciência do estado descrito/i);
-  assert.match(
-    fullText,
-    /Permanece apenas a garantia legal que o Código de Defesa do Consumidor/i,
-  );
-  assert.match(fullText, /vícios ocultos não aparentes nem informados/i);
-  assert.match(fullText, /itens de desgaste/i);
+  assert.doesNotMatch(fullText, /irrenunci/i);
+  assert.doesNotMatch(fullText, /garantia legal/i);
+  assert.doesNotMatch(fullText, /garantia contratual/i);
+  assert.doesNotMatch(fullText, /art\.?\s*50/i);
+  assert.doesNotMatch(fullText, /8\.078\/1990/i);
+  assert.doesNotMatch(fullText, /Código de Defesa do Consumidor/i);
   assert.doesNotMatch(
     fullText,
     /90 \(noventa\) dias/i,
@@ -439,7 +457,7 @@ test("PDF de contrato-repasse (consumidor) traz REPASSE, sem garantia, estado do
   }
 });
 
-test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem CDC e mantém carimbo", async () => {
+test("PDF de contrato-repasse (lojista) traz garantia zero, Código Civil arts. 441-446 e mantém carimbo", async () => {
   const snapshot: DocumentSnapshot = {
     store: commercialStoreSnapshot(),
     isRepasse: true,
@@ -466,10 +484,15 @@ test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem C
 
   const { fullText } = await renderAndCollectText(REPASSE_CONTRACT_KIND, snapshot);
   assert.match(fullText, /CONTRATO DE COMPRA E VENDA DE VEÍCULO — REPASSE/);
+  assert.match(fullText, /Sem garantia · Preço abaixo do valor de mercado/);
   assert.match(fullText, /revendedor/i);
   assert.match(fullText, /não se submete ao Código de Defesa do Consumidor/i);
   assert.match(fullText, /arts\. 441 a 446 do Código Civil/i);
-  assert.match(fullText, /sem garantia contratual/i);
+  assert.match(fullText, /sem garantia de qualquer natureza/i);
+  assert.doesNotMatch(fullText, /irrenunci/i);
+  assert.doesNotMatch(fullText, /garantia legal/i);
+  assert.doesNotMatch(fullText, /garantia contratual/i);
+  assert.doesNotMatch(fullText, /art\.?\s*50/i);
   assert.match(fullText, /CNPJ sob o nº 11\.222\.333\/0001-81/);
   assert.doesNotMatch(fullText, /vistoriou pessoalmente/i);
   assert.match(fullText, /teve plena oportunidade de vistoriar o veículo/i);
@@ -478,7 +501,7 @@ test("PDF de contrato-repasse (lojista) aplica Código Civil arts. 441-446 sem C
   }
 });
 
-test("PDF de recibo-repasse identifica repasse sem garantia contratual e não desenha carimbo", async () => {
+test("PDF de recibo-repasse identifica repasse sem garantia e não desenha carimbo", async () => {
   const snapshot: DocumentSnapshot = {
     store: commercialStoreSnapshot(),
     isRepasse: true,
@@ -504,6 +527,42 @@ test("PDF de recibo-repasse identifica repasse sem garantia contratual e não de
   const { fullText } = await renderAndCollectText(REPASSE_RECEIPT_KIND, snapshot);
   assert.match(fullText, /RECIBO DE SINAL — REPASSE/);
   assert.match(fullText, /regime de REPASSE/i);
-  assert.match(fullText, /sem garantia contratual/i);
+  assert.match(fullText, /sem garantia/i);
+  assert.doesNotMatch(fullText, /irrenunci/i);
+  assert.doesNotMatch(fullText, /garantia legal/i);
+  assert.doesNotMatch(fullText, /garantia contratual/i);
+  assert.doesNotMatch(fullText, /art\.?\s*50/i);
   assert.ok(!fullText.includes(COMPANY_STAMP_LINES[0]), "Recibo não desenha carimbo");
+});
+
+test("PDF de contrato de venda normal preserva Cláusula 7ª com garantia legal de 90 dias do CDC", async () => {
+  const snapshot: DocumentSnapshot = {
+    store: commercialStoreSnapshot(),
+    customer: "Mariana Exemplo Fictício",
+    cpf: "529.982.247-25",
+    rg: "7654321 ES",
+    address: "Rua Central Fictícia, 50, Linhares/ES",
+    phone: "(27) 99999-0003",
+    vehicle: "Honda Civic EXL 2.0",
+    year: 2020,
+    yearModel: 2021,
+    color: "Cinza",
+    plate: "VND3C45",
+    km: 48000,
+    total: 108000,
+    amount: 108000,
+    payment: "À vista/PIX",
+    payments: [{ method: "pix", amount: 108000 }],
+    conditions: "",
+    seller: "Garagem",
+    date: "2026-12-12T15:00:00.000Z",
+  };
+
+  const { fullText } = await renderAndCollectText("contrato", snapshot);
+  assert.match(fullText, /CLÁUSULA 7ª — DA GARANTIA/);
+  assert.match(
+    fullText,
+    /Aplica-se a garantia legal prevista no Código de Defesa do Consumidor \(Lei nº 8\.078\/1990\), de 90 \(noventa\) dias/i,
+  );
+  assert.doesNotMatch(fullText, /CONTRATO DE COMPRA E VENDA DE VEÍCULO — REPASSE/);
 });

@@ -62,7 +62,7 @@ export default async function RepassePage({
     <div className="space-y-5">
       <AdminPageHeader
         title="Repasse"
-        subtitle="Vendas de repasse abaixo do valor de mercado, com contrato próprio sem garantia contratual e totalmente isoladas do site, catálogo e placar de vendas."
+        subtitle="Vendas de repasse abaixo do valor de mercado, com contrato próprio sem garantia (garantia zero) e totalmente isoladas do site, catálogo e placar de vendas."
       />
 
       <section aria-label="Indicadores de repasse" className="space-y-2.5">

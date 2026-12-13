@@ -144,11 +144,14 @@ test.describe("Aba Repasse no admin e isolamento público total", () => {
     // 1. Acessa /admin e abre a aba Repasse pelo menu
     await page.goto("/admin/repasse");
     await expect(page.getByRole("heading", { name: "Repasse", exact: true })).toBeVisible();
+    await expect(page.getByText(/sem garantia \(garantia zero\)/i)).toBeVisible();
 
     // 2. Abre o formulário de novo repasse e valida trava de CNPJ para lojista
     await page.getByTestId("new-repasse-btn").click();
     const form = page.getByTestId("repasse-form");
     await expect(form).toBeVisible();
+    await expect(form).toContainText(/Garantia zero: sem garantia de nenhuma natureza/i);
+    await expect(form).not.toContainText(/garantia legal|garantia contratual|irrenunci/i);
 
     // Preenche veículo de repasse
     await form.locator('input[name="repasseBrand"]').fill("Volkswagen");
