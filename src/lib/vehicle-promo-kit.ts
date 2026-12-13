@@ -412,12 +412,7 @@ export function resolvePromoDetailProbeSrc(
 ): string {
   const photo = vehicle?.photos?.[photoIndex];
   const thumb = photo?.thumbnailUrl?.trim() ?? "";
-  if (
-    thumb &&
-    ((thumb.startsWith("/") && !thumb.startsWith("//")) ||
-      thumb.startsWith("data:") ||
-      thumb.startsWith("blob:"))
-  ) {
+  if (thumb && thumb.startsWith("/") && !thumb.startsWith("//")) {
     return thumb;
   }
   return resolvePromoPhotoSrc(vehicle, photoIndex);

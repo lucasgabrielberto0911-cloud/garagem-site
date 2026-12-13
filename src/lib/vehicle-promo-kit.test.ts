@@ -684,10 +684,11 @@ test("resolvePromoPhotoSrc, modal e menus: funciona para consignados, alvos >= 4
   assert.match(actionsMenuSource, /Kit de divulgação/);
 });
 
-test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF (400) e serve foto same-origin para estoque próprio e consignado (200)", async () => {
+test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), bloqueia SSRF (400) e serve foto same-origin para estoque próprio e consignado (200)", async () => {
   let archiveDownloadCalls = 0;
+  let prismaFindCalls = 0;
   let sessionActive = true;
-  const dbVehicle: {
+  let dbVehicle: {
     photos: Array<{ id: string; url: string; thumbnailUrl?: string | null }>;
   } | null = {
     photos: [
@@ -719,7 +720,10 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
       return {
         prisma: {
           vehicle: {
-            findFirst: async () => dbVehicle,
+            findFirst: async () => {
+              prismaFindCalls++;
+              return dbVehicle;
+            },
           },
         },
       };
@@ -749,18 +753,29 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
 
   const params = Promise.resolve({ vehicleId: mockVehicle.id });
 
-  // 1. Sem sessão -> 401 (inclusive para ?list=1)
+  // 1. Sem sessão -> 401 ANTES de consultar o banco (inclusive para ?list=1 e veículo inexistente)
   sessionActive = false;
+  prismaFindCalls = 0;
   const unauthRes = await GET(
     new Request(`https://site.test/api/fotos/story/${mockVehicle.id}`),
     { params },
   );
   assert.equal(unauthRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
+
   const unauthListRes = await GET(
     new Request(`https://site.test/api/fotos/story/${mockVehicle.id}?list=1`),
     { params },
   );
   assert.equal(unauthListRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
+
+  const unauthMissingRes = await GET(
+    new Request("https://site.test/api/fotos/story/veiculo-inexistente?list=1"),
+    { params: Promise.resolve({ vehicleId: "veiculo-inexistente" }) },
+  );
+  assert.equal(unauthMissingRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
 
   // 2. ?list=1 autenticado retorna a lista ordenada sem baixar bytes do Storage
   sessionActive = true;
@@ -769,12 +784,23 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
     { params },
   );
   assert.equal(listRes.status, 200);
+  assert.equal(listRes.headers.get("cache-control"), "private, no-store");
   const listJson = (await listRes.json()) as {
     photos: Array<{ id: string; url: string; thumbnailUrl?: string | null }>;
   };
   assert.equal(listJson.photos.length, 2);
   assert.equal(listJson.photos[1].url, "https://pub-revisao123.r2.dev/corolla-painel.webp");
   assert.equal(archiveDownloadCalls, 0);
+
+  // 2b. ?list=1 autenticado para veículo inexistente -> 404
+  const savedVehicle = dbVehicle;
+  dbVehicle = null;
+  const missingListRes = await GET(
+    new Request(`https://site.test/api/fotos/story/${mockVehicle.id}?list=1`),
+    { params },
+  );
+  assert.equal(missingListRes.status, 404);
+  dbVehicle = savedVehicle;
 
   // 3. URL externa arbitrária fora do acervo -> 400 (anti-SSRF)
   const ssrfRes = await GET(
@@ -867,6 +893,22 @@ test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1)
           {
             url: "https://cdn.example/full.webp",
             thumbnailUrl: "https://external.example/thumb.webp",
+          },
+        ],
+      },
+      0,
+    ),
+    /^\/api\/fotos\/story\/veh-1\?url=/,
+  );
+  // data: e blob: vindos do banco não passam direto na triagem: caem no proxy anti-SSRF
+  assert.match(
+    resolvePromoDetailProbeSrc(
+      {
+        id: "veh-1",
+        photos: [
+          {
+            url: "https://cdn.example/full.webp",
+            thumbnailUrl: "data:image/png;base64,AAAA",
           },
         ],
       },
