@@ -14,6 +14,7 @@ const grupos = {
   ],
   Vendas: [
     ["Vendas", "/admin/vendas"],
+    ["Repasse", "/admin/repasse"],
     ["Promissórias", "/admin/promissorias"],
   ],
   Site: [

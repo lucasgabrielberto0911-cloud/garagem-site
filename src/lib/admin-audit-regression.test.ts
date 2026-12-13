@@ -10,6 +10,7 @@ let writes: string[];
 let reserved: boolean;
 let documented: boolean;
 let sold: boolean;
+let vehicleStatus: string;
 let overflow: boolean;
 let authenticated: boolean;
 let expected: Date;
@@ -28,7 +29,10 @@ const models = {
   vehicleReservation: { findFirst: async () => reserved ? { id: "reserva-ficticia" } : null },
   commercialDocument: { findFirst: async () => documented ? { id: "recibo-ficticio" } : null },
   sale: { findUnique: async () => sold ? { id: "venda-ficticia" } : null },
-  vehicle: { delete: async () => { writes.push("delete"); return { id: "anuncio", photos: [], costs: [], documents: [] }; } },
+  vehicle: {
+    findUnique: async () => ({ id: "anuncio", status: vehicleStatus }),
+    delete: async () => { writes.push("delete"); return { id: "anuncio", photos: [], costs: [], documents: [] }; },
+  },
   adminAudit: { create: async ({ data }: { data: (typeof audits)[number] }) => { audits.push(data); } },
   customer: {
     findUnique: async () => ({ id: "cliente-ficticio" }), findFirst: async () => null,
@@ -98,7 +102,7 @@ try {
 beforeEach(() => {
   missingIssuanceColumn = null;
   missingCustomerVersion = false; unexpectedColumn = false; customerQueries = []; writtenPhones = [];
-  notes = []; audits = []; writes = []; lead = null; reserved = false; documented = false; sold = false; overflow = false; authenticated = true; expected = initialDate; routeNotes = []; routeQuery = {};
+  notes = []; audits = []; writes = []; lead = null; reserved = false; documented = false; sold = false; vehicleStatus = "disponivel"; overflow = false; authenticated = true; expected = initialDate; routeNotes = []; routeQuery = {};
 });
 function form(values: Record<string, string | undefined>) { const data = new FormData(); for (const [key, value] of Object.entries(values)) if (value !== undefined) data.set(key, value); return data; }
 function issuance() {
@@ -111,6 +115,13 @@ for (const kind of ["reserva", "recibo", "venda"]) test(`exclusão preserva ${ki
   assert.equal(result?.ok, false); assert.match(result?.message ?? "", /histórico/);
   assert.deepEqual(writes, []);
   assert.equal(audits[0].action, "vehicle.delete.blocked");
+});
+test("exclusão genérica bloqueia veículo de repasse e orienta usar a aba Repasse", async () => {
+  vehicleStatus = "repasse";
+  const result = await vehicle.deleteVehicle("anuncio");
+  assert.equal(result?.ok, false);
+  assert.match(result?.message ?? "", /Use a aba Repasse/);
+  assert.deepEqual(writes, []);
 });
 test("repetir emissão devolve os mesmos IDs e não cria outro lote", async () => {
   const first = await promissory.createPromissoryNotes(issuance());

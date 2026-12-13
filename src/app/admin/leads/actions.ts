@@ -22,6 +22,7 @@ import {
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { emailFromLeadNotes } from "@/lib/wanted-lead";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/repasse";
 
 export type LeadActionState = { ok: boolean; message: string };
 
@@ -342,8 +343,9 @@ export async function savePurchaseLead(form: FormData): Promise<LeadActionState>
           })
         : null;
       if (id && !existing?.source?.startsWith("whatsapp:")) throw new Error("Conversa não encontrada.");
-      const vehicle = interestVehicleId ? await tx.vehicle.findUnique({
-        where: { id: interestVehicleId }, select: { brand: true, model: true, version: true, yearModel: true },
+      const vehicle = interestVehicleId ? await tx.vehicle.findFirst({
+        where: { id: interestVehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
+        select: { brand: true, model: true, version: true, yearModel: true },
       }) : null;
       if (interestVehicleId && !vehicle) throw new Error("Veículo não encontrado.");
       const terminal = status === "fechado" || status === "perdido";

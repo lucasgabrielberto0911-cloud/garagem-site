@@ -1,7 +1,7 @@
 import { localDateInput } from "./admin-date";
 import { formatAdminMoney } from "./admin-money";
-import type { ContractPaymentItem } from "./admin-commercial";
-import { parseContractPaymentsJson } from "./admin-commercial";
+import type { ContractPaymentItem, EarlyReleaseConditions } from "./admin-commercial";
+import { formatCartaCreditoPhrase, parseContractPaymentsJson } from "./admin-commercial";
 import { formatPlateDisplay } from "./format";
 import {
   extractSaleCommission,
@@ -27,6 +27,7 @@ export type SoldCommercialDoc = {
   conditions?: string;
   signal?: { amount?: number; receiptId?: string; date?: string };
   payments?: ContractPaymentItem[];
+  earlyRelease?: EarlyReleaseConditions;
 };
 
 export type SaleContractMatchInput = {
@@ -138,7 +139,9 @@ export function soldVehicleHeaderFacts(vehicle: {
 
 export function commercialDocumentKindLabel(kind: string): string {
   if (kind === "contrato") return "Contrato";
+  if (kind === "contrato-repasse") return "Contrato de repasse";
   if (kind === "recibo") return "Recibo";
+  if (kind === "recibo-repasse") return "Recibo de repasse";
   if (kind === "proposta") return "Proposta";
   return kind;
 }
@@ -182,6 +185,8 @@ export function formatSoldPaymentLine(
         : "";
       return `Promissória: ${amount}${noteInfo}`;
     }
+    case "carta_credito":
+      return `Carta de crédito: ${formatCartaCreditoPhrase(item)}`;
   }
 }
 

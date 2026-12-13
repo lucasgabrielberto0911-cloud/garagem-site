@@ -36,6 +36,9 @@ import {
 import { queryPublicVehicleCards } from "@/lib/public-vehicle-cards";
 import { mapCatalogBodyStyle } from "@/lib/catalog-feed";
 import {
+  NON_REPASSE_PUBLIC_VEHICLE_WHERE,
+  NON_REPASSE_SALE_WHERE,
+  PUBLIC_INTEREST_VEHICLE_WHERE,
   PUBLIC_LISTING_VEHICLE_WHERE,
   PUBLIC_SITEMAP_VEHICLE_WHERE,
 } from "@/lib/public-stock";
@@ -260,13 +263,13 @@ async function findDetailVehicle(
 ): Promise<PublicVehicleDetail | null> {
   try {
     return (await prisma.vehicle.findFirst({
-      where: { id, historical: false },
+      where: { id, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
       select: PUBLIC_VEHICLE_DETAIL_SELECT,
     })) as PublicVehicleDetail | null;
   } catch (error) {
     if (!isMissingColumnError(error, "thumbnailUrl")) throw error;
     const row = await prisma.vehicle.findFirst({
-      where: { id, historical: false },
+      where: { id, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
       select: PUBLIC_VEHICLE_DETAIL_SELECT_LEGACY,
     });
     if (!row) return null;
@@ -452,7 +455,7 @@ export const getVehiclesByIds = cache((ids: readonly string[]) => {
 const loadVehicleByIdCached = unstable_cache(
   async (id: string) =>
     prisma.vehicle.findFirst({
-      where: { id, status: { not: "vendido" } },
+      where: { id, ...PUBLIC_INTEREST_VEHICLE_WHERE },
       select: {
         id: true,
         brand: true,
@@ -460,7 +463,7 @@ const loadVehicleByIdCached = unstable_cache(
         yearModel: true,
       },
     }),
-  ["vehicle-interest-v1"],
+  ["vehicle-interest-v2"],
   PUBLIC_CACHE,
 );
 
@@ -976,7 +979,7 @@ const loadStockBrandsCached = unstable_cache(
   async (take: number) => {
     const rows = await prisma.vehicle.groupBy({
       by: ["brand"],
-      where: { status: "disponivel" },
+      where: PUBLIC_SITEMAP_VEHICLE_WHERE,
       _count: { _all: true },
       orderBy: { _count: { brand: "desc" } },
       take,
@@ -1014,8 +1017,8 @@ const EMPTY_STATS = {
 const loadSiteStatsCached = unstable_cache(
   async () => {
     const [availableLive, salesLive, settings] = await Promise.all([
-      prisma.vehicle.count({ where: { status: "disponivel" } }),
-      prisma.sale.count(),
+      prisma.vehicle.count({ where: PUBLIC_SITEMAP_VEHICLE_WHERE }),
+      prisma.sale.count({ where: NON_REPASSE_SALE_WHERE }),
       prisma.siteSettings.findUnique({
         where: { id: "default" },
         select: {

@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth";
 import { isSameOriginRequest } from "@/lib/admin-request-origin";
 import { expireAdminData } from "@/lib/admin-revalidate";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/repasse";
 import {
   MATCH_DISMISSED_ACTION,
   wantedPreparationMatch,
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
     }
     const [lead, vehicle, prep] = await Promise.all([
       prisma.leadVenda.findUnique({ where: { id: body.leadId } }),
-      prisma.vehicle.findUnique({ where: { id: body.vehicleId } }),
+      prisma.vehicle.findFirst({ where: { id: body.vehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE } }),
       prisma.preparationVehicle.findUnique({ where: { id: body.vehicleId } }),
     ]);
     const matched = lead && vehicle

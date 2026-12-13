@@ -47,6 +47,11 @@ import {
   revalidatePublicStockMany,
 } from "@/lib/public-stock-revalidate";
 import { formatBrandName, formatModelName } from "@/lib/format";
+import {
+  isRepasseVehicle,
+  NON_REPASSE_VEHICLE_WHERE,
+  REPASSE_ADMIN_BLOCK_MESSAGE,
+} from "@/lib/repasse";
 
 export type VehicleFormState = {
   error?: string;
@@ -397,12 +402,16 @@ export async function updateVehicle(
 
     const previousVehicle = await prisma.vehicle.findUnique({
       where: { id },
-      select: { id: true, brand: true, model: true, version: true, yearModel: true, locationCity: true },
+      select: { id: true, status: true, brand: true, model: true, version: true, yearModel: true, locationCity: true },
     });
+    if (isRepasseVehicle(previousVehicle)) {
+      return { updatedAt: _prev.updatedAt, error: REPASSE_ADMIN_BLOCK_MESSAGE };
+    }
 
     const result = await withAdminStorageLock(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
       const current = await tx.vehicle.findUniqueOrThrow({ where: { id } });
+      if (isRepasseVehicle(current)) throw new Error(REPASSE_ADMIN_BLOCK_MESSAGE);
       if (data.status === "disponivel") await assertNoVehicleSales(tx, [id]);
       if (data.status === "reservado" && current.status !== "reservado") throw new Error("Use a aba Operação para reservar com cliente, sinal e prazo.");
       if (data.status === "vendido" && current.status !== "vendido" && !(await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } }))) throw new Error("Conclua o fluxo de venda para marcar o veículo como vendido.");
@@ -537,8 +546,17 @@ export async function updateVehicle(
 
 export async function deleteVehicle(id: string) {
   const session = await requireAdmin();
+  let blockedMessage: string | null = null;
   const vehicle = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
+    const existing = await tx.vehicle.findUnique({
+      where: { id },
+      select: { status: true },
+    });
+    if (isRepasseVehicle(existing)) {
+      blockedMessage = REPASSE_ADMIN_BLOCK_MESSAGE;
+      return null;
+    }
     const [reservation, document, sale] = await Promise.all([
       tx.vehicleReservation.findFirst({ where: { vehicleId: id }, select: { id: true } }),
       tx.commercialDocument.findFirst({ where: { vehicleId: id }, select: { id: true } }),
@@ -556,7 +574,7 @@ export async function deleteVehicle(id: string) {
     await recordAdminAudit(tx, session.adminId, id, "vehicle.delete", {});
     return row;
   });
-  if (!vehicle) return { ok: false, message: "Este anúncio tem reserva, venda ou documento comercial. Preserve o histórico da operação; ele não pode ser excluído." };
+  if (!vehicle) return { ok: false, message: blockedMessage ?? "Este anúncio tem reserva, venda ou documento comercial. Preserve o histórico da operação; ele não pode ser excluído." };
   await deleteUnusedAdminFiles([
     ...(vehicle?.photos.flatMap((photo) => [
       photo.url,
@@ -588,12 +606,13 @@ export async function markVehicleAsSold(id: string) {
 
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
-    if (!(await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } }))) throw new Error("Conclua o fluxo de venda para marcar o veículo como vendido.");
-    await tx.vehicleReservation.updateMany({ where: { vehicleId: id, status: "ativa" }, data: { status: "convertida" } });
     const previous = await tx.vehicle.findUniqueOrThrow({
       where: { id },
       select: { status: true },
     });
+    if (isRepasseVehicle(previous)) throw new Error(REPASSE_ADMIN_BLOCK_MESSAGE);
+    if (!(await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } }))) throw new Error("Conclua o fluxo de venda para marcar o veículo como vendido.");
+    await tx.vehicleReservation.updateMany({ where: { vehicleId: id, status: "ativa" }, data: { status: "convertida" } });
     await tx.vehicle.update({
       where: { id },
       data: { status: "vendido", featured: false },
@@ -639,6 +658,11 @@ export async function setVehicleStatus(id: string, status: string) {
 
   const conflict = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Vehicle" WHERE "id" = ${id} FOR UPDATE`;
+    const previous = await tx.vehicle.findUniqueOrThrow({
+      where: { id },
+      select: { status: true },
+    });
+    if (isRepasseVehicle(previous)) throw new VehicleSaleConflictError(REPASSE_ADMIN_BLOCK_MESSAGE);
     if (status === "disponivel") await assertNoVehicleSales(tx, [id]);
     if (status === "vendido" && !(await tx.sale.findUnique({ where: { vehicleId: id }, select: { id: true } }))) throw new VehicleSaleConflictError("Conclua o fluxo de venda para marcar o veículo como vendido.");
     await tx.vehicleReservation.updateMany({
@@ -657,10 +681,6 @@ export async function setVehicleStatus(id: string, status: string) {
             ? "convertida"
             : "cancelada",
       },
-    });
-    const previous = await tx.vehicle.findUniqueOrThrow({
-      where: { id },
-      select: { status: true },
     });
     await tx.vehicle.update({
       where: { id },
@@ -704,7 +724,7 @@ export async function setVehiclesStatus(
   }
 
   const rows = await prisma.vehicle.findMany({
-    where: { id: { in: unique }, historical: false },
+    where: { id: { in: unique }, historical: false, ...NON_REPASSE_VEHICLE_WHERE },
     select: {
       id: true,
       status: true,
@@ -713,6 +733,15 @@ export async function setVehiclesStatus(
       price: true,
     },
   });
+  if (rows.length === 0) {
+    const repasseMatch = await prisma.vehicle.findFirst({
+      where: { id: { in: unique }, status: "repasse" },
+      select: { id: true },
+    });
+    if (repasseMatch) {
+      return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+    }
+  }
   const priceBlockedIds = new Set(
     status === "disponivel"
       ? rows
@@ -813,6 +842,9 @@ export async function setVehicleFeatured(id: string, featured: boolean) {
   if (!current) {
     return { ok: false, message: "Veículo não encontrado." };
   }
+  if (isRepasseVehicle(current)) {
+    return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+  }
   if (featured && current.status !== "disponivel") {
     return {
       ok: false,
@@ -868,6 +900,9 @@ export async function setVehiclePrice(id: string, priceRaw: string) {
   if (!current) {
     return { ok: false as const, message: "Veículo não encontrado." };
   }
+  if (isRepasseVehicle(current)) {
+    return { ok: false as const, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+  }
   if (current.status === "vendido") {
     return { ok: false as const, message: "Veículo vendido não muda de preço." };
   }
@@ -890,6 +925,7 @@ export async function setVehiclePrice(id: string, priceRaw: string) {
         select: { price: true, status: true },
       });
       if (!locked) throw new Error("PRICE_VEHICLE_NOT_FOUND");
+      if (isRepasseVehicle(locked)) throw new Error("PRICE_VEHICLE_REPASSE");
       if (locked.status === "vendido") throw new Error("PRICE_VEHICLE_SOLD");
       beforePrice = locked.price;
       if (locked.price === price) return;
@@ -899,6 +935,9 @@ export async function setVehiclePrice(id: string, priceRaw: string) {
       });
     });
   } catch (error: unknown) {
+    if (error instanceof Error && error.message === "PRICE_VEHICLE_REPASSE") {
+      return { ok: false as const, message: REPASSE_ADMIN_BLOCK_MESSAGE };
+    }
     if (error instanceof Error && error.message === "PRICE_VEHICLE_SOLD") {
       return { ok: false as const, message: "Veículo vendido não muda de preço." };
     }
@@ -942,6 +981,9 @@ export async function duplicateVehicle(
 
   if (!source) {
     return { ok: false as const, message: "Veículo não encontrado." };
+  }
+  if (isRepasseVehicle(source)) {
+    return { ok: false as const, message: REPASSE_ADMIN_BLOCK_MESSAGE };
   }
 
   const payload = buildDuplicateDraftPayload(source);

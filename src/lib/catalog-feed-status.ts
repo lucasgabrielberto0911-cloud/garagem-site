@@ -5,6 +5,7 @@ import {
   type CatalogFeedVehicle,
 } from "@/lib/catalog-feed";
 import { CATALOG_FEED_WHERE } from "@/lib/catalog-feed-query";
+import { REPASSE_STATUS } from "@/lib/repasse";
 import { site } from "@/lib/site";
 
 /** Rota pública principal do feed CSV lida pelo Commerce Manager da Meta. */
@@ -44,7 +45,9 @@ export function catalogStatusFor(
     reasons.push("Consignado (nunca entra)");
   }
 
-  if (vehicle.historical === true) {
+  if (vehicle.status === REPASSE_STATUS) {
+    reasons.push("Repasse (nunca entra)");
+  } else if (vehicle.historical === true) {
     reasons.push("Histórico");
   }
 
@@ -54,7 +57,10 @@ export function catalogStatusFor(
     reasons.push("Vendido, aguardando entrega");
   } else if (vehicle.status === "vendido") {
     reasons.push("Vendido");
-  } else if (vehicle.status !== CATALOG_FEED_WHERE.status) {
+  } else if (
+    vehicle.status !== REPASSE_STATUS &&
+    vehicle.status !== CATALOG_FEED_WHERE.status
+  ) {
     reasons.push("Indisponível");
   }
 

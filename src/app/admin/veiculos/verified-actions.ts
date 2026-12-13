@@ -7,6 +7,7 @@ import { getSession } from "@/lib/auth";
 import { withAdminStorageLock } from "@/lib/admin-storage-lock";
 import { isMissingTableError } from "@/lib/prisma-errors";
 import { revalidatePublicStock } from "@/lib/public-stock-revalidate";
+import { isRepasseVehicle, REPASSE_ADMIN_BLOCK_MESSAGE } from "@/lib/repasse";
 import {
   VERIFIED_TOPICS,
   parseVerifiedItems,
@@ -40,9 +41,10 @@ export async function saveVehicleVerifiedInfo(
     const invalid = await withAdminStorageLock(async (tx) => {
       // A leitura e a gravação compartilham o lock da reconciliação de fotos.
       const vehicle = await tx.vehicle.findUnique({
-        where: { id: vehicleId }, select: { category: true, photos: { select: { id: true } } },
+        where: { id: vehicleId }, select: { status: true, category: true, photos: { select: { id: true } } },
       });
       if (!vehicle) return { ok: false, message: "Veículo não encontrado." };
+      if (isRepasseVehicle(vehicle)) return { ok: false, message: REPASSE_ADMIN_BLOCK_MESSAGE };
       const result = sanitizeVerifiedDrafts(drafts, new Set(vehicle.photos.map(photo => photo.id)), vehicle.category === "moto");
       if (!result.ok) return { ok: false, message: result.message };
       savedCount = result.items.length;

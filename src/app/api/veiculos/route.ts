@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { attachCachedPhotoLqip } from "@/lib/photo-lqip-cache";
 import { queryPublicVehicleCards } from "@/lib/public-vehicle-cards";
+import { PUBLIC_INTEREST_VEHICLE_WHERE } from "@/lib/public-stock";
 
 const MAX_IDS = 60;
 
@@ -22,7 +23,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const rawVehicles = await queryPublicVehicleCards({
-      where: { id: { in: ids }, status: { not: "vendido" } },
+      where: { id: { in: ids }, ...PUBLIC_INTEREST_VEHICLE_WHERE },
     });
 
     const order = new Map(ids.map((id, index) => [id, index]));

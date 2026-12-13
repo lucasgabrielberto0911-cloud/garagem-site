@@ -14,7 +14,7 @@ const test = base.extend<{ audit: Fixture }>({
     const password = "auditoria-local-ficticia";
     const admin = await db.admin.create({ data: { name: "Auditoria Fictícia", email, passwordHash: await bcrypt.hash(password, 4) } });
     const customer = await db.customer.create({ data: { name: `Cliente Fictício ${suffix}`, phone: "27999990000", cpf: "11144477735", address: "Rua Fictícia, 1" } });
-    const vehicle = await db.vehicle.create({ data: { brand: "Fiat", model: `Auditoria ${suffix}`, year: 2022, yearModel: 2023, price: 1000, km: 10000, fuel: "Flex", transmission: "Manual" } });
+    const vehicle = await db.vehicle.create({ data: { brand: "Fiat", model: `Auditoria ${suffix}`, year: 2022, yearModel: 2023, price: 1000, km: 10000, fuel: "Flex", transmission: "Manual", plate: "ABC1D23" } });
     await page.route("**/fotos/**", route => route.fulfill({ path: "public/branding/placeholder-car.png", contentType: "image/png" }));
     await page.route("**/*.supabase.co/storage/**", route => route.abort());
     try {

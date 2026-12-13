@@ -23,6 +23,7 @@ import {
   type CatalogVehicleStatus,
 } from "@/lib/catalog-feed-status";
 import { prisma } from "@/lib/prisma";
+import { REPASSE_STATUS } from "@/lib/repasse";
 import { site } from "@/lib/site";
 
 export const dynamic = "force-dynamic";
@@ -74,7 +75,10 @@ export default async function AdminCatalogoPage() {
   const vehicles = await withCatalogColumnFallback<AdminCatalogVehicle[]>(
     async (columns) => {
       const rows = await prisma.vehicle.findMany({
-        where: { status: { not: "vendido" } },
+        where: {
+          historical: false,
+          status: { notIn: ["vendido", REPASSE_STATUS] },
+        },
         orderBy: { updatedAt: "desc" },
         take: 400,
         select: {

@@ -12,7 +12,7 @@ const test = base.extend<{ saleData: { vehicleId: string; customerId: string; no
     const password = "contrato-notas-local-123";
     const admin = await db.admin.create({ data: { name: "Teste contrato promissórias", email, passwordHash: await bcrypt.hash(password, 4) } });
     const customer = await db.customer.create({ data: { name: "Comprador Fictício Promissórias", cpf: "11144477735", phone: `279${randomInt(10000000, 99999999)}`, address: "Rua Fictícia, 100, Linhares/ES" } });
-    const vehicle = await db.vehicle.create({ data: { brand: "Fiat", model: `Contrato Notas ${suffix}`, year: 2022, yearModel: 2023, km: 10000, price: 2500.01, fuel: "Flex", transmission: "Manual" } });
+    const vehicle = await db.vehicle.create({ data: { brand: "Fiat", model: `Contrato Notas ${suffix}`, year: 2022, yearModel: 2023, km: 10000, price: 2500.01, fuel: "Flex", transmission: "Manual", plate: "ABC1D23" } });
     const note = await db.promissoryNote.create({ data: {
       customerId: customer.id, issuerName: customer.name, issuerCpf: "111.444.777-35", issuerPhone: customer.phone, issuerAddress: customer.address!, issuerBirthDate: new Date("1980-01-01"),
       amount: "1500.01", dueDate: new Date("2027-01-31"), issuedAt: new Date("2026-10-30"), issuePlace: "Linhares/ES", paymentPlace: "Linhares/ES",
@@ -68,11 +68,21 @@ test("venda: erro posiciona foco na busca, parcela, placa e valor inválidos", a
   await expect(page.getByRole("button", { name: "+ À vista/PIX", exact: true })).toBeFocused();
   await page.getByRole("button", { name: "+ Financiamento", exact: true }).click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByLabel("Banco", { exact: true })).toBeFocused();
+  await page.getByLabel("Banco", { exact: true }).fill("Santander");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByLabel("Número de parcelas", { exact: true })).toBeFocused();
   await page.getByLabel("Número de parcelas", { exact: true }).fill("12");
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByLabel("Valor da parcela", { exact: true })).toBeFocused();
+  await page.getByLabel("Valor da parcela", { exact: true }).fill("250,00");
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByLabel("Valor financiado", { exact: true })).toBeFocused();
   await page.getByRole("button", { name: "✓ Financiamento", exact: true }).click();
+  await page.getByRole("button", { name: "+ Carta de crédito", exact: true }).click();
+  await page.getByRole("button", { name: "Continuar", exact: true }).click();
+  await expect(page.getByLabel("Administradora", { exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "✓ Carta de crédito", exact: true }).click();
   await page.getByRole("button", { name: "+ Troca", exact: true }).click();
   await page.getByRole("button", { name: "Continuar", exact: true }).click();
   await expect(page.getByLabel("Veículo/descrição", { exact: true })).toBeFocused();
