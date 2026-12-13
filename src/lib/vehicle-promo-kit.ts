@@ -111,7 +111,7 @@ export const PROMO_ART_SPECS: Record<PromoArtKind, PromoArtSpec> = {
     ratioLabel: "9:16",
     fileSuffix: "story-1080x1920",
     photoBox: STORY_PHOTO_BOX,
-    // Zona segura de texto (270–1536): logo, selo, modelo, ficha, ingresso e contatos.
+    // Zona segura de texto (250–1504): logo, selo, modelo, ficha, ingresso e contatos.
     // O painel de interior (ou base limpa com logo) e o site no rodapé ficam abaixo dela e são só visuais.
     safeArea: {
       top: STORY_V2_SAFE_TOP,

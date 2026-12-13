@@ -535,11 +535,11 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
       assert.ok(allText.includes(PROMO_DOMAIN_TEXT));
     }
 
-    // Safe zone vertical estrita no Story V2 (270..1536 para textos essenciais;
+    // Safe zone vertical estrita no Story V2 (250..1504 para textos essenciais;
     // SUAGARAGEM.NET fica no rodapé visual abaixo da zona segura).
     if (kind === "story") {
-      assert.equal(spec.safeArea.top, 270);
-      assert.equal(spec.safeArea.bottom, 1536);
+      assert.equal(spec.safeArea.top, 250);
+      assert.equal(spec.safeArea.bottom, 1504);
       for (const [lineY, parts] of byLine.entries()) {
         if (parts.join("") === "SUAGARAGEM.NET") continue;
         assert.ok(
