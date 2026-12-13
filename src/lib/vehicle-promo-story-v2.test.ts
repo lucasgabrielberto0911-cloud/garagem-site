@@ -55,13 +55,28 @@ import {
 import {
   PROMO_ART_LOADING_MESSAGE,
   PROMO_DOWNLOAD_ABORTED_MESSAGE,
+  PROMO_PHOTO_LIST_ERROR_MESSAGE,
   STORY_FONT_LOADING_MESSAGE,
+  STORY_PREPARING_MESSAGE,
   buildPromoNonStoryRenderKey,
   buildPromoStoryRenderKey,
   canDownloadPromoArt,
+  fetchPromoPhotoList,
+  resolvePromoKitModalState,
   shouldAbortPromoDownload,
 } from "./vehicle-promo-kit-state";
 import { STORY_BRAND_ICON_PATHS } from "./vehicle-promo-story-icons";
+import {
+  STORY_DETAIL_DEFAULT_FOCUS_Y,
+  STORY_DETAIL_MIN_CONFIDENCE_SCORE,
+  computePhotoColorSignature,
+  estimateHorizontalCarBoxFromPixels,
+  isDetailPhotoConfident,
+  resolveDetailProbeIndices,
+  runBoundedDetailProbes,
+  scoreDetailPhotoPixels,
+  selectBestDetailPhoto,
+} from "./vehicle-promo-story-analysis";
 import { VehiclePromoKitModal } from "@/components/admin/VehiclePromoKitModal";
 
 const baseVehicle: PromoVehicle = {
@@ -1048,6 +1063,12 @@ test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bl
   // Todos os botões de download começam desabilitados até os canvases ficarem prontos
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar tudo \(ZIP\)<\/button>/);
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar Story<\/button>/);
+  // Estado acessível de espera no contêiner do Story
+  assert.match(htmlAvailable, /aria-busy="true"/);
+  assert.match(
+    htmlAvailable,
+    /role="status"[^>]*aria-live="polite"[^>]*>Preparando Story…<\/div>/,
+  );
   assert.doesNotMatch(htmlAvailable, /\btext-xs\b|\btext-sm\b/);
   assert.doesNotMatch(htmlAvailable, /bg-brand-gradient/);
 
@@ -1085,4 +1106,725 @@ test("renderStoryV2Art: funciona sem foto principal (fallback limpo) e sem preç
   assert.doesNotMatch(allText, /R\$\s*0/);
   const check = evaluateStoryV2SelfCheck(diagnostics.boxes);
   assert.equal(check.ok, true, check.issues.join(" | "));
+});
+
+test("Story V2 painel de interior: desenha o panorama 960×210 quando há foto interna e cartão base composto quando não há", () => {
+  // 1. Com foto interna: presença do painel na caixa 960×210 em y=1596 e domínio em 1866
+  const withDetail = createRichStoryMockContext();
+  const diagWithDetail: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(withDetail.ctx, baseVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    detailImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagWithDetail,
+  });
+
+  const panelBox = diagWithDetail.boxes.find((b) => b.label === "painel");
+  assert.ok(panelBox, "Painel de interior precisa aparecer quando detailImg existe");
+  assert.equal(panelBox.x, 60);
+  assert.equal(panelBox.y, 1596);
+  assert.equal(panelBox.w, 960);
+  assert.equal(panelBox.h, 210);
+  assert.equal(
+    diagWithDetail.boxes.some((b) => b.label === "painel-base"),
+    false,
+  );
+  // 4 drawImages: fundo blur + foto principal + logo topo + foto do painel
+  assert.equal(withDetail.draws.length, 4);
+  assert.equal(withDetail.draws[3].filter, "none");
+  assert.equal(evaluateStoryV2SelfCheck(diagWithDetail.boxes).ok, true);
+
+  // 2. Sem foto interna: base institucional na mesma caixa 960×210 + logo + domínio sem vazio grande
+  const withoutDetail = createRichStoryMockContext();
+  const diagWithoutDetail: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(withoutDetail.ctx, baseVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    detailImg: null,
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagWithoutDetail,
+  });
+
+  const basePanel = diagWithoutDetail.boxes.find((b) => b.label === "painel-base");
+  const baseLogo = diagWithoutDetail.boxes.find((b) => b.label === "logo-base");
+  assert.ok(basePanel);
+  assert.ok(baseLogo);
+  assert.equal(basePanel.x, 60);
+  assert.equal(basePanel.y, 1596);
+  assert.equal(basePanel.w, 960);
+  assert.equal(basePanel.h, 210);
+  assert.equal(evaluateStoryV2SelfCheck(diagWithoutDetail.boxes).ok, true);
+});
+
+test("escolha local da foto interna e estimação de carBox: prefere painel horizontal sobre externas e verticais", () => {
+  const makeSyntheticRgba = (
+    w: number,
+    h: number,
+    paint: (x: number, y: number) => [number, number, number],
+  ) => {
+    const out = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const [r, g, b] = paint(x, y);
+        const i = (y * w + x) * 4;
+        out[i] = r;
+        out[i + 1] = g;
+        out[i + 2] = b;
+        out[i + 3] = 255;
+      }
+    }
+    return out;
+  };
+
+  const w = 64;
+  const h = 48;
+
+  // Cena externa típica: céu azul no topo, vegetação na faixa média, asfalto cinza embaixo
+  const exteriorRgba = makeSyntheticRgba(w, h, (_x, y) => {
+    if (y < h * 0.35) return [170, 200, 235]; // céu azul claro
+    if (y < h * 0.52) return [70, 125, 65]; // vegetação verde
+    return [135, 138, 142]; // asfalto homogêneo
+  });
+  const mainSignature = computePhotoColorSignature(exteriorRgba, w, h);
+
+  // Cena interna de painel frontal: forro de teto + colunas A nas laterais do para-brisa,
+  // metade inferior escura/neutra com botões e detalhes equilibrados L/R
+  const interiorRgba = makeSyntheticRgba(w, h, (x, y) => {
+    const inWindshield =
+      y >= h * 0.06 && y < h * 0.24 && x >= w * 0.2 && x <= w * 0.8;
+    if (inWindshield) return [190, 196, 202]; // para-brisa central
+    const detail = ((x + y) % 3 === 0 ? 42 : 0) + (x % 7 === 0 ? 28 : 0);
+    const base = 32 + detail;
+    return [base, base + 2, base + 4];
+  });
+
+  // Cena externa traseira (céu + carro + asfalto) e close de roda/pneu escuro com topo claro
+  const rearExteriorRgba = makeSyntheticRgba(w, h, (_x, y) => {
+    if (y < h * 0.34) return [176, 204, 232];
+    if (y < h * 0.54) return [65, 118, 60];
+    return [132, 136, 140];
+  });
+  const wheelCloseupRgba = makeSyntheticRgba(w, h, (x, y) => {
+    if (y < h * 0.36) return [210, 212, 216]; // paralama / fundo claro no topo
+    const dx = x - w / 2;
+    const dy = y - h * 0.65;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 11) return [175, 178, 182]; // calota/aro claro
+    if (dist < 18) return [32, 34, 38]; // pneu escuro
+    return [145, 148, 152]; // piso cinza ao redor
+  });
+
+  const extScore = scoreDetailPhotoPixels({
+    rgba: exteriorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 1,
+    totalCount: 6,
+    mainSignature,
+  });
+  const rearScore = scoreDetailPhotoPixels({
+    rgba: rearExteriorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 2,
+    totalCount: 6,
+    mainSignature,
+  });
+  const wheelScore = scoreDetailPhotoPixels({
+    rgba: wheelCloseupRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 4,
+    totalCount: 6,
+    mainSignature,
+  });
+  const intHorizontal = scoreDetailPhotoPixels({
+    rgba: interiorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+    index: 3,
+    totalCount: 6,
+    mainSignature,
+  });
+  const intVertical = scoreDetailPhotoPixels({
+    rgba: interiorRgba,
+    width: w,
+    height: h,
+    naturalWidth: 960,
+    naturalHeight: 1280,
+    index: 5,
+    totalCount: 6,
+    mainSignature,
+  });
+
+  assert.equal(intHorizontal.isLikelyInterior, true);
+  assert.equal(isDetailPhotoConfident(intHorizontal), true);
+  assert.ok(intHorizontal.score >= STORY_DETAIL_MIN_CONFIDENCE_SCORE);
+
+  // Externas (frente, traseira, roda) e retrato vertical são rejeitadas pela confiança mínima
+  assert.equal(isDetailPhotoConfident(extScore), false);
+  assert.equal(isDetailPhotoConfident(rearScore), false);
+  assert.equal(isDetailPhotoConfident(wheelScore), false);
+  assert.equal(isDetailPhotoConfident(intVertical), false);
+  assert.ok(intHorizontal.score > extScore.score + 40);
+  assert.ok(intHorizontal.score > intVertical.score + 40);
+
+  const picked = selectBestDetailPhoto(
+    [extScore, rearScore, wheelScore, intVertical, intHorizontal],
+    0,
+  );
+  assert.equal(picked.index, 3);
+  assert.ok(picked.focusY >= 0.46 && picked.focusY <= 0.6);
+
+  // Nenhuma candidata plausível (só externas/roda/retrato ou vazio) -> retorna null (cartão com logo), NUNCA foto externa
+  assert.deepEqual(
+    selectBestDetailPhoto([extScore, rearScore, wheelScore, intVertical], 0),
+    { index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+  );
+  assert.deepEqual(selectBestDetailPhoto([], 0), {
+    index: null,
+    focusY: STORY_DETAIL_DEFAULT_FOCUS_Y,
+  });
+  // Nunca devolve o índice da foto principal
+  assert.equal(selectBestDetailPhoto([intHorizontal], 3).index, null);
+
+  // Lista de sondagem exclui a principal e inclui o índice tradicional de painel
+  assert.deepEqual(resolveDetailProbeIndices(1, 0), []);
+  const probes6 = resolveDetailProbeIndices(6, 0);
+  assert.equal(probes6.includes(0), false);
+  assert.equal(probes6.includes(5), true);
+  assert.ok(probes6.length <= 6);
+
+  // Estimação de carBox: foto vertical, uniforme, carro distante ou base poluída (interior) retornam null (fallback sem corte)
+  const carW = 96;
+  const carH = 72;
+  const outdoorCarRgba = makeSyntheticRgba(carW, carH, (x, y) => {
+    const insideCar =
+      x >= carW * 0.22 &&
+      x <= carW * 0.78 &&
+      y >= carH * 0.34 &&
+      y <= carH * 0.84;
+    if (insideCar) return [24, 58, 168]; // carro azul saturado no centro
+    if (y < carH * 0.32) return [185, 208, 232]; // céu uniforme
+    return [136, 138, 140]; // asfalto uniforme
+  });
+  const uniformRgba = makeSyntheticRgba(carW, carH, () => [130, 132, 135]);
+  const distantCarRgba = makeSyntheticRgba(carW, carH, (x, y) => {
+    const tiny =
+      x >= carW * 0.42 &&
+      x <= carW * 0.58 &&
+      y >= carH * 0.45 &&
+      y <= carH * 0.62;
+    return tiny ? [24, 58, 168] : [150, 152, 155];
+  });
+  const clutteredInteriorRgba = makeSyntheticRgba(carW, carH, (x, y) =>
+    (x + y) % 2 === 0 ? [28, 30, 34] : [185, 180, 172],
+  );
+
+  assert.equal(
+    estimateHorizontalCarBoxFromPixels({
+      rgba: outdoorCarRgba,
+      width: carW,
+      height: carH,
+      naturalWidth: 960,
+      naturalHeight: 1280,
+    }),
+    null,
+  );
+  assert.equal(
+    estimateHorizontalCarBoxFromPixels({
+      rgba: uniformRgba,
+      width: carW,
+      height: carH,
+      naturalWidth: 1280,
+      naturalHeight: 960,
+    }),
+    null,
+  );
+  assert.equal(
+    estimateHorizontalCarBoxFromPixels({
+      rgba: distantCarRgba,
+      width: carW,
+      height: carH,
+      naturalWidth: 1280,
+      naturalHeight: 960,
+    }),
+    null,
+  );
+  assert.equal(
+    estimateHorizontalCarBoxFromPixels({
+      rgba: clutteredInteriorRgba,
+      width: carW,
+      height: carH,
+      naturalWidth: 1280,
+      naturalHeight: 960,
+    }),
+    null,
+  );
+
+  const estBox = estimateHorizontalCarBoxFromPixels({
+    rgba: outdoorCarRgba,
+    width: carW,
+    height: carH,
+    naturalWidth: 1280,
+    naturalHeight: 960,
+  });
+  assert.ok(estBox !== null);
+  // Contém o carro inteiro com margem de segurança (nunca corta)
+  assert.ok(estBox[0] <= 0.22);
+  assert.ok(estBox[0] + estBox[2] >= 0.78);
+  assert.ok(estBox[1] <= 0.34);
+  assert.ok(estBox[1] + estBox[3] >= 0.84);
+});
+
+test("veículo vendido no Story V2: oculta selo ACABOU DE CHEGAR e preço, preserva layout/painel e pula auto-detecção no modal", () => {
+  const soldVehicle: PromoVehicle = {
+    ...baseVehicle,
+    status: "vendido",
+    createdAt: new Date().toISOString(),
+  };
+
+  // 1. Render do Story V2 com detailImg fornecido: sem preço, sem selo de chegada, painel 960×210 preservado
+  const mockWithDetail = createRichStoryMockContext();
+  const diagWithDetail: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(mockWithDetail.ctx, soldVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    detailImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    arrivalTag: true,
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagWithDetail,
+  });
+  const renderedTexts = mockWithDetail.texts.map((t) => t.text).join("\n");
+  assert.doesNotMatch(renderedTexts, /ACABOU DE CHEGAR/);
+  assert.doesNotMatch(renderedTexts, /76\.900|R\$/);
+  assert.match(renderedTexts, /VENDIDO/);
+  const panel = diagWithDetail.boxes.find((b) => b.label === "painel");
+  assert.ok(panel, "Painel de interior continua suportado quando escolhido manualmente em vendido");
+  assert.equal(panel.y, 1596);
+  assert.equal(evaluateStoryV2SelfCheck(diagWithDetail.boxes).ok, true);
+
+  // 2. Estado do modal para vendido: pula auto-detecção (zero sondagens), usa cartão com logo por padrão e aceita override manual
+  const soldModalDefault = resolvePromoKitModalState({
+    open: true,
+    vehicle: soldVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: soldVehicle.id },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(soldModalDefault.isSold, true);
+  assert.equal(soldModalDefault.arrivalTagEnabled, false);
+  assert.equal(soldModalDefault.shouldRunAutoDetail, false);
+  assert.equal(soldModalDefault.isWaitingForAutoDetail, false);
+  assert.equal(soldModalDefault.activeDetailIdx, null);
+
+  const soldModalManualDetail = resolvePromoKitModalState({
+    open: true,
+    vehicle: soldVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: soldVehicle.id, detailIdx: 3, arrivalTag: true },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(soldModalManualDetail.arrivalTagEnabled, false);
+  assert.equal(soldModalManualDetail.activeDetailIdx, 3);
+});
+
+test("escolha manual de detailIdx e photoIdx tem precedência total sobre a auto-detecção", () => {
+  const autoKey = `${baseVehicle.id}|main:0|count:6`;
+  const autoDetected5 = { key: autoKey, index: 5, focusY: 0.54 };
+
+  // 1. Sem override manual: usa o resultado confiante da auto-detecção
+  const autoState = resolvePromoKitModalState({
+    open: true,
+    vehicle: baseVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: baseVehicle.id },
+    autoDetailState: autoDetected5,
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(autoState.activeDetailIdx, 5);
+  assert.equal(autoState.activeDetailFocusY, 0.54);
+
+  // 2. Override manual de painel (detailIdx = 2) sobrescreve auto-detecção e não dispara novas sondagens
+  const manualDetail = resolvePromoKitModalState({
+    open: true,
+    vehicle: baseVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: baseVehicle.id, detailIdx: 2 },
+    autoDetailState: autoDetected5,
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(manualDetail.activeDetailIdx, 2);
+  assert.equal(manualDetail.shouldRunAutoDetail, false);
+  assert.equal(manualDetail.isWaitingForAutoDetail, false);
+
+  // 3. Override manual para "Sem painel" (detailIdx = null) prevalece sobre auto-detecção
+  const manualNoPanel = resolvePromoKitModalState({
+    open: true,
+    vehicle: baseVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: baseVehicle.id, detailIdx: null },
+    autoDetailState: autoDetected5,
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(manualNoPanel.activeDetailIdx, null);
+  assert.equal(manualNoPanel.shouldRunAutoDetail, false);
+
+  // 4. Override manual de foto principal (photoIdx = 2) atualiza foto e evita duplicar o painel igual à capa
+  const manualMainSameAsDetail = resolvePromoKitModalState({
+    open: true,
+    vehicle: baseVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: baseVehicle.id, photoIdx: 2, detailIdx: 2 },
+    autoDetailState: autoDetected5,
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(manualMainSameAsDetail.activePhotoIdx, 2);
+  assert.equal(manualMainSameAsDetail.activeDetailIdx, null);
+  assert.equal(
+    manualMainSameAsDetail.expectedNonStoryKey,
+    buildPromoNonStoryRenderKey({ vehicleId: baseVehicle.id, photoIdx: 2 }),
+  );
+});
+
+test("falha na busca da lista de fotos (?list=1): nunca marca pronto calado, expõe alerta/retry e mantém Feed/Capa independentes", async () => {
+  // 1. !res.ok (HTTP 500)
+  const res500 = await fetchPromoPhotoList({
+    url: "/api/fotos/story/v1?list=1",
+    fetchImpl: async () => new Response("erro", { status: 500 }),
+  });
+  assert.deepEqual(res500, {
+    ok: false,
+    errorMessage: PROMO_PHOTO_LIST_ERROR_MESSAGE,
+    aborted: false,
+  });
+
+  // 2. Erro de rede
+  const resNetwork = await fetchPromoPhotoList({
+    url: "/api/fotos/story/v1?list=1",
+    fetchImpl: async () => {
+      throw new Error("Failed to fetch");
+    },
+  });
+  assert.equal(resNetwork.ok, false);
+  assert.equal(resNetwork.aborted, false);
+
+  // 3. JSON inválido
+  const resBadJson = await fetchPromoPhotoList({
+    url: "/api/fotos/story/v1?list=1",
+    fetchImpl: async () => new Response("<html>502</html>", { status: 200 }),
+  });
+  assert.equal(resBadJson.ok, false);
+
+  // 4. Payload JSON sem array photos
+  const resBadShape = await fetchPromoPhotoList({
+    url: "/api/fotos/story/v1?list=1",
+    fetchImpl: async () =>
+      new Response(JSON.stringify({ ok: true }), { status: 200 }),
+  });
+  assert.equal(resBadShape.ok, false);
+
+  // 5. Timeout estourado
+  const resTimeout = await fetchPromoPhotoList({
+    url: "/api/fotos/story/v1?list=1",
+    timeoutMs: 20,
+    fetchImpl: (_url, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      }),
+  });
+  assert.equal(resTimeout.ok, false);
+  assert.equal(resTimeout.aborted, false);
+
+  // 6. Estado do modal em falha de hidratação: exibe alerta, não fica preso, libera Story com cartão-logo e Feed/Capa independentes
+  const tableVehicle: PromoVehicle = {
+    ...baseVehicle,
+    photos: [baseVehicle.photos![0]],
+    photoCount: 6,
+  };
+  const nonStoryKey = buildPromoNonStoryRenderKey({
+    vehicleId: tableVehicle.id,
+    photoIdx: 0,
+  });
+  const storyFallbackKey = buildPromoStoryRenderKey({
+    vehicleId: tableVehicle.id,
+    photoIdx: 0,
+    detailIdx: null,
+    arrivalTag: false,
+    storyFontFamily: "__Archivo_Test",
+  });
+
+  const failedState = resolvePromoKitModalState({
+    open: true,
+    vehicle: tableVehicle,
+    photoListState: {
+      vehicleId: tableVehicle.id,
+      status: "error",
+      photos: null,
+      errorMessage: PROMO_PHOTO_LIST_ERROR_MESSAGE,
+    },
+    overrides: { vehicleId: tableVehicle.id },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: nonStoryKey,
+    readyStoryKey: storyFallbackKey,
+  });
+
+  assert.equal(failedState.isWaitingForPhotoList, false);
+  assert.equal(failedState.photoListError, PROMO_PHOTO_LIST_ERROR_MESSAGE);
+  assert.equal(failedState.effectivePhotos.length, 1);
+  assert.equal(failedState.activeDetailIdx, null);
+  assert.equal(canDownloadPromoArt("feed", failedState.readinessState).allowed, true);
+  assert.equal(canDownloadPromoArt("cover", failedState.readinessState).allowed, true);
+  assert.equal(canDownloadPromoArt("story", failedState.readinessState).allowed, true);
+  assert.equal(canDownloadPromoArt("zip", failedState.readinessState).allowed, true);
+
+  // 7. Após retry bem-sucedido, o alerta some e todas as 6 fotos ficam disponíveis
+  const recoveredState = resolvePromoKitModalState({
+    open: true,
+    vehicle: tableVehicle,
+    photoListState: {
+      vehicleId: tableVehicle.id,
+      status: "ready",
+      photos: baseVehicle.photos ?? [],
+      errorMessage: null,
+    },
+    overrides: { vehicleId: tableVehicle.id },
+    autoDetailState: {
+      key: `${tableVehicle.id}|main:0|count:6`,
+      index: 5,
+      focusY: 0.54,
+    },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: nonStoryKey,
+    readyStoryKey: null,
+  });
+  assert.equal(recoveredState.photoListError, null);
+  assert.equal(recoveredState.photoCount, 6);
+  assert.equal(recoveredState.activeDetailIdx, 5);
+});
+
+test("runBoundedDetailProbes: limita concorrência, aplica timeout por imagem e teto global sem travar o Story", async () => {
+  // 1. Concorrência limitada a 3 por vez
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const bounded = await runBoundedDetailProbes({
+    items: [0, 1, 2, 3, 4, 5, 6],
+    concurrency: 3,
+    perItemTimeoutMs: 200,
+    totalTimeoutMs: 500,
+    load: async (item) => {
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 15));
+      inFlight--;
+      return `ok-${item}`;
+    },
+  });
+  assert.equal(bounded.timedOut, false);
+  assert.ok(maxInFlight <= 3, `maxInFlight esperado <= 3, obtido ${maxInFlight}`);
+  assert.deepEqual(bounded.results, [
+    "ok-0",
+    "ok-1",
+    "ok-2",
+    "ok-3",
+    "ok-4",
+    "ok-5",
+    "ok-6",
+  ]);
+
+  // 2. Timeout individual aborta a imagem travada sem impedir as demais
+  let abortedHungItem = false;
+  const partialTimeout = await runBoundedDetailProbes({
+    items: ["fast", "hung", "fast2"],
+    concurrency: 3,
+    perItemTimeoutMs: 25,
+    totalTimeoutMs: 300,
+    load: (item, signal) =>
+      new Promise<string | undefined>((resolve) => {
+        if (item === "hung") {
+          signal.addEventListener(
+            "abort",
+            () => {
+              abortedHungItem = true;
+              resolve(undefined);
+            },
+            { once: true },
+          );
+          return;
+        }
+        setTimeout(() => resolve(`img-${item}`), 5);
+      }),
+  });
+  assert.equal(partialTimeout.timedOut, true);
+  assert.equal(abortedHungItem, true);
+  assert.equal(partialTimeout.results[0], "img-fast");
+  assert.equal(partialTimeout.results[1], undefined);
+  assert.equal(partialTimeout.results[2], "img-fast2");
+
+  // 3. Teto global aborta tudo que ainda estiver pendente e libera com fallback seguro (cartão com logo)
+  let globalAborts = 0;
+  const globalTimeout = await runBoundedDetailProbes({
+    items: [1, 2, 3],
+    concurrency: 3,
+    perItemTimeoutMs: 500,
+    totalTimeoutMs: 30,
+    load: (_item, signal) =>
+      new Promise<string | undefined>((resolve) => {
+        signal.addEventListener(
+          "abort",
+          () => {
+            globalAborts++;
+            resolve(undefined);
+          },
+          { once: true },
+        );
+      }),
+  });
+  assert.equal(globalTimeout.timedOut, true);
+  assert.equal(globalAborts, 3);
+  assert.deepEqual(globalTimeout.results, [undefined, undefined, undefined]);
+  assert.equal(selectBestDetailPhoto([], 0).index, null);
+});
+
+test("Story e ZIP ficam bloqueados durante isWaitingForPhotoList e isWaitingForAutoDetail enquanto Feed e Capa seguem liberados", () => {
+  const tableVehicle: PromoVehicle = {
+    ...baseVehicle,
+    photos: [baseVehicle.photos![0]],
+    photoCount: 6,
+  };
+  const nonStoryKey = buildPromoNonStoryRenderKey({
+    vehicleId: tableVehicle.id,
+    photoIdx: 0,
+  });
+
+  // 1. Janela isWaitingForPhotoList (hidratação em andamento): Feed/Capa LIBERADOS, Story/ZIP BLOQUEADOS
+  const waitingPhotoList = resolvePromoKitModalState({
+    open: true,
+    vehicle: tableVehicle,
+    photoListState: {
+      vehicleId: tableVehicle.id,
+      status: "loading",
+      photos: null,
+      errorMessage: null,
+    },
+    overrides: { vehicleId: tableVehicle.id },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: nonStoryKey,
+    readyStoryKey: null,
+  });
+  assert.equal(waitingPhotoList.isWaitingForPhotoList, true);
+  assert.equal(waitingPhotoList.isStoryPreparing, true);
+  assert.equal(canDownloadPromoArt("feed", waitingPhotoList.readinessState).allowed, true);
+  assert.equal(canDownloadPromoArt("cover", waitingPhotoList.readinessState).allowed, true);
+  assert.deepEqual(canDownloadPromoArt("story", waitingPhotoList.readinessState), {
+    allowed: false,
+    reason: STORY_PREPARING_MESSAGE,
+  });
+  assert.deepEqual(canDownloadPromoArt("zip", waitingPhotoList.readinessState), {
+    allowed: false,
+    reason: STORY_PREPARING_MESSAGE,
+  });
+
+  // 2. Janela isWaitingForAutoDetail (fotos hidratadas, sondagem de painel em andamento): Feed/Capa LIBERADOS, Story/ZIP BLOQUEADOS
+  const waitingAutoDetail = resolvePromoKitModalState({
+    open: true,
+    vehicle: baseVehicle,
+    photoListState: {
+      vehicleId: baseVehicle.id,
+      status: "ready",
+      photos: baseVehicle.photos ?? [],
+      errorMessage: null,
+    },
+    overrides: { vehicleId: baseVehicle.id },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: nonStoryKey,
+    readyStoryKey: null,
+  });
+  assert.equal(waitingAutoDetail.isWaitingForPhotoList, false);
+  assert.equal(waitingAutoDetail.isWaitingForAutoDetail, true);
+  assert.equal(waitingAutoDetail.isStoryPreparing, true);
+  assert.equal(canDownloadPromoArt("feed", waitingAutoDetail.readinessState).allowed, true);
+  assert.equal(canDownloadPromoArt("cover", waitingAutoDetail.readinessState).allowed, true);
+  assert.deepEqual(canDownloadPromoArt("story", waitingAutoDetail.readinessState), {
+    allowed: false,
+    reason: STORY_PREPARING_MESSAGE,
+  });
+  assert.deepEqual(canDownloadPromoArt("zip", waitingAutoDetail.readinessState), {
+    allowed: false,
+    reason: STORY_PREPARING_MESSAGE,
+  });
+
+  // 3. Mesmo se canDownloadPromoArt receber chaves preenchidas com flag de espera ativa, Story e ZIP continuam bloqueados
+  const readyStoryKey = buildPromoStoryRenderKey({
+    vehicleId: baseVehicle.id,
+    photoIdx: 0,
+    detailIdx: 5,
+    arrivalTag: false,
+    storyFontFamily: "__Archivo_Test",
+  });
+  const defensiveCheck = {
+    open: true,
+    busyAction: null,
+    expectedNonStoryKey: nonStoryKey,
+    readyNonStoryKey: nonStoryKey,
+    expectedStoryKey: readyStoryKey,
+    readyStoryKey,
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    isWaitingForAutoDetail: true,
+  };
+  assert.equal(canDownloadPromoArt("feed", defensiveCheck).allowed, true);
+  assert.equal(canDownloadPromoArt("cover", defensiveCheck).allowed, true);
+  assert.equal(canDownloadPromoArt("story", defensiveCheck).allowed, false);
+  assert.equal(canDownloadPromoArt("zip", defensiveCheck).allowed, false);
 });

@@ -156,6 +156,8 @@ export type PromoVehicle = VehiclePathInput & {
   stockEnteredAt?: Date | string | null;
   accessories?: string[] | string | null;
   photos?: Array<{ id?: string; url: string; thumbnailUrl?: string | null }>;
+  /** Total real de fotos cadastradas quando a listagem traz só a foto de capa. */
+  photoCount?: number | null;
 };
 
 export type StoryPhotoLayout = {
@@ -371,6 +373,49 @@ export function resolvePromoPhotoSrc(
   }
   const params = new URLSearchParams({ url: chosen });
   return `/api/fotos/story/${encodeURIComponent(vehicle.id)}?${params.toString()}`;
+}
+
+export function resolvePromoPhotoListUrl(vehicleId: string): string {
+  const safeId = vehicleId.trim();
+  if (!safeId) return "";
+  return `/api/fotos/story/${encodeURIComponent(safeId)}?list=1`;
+}
+
+/**
+ * Indica se o modal precisa buscar a lista completa de fotos do anúncio no
+ * servidor. Na tabela do admin (`/admin/veiculos`), a query de listagem traz
+ * apenas a foto de capa (`take: 1`) + `photoCount` total; sem hidratar todas
+ * as fotos, o Story V2 ficaria sem a foto interna/painel.
+ */
+export function shouldFetchPromoVehiclePhotos(
+  vehicle: Pick<PromoVehicle, "id" | "photos" | "photoCount"> | null | undefined,
+): boolean {
+  if (!vehicle?.id?.trim()) return false;
+  const loadedCount = vehicle.photos?.length ?? 0;
+  if (
+    typeof vehicle.photoCount === "number" &&
+    Number.isFinite(vehicle.photoCount)
+  ) {
+    return vehicle.photoCount > loadedCount;
+  }
+  return loadedCount <= 1;
+}
+
+/**
+ * URL leve same-origin usada apenas para inspecionar candidatas à foto interna
+ * no navegador: prefere `thumbnailUrl` same-origin (card WebP leve em cache),
+ * caindo no proxy `/api/fotos/story/...` quando a miniatura não for local.
+ */
+export function resolvePromoDetailProbeSrc(
+  vehicle: Pick<PromoVehicle, "id" | "photos">,
+  photoIndex: number,
+): string {
+  const photo = vehicle?.photos?.[photoIndex];
+  const thumb = photo?.thumbnailUrl?.trim() ?? "";
+  if (thumb && thumb.startsWith("/") && !thumb.startsWith("//")) {
+    return thumb;
+  }
+  return resolvePromoPhotoSrc(vehicle, photoIndex);
 }
 
 export const resolveStoryPhotoSrc = resolvePromoPhotoSrc;
