@@ -4,7 +4,8 @@ import { JsonLd } from "@/components/JsonLd";
 import { ButtonLink, Container, PageHeader, WhatsAppButton } from "@/components/site/ui";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { SEO_GUIDES, getSeoGuide, pickGuideVehicles } from "@/lib/seo-guides";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
+import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { breadcrumbJsonLd, buildPageMetadata, faqJsonLd } from "@/lib/seo";
 import { getCityShowcaseVehicles } from "@/lib/vehicles";
 
@@ -30,8 +31,9 @@ export default async function GuiaPage({ params }: Props) {
   const guide = getSeoGuide(slug);
   if (!guide) notFound();
   const path = `/guia/${guide.slug}`;
-  const vehicles = await enrichVehiclesWithLqip(
+  const vehicles = await enrichFirstPaintVehiclesWithLqip(
     pickGuideVehicles(await getCityShowcaseVehicles(), guide.models),
+    HOME_PRIORITY_COUNT,
   );
 
   return (
