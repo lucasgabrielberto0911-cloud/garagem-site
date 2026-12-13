@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { useHotLeadViewedCars } from "@/components/site/RememberHotLeadVehicle";
+import { WhatsAppServiceHoursStatus } from "@/components/site/WhatsAppServiceHoursStatus";
 import { VehicleLeadHit } from "@/lib/funnel-events";
 import { IconWhatsApp } from "@/components/site/icons";
 import { formatCurrencyBRL } from "@/lib/format";
 import { withHotLeadAlsoViewed } from "@/lib/hot-lead";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
 import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
+import type { ServiceHoursConfig } from "@/lib/service-hours";
 import {
   fichaWhatsAppTracking,
   whatsappUrl,
@@ -62,6 +64,8 @@ export function VehicleMobileBar({
   soldHref = "/estoque",
   soldLabel = "Ver estoque",
   soldVariant = "cta",
+  serviceHours,
+  serviceHoursNow,
 }: {
   vehicleId: string;
   vehicleSlug?: string;
@@ -86,6 +90,8 @@ export function VehicleMobileBar({
   soldHref?: string;
   soldLabel?: string;
   soldVariant?: "cta" | "subtle";
+  serviceHours?: ServiceHoursConfig;
+  serviceHoursNow?: Date;
 }) {
   const isMoto = category === "moto";
   const viewedCars = useHotLeadViewedCars(!sold);
@@ -117,7 +123,11 @@ export function VehicleMobileBar({
   return (
     <div
       data-vehicle-mobile-bar=""
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-40 box-border bg-gradient-to-t from-asphalt via-asphalt/95 to-transparent pt-4 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] lg:hidden"
+      className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 box-border pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] pl-[max(1rem,env(safe-area-inset-left,0px))] pr-[max(1rem,env(safe-area-inset-right,0px))] lg:hidden ${
+        sold
+          ? "bg-gradient-to-t from-asphalt via-asphalt/95 to-transparent pt-4"
+          : "bg-gradient-to-t from-asphalt from-75% via-asphalt/95 via-92% to-transparent pt-0.5"
+      }`}
     >
       <div className="mx-auto max-w-6xl">
         {sold ? (
@@ -133,6 +143,12 @@ export function VehicleMobileBar({
             {soldLabel}
           </Link>
         ) : (
+          <>
+          <WhatsAppServiceHoursStatus
+            hours={serviceHours}
+            now={serviceHoursNow}
+            className="mb-0.5 justify-center"
+          />
           <div className="flex items-center gap-2">
           <p
             data-mobile-bar-price=""
@@ -175,6 +191,7 @@ export function VehicleMobileBar({
             </a>
           </VehicleLeadHit>
           </div>
+          </>
         )}
       </div>
     </div>
