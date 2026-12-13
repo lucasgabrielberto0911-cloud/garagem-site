@@ -327,6 +327,32 @@ export function localBusinessJsonLd(
     publicGoogleUrl(google),
   );
   const offeredBrands = normalizeOfferedBrands(makesOffered);
+  const openingHoursSpecification = [
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+      ],
+      opens: weekday.opens,
+      closes: weekday.closes,
+    },
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: "Saturday",
+      opens: saturday.opens,
+      closes: saturday.closes,
+    },
+    {
+      "@type": "OpeningHoursSpecification",
+      dayOfWeek: "Sunday",
+      opens: sunday.opens,
+      closes: sunday.closes,
+    },
+  ];
 
   const data: Record<string, unknown> = {
     "@context": "https://schema.org",
@@ -340,6 +366,13 @@ export function localBusinessJsonLd(
     logo: absoluteUrl("/icons/icon-512.png"),
     description: config.tagline,
     telephone: PHONES.map((phone) => `+${phone.digits}`),
+    contactPoint: {
+      "@type": "ContactPoint",
+      telephone: `+${PHONES[0].digits}`,
+      contactType: "sales",
+      availableLanguage: "Portuguese",
+      hoursAvailable: openingHoursSpecification,
+    },
     sameAs: [config.instagramUrl, mapsUrl].filter(Boolean),
     ...(mapsUrl ? { hasMap: mapsUrl } : {}),
     ...(offeredBrands.length > 0
@@ -365,32 +398,7 @@ export function localBusinessJsonLd(
         },
       })),
     ],
-    openingHoursSpecification: [
-      {
-        "@type": "OpeningHoursSpecification",
-        dayOfWeek: [
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-        ],
-        opens: weekday.opens,
-        closes: weekday.closes,
-      },
-      {
-        "@type": "OpeningHoursSpecification",
-        dayOfWeek: "Saturday",
-        opens: saturday.opens,
-        closes: saturday.closes,
-      },
-      {
-        "@type": "OpeningHoursSpecification",
-        dayOfWeek: "Sunday",
-        opens: sunday.opens,
-        closes: sunday.closes,
-      },
-    ],
+    openingHoursSpecification,
     address: {
       "@type": "PostalAddress",
       ...(street ? { streetAddress: street } : {}),

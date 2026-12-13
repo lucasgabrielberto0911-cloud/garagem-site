@@ -19,13 +19,13 @@ import {
   CITIES_DIRECTORY_PATH,
   SERVICE_CITIES,
   breadcrumbJsonLd,
-  buildPageMetadata,
   faqJsonLd,
   getServiceCity,
   itemListJsonLd,
   serviceCityJsonLd,
 } from "@/lib/seo";
 import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { buildStockPageMetadata } from "@/lib/stock-page-metadata";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getCityShowcaseVehicles } from "@/lib/vehicles";
 
@@ -50,10 +50,12 @@ export async function generateMetadata({
   const city = getServiceCity(cidade);
   if (!city) return {};
   const local = getCityLocalContent(city.slug);
-  return buildPageMetadata({
+  const vehicles = await getCityShowcaseVehicles();
+  return buildStockPageMetadata({
     title: local?.title ?? `Seminovos em ${city.name} | ${site.name}`,
     description: local?.description ?? city.metaDescription,
     path: `/seminovos/${city.slug}`,
+    vehicles,
   });
 }
 
