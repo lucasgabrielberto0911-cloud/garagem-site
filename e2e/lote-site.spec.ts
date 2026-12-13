@@ -43,7 +43,7 @@ test("contato inicial de venda dispensa placa e mantém dados em erro", async ({
 
 test("cookies compactos preservam escolhas, privacidade e alvos de toque", async ({ page }, info) => {
   await page.goto(vehiclePath(samples[0]));
-  const consent = page.getByRole("dialog", { name: "Consentimento de cookies" });
+  const consent = page.getByRole("region", { name: "Consentimento de cookies" });
   await expect(consent).toBeVisible();
   const bounds = await consent.boundingBox();
   if (info.project.name !== "desktop") expect(bounds!.height).toBeLessThan(100);
