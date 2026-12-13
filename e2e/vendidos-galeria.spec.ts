@@ -41,8 +41,27 @@ test("galeria /vendidos exibe título, subtítulo, fotos 4:5 com srcset/LQIP só
     "Fotos de clientes com os veículos vendidos pela Garagem.",
   );
 
+  const recentSection = page.locator("[data-recent-deliveries-section]");
+  await expect(recentSection).toBeVisible();
+  await expect(
+    recentSection.getByRole("heading", { level: 2, name: "Entregas recentes" }),
+  ).toBeVisible();
+  await expect(
+    recentSection.locator("[data-recent-deliveries-grid] > li"),
+  ).toHaveCount(12);
+  await expect(
+    recentSection.getByRole("button", {
+      name: "Ver mais entregas",
+      exact: true,
+    }),
+  ).toBeVisible();
+
   const grid = page.locator("[data-insta-deliveries-grid]");
   await expect(grid).toBeVisible();
+  const recentTop = (await recentSection.boundingBox())!.y;
+  const instaTop = (await page.locator("[data-insta-deliveries]").boundingBox())!
+    .y;
+  expect(recentTop).toBeLessThan(instaTop);
 
   const items = grid.locator("> li");
   await expect(items).toHaveCount(24);
@@ -162,7 +181,9 @@ test("galeria /vendidos exibe título, subtítulo, fotos 4:5 com srcset/LQIP só
   }
   expect(tops[expectedCols]).toBeGreaterThan(tops[0] + 20);
 
-  const loadMoreBtn = page.getByRole("button", { name: "Ver mais" });
+  const loadMoreBtn = page
+    .locator("[data-insta-deliveries]")
+    .getByRole("button", { name: "Ver mais", exact: true });
   await expect(loadMoreBtn).toBeVisible();
   const btnHeight = await loadMoreBtn.evaluate(
     (el) => el.getBoundingClientRect().height,

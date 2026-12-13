@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/JsonLd";
 import { InstaDeliveriesGrid } from "@/components/site/InstaDeliveriesGrid";
+import { RecentDeliveriesPageSection } from "@/components/site/RecentDeliveries";
 import { Container, WhatsAppButton } from "@/components/site/ui";
 import vendidosInstaData from "@/data/vendidos-insta.json";
 import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
@@ -63,9 +64,26 @@ export default function VendidosPage() {
           </p>
         </header>
 
-        <div className="mt-8 sm:mt-10" data-insta-deliveries="">
+        <RecentDeliveriesPageSection />
+
+        <section
+          aria-labelledby="entregas-instagram-heading"
+          className="mt-14 border-t border-white/10 pt-10 sm:mt-16 sm:pt-12"
+          data-insta-deliveries=""
+        >
+          <div className="mb-5 sm:mb-6">
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-brand-light">
+              Arquivo de entregas
+            </p>
+            <h2
+              id="entregas-instagram-heading"
+              className="mt-1 font-display text-2xl font-bold tracking-tight text-cream sm:text-3xl"
+            >
+              Do nosso Instagram
+            </h2>
+          </div>
           <InstaDeliveriesGrid items={instaDeliveries} />
-        </div>
+        </section>
 
         <section
           aria-label="Falar com a Garagem no WhatsApp"
