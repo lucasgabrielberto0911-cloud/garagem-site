@@ -19,6 +19,7 @@ import {
   type StockPageResult,
   type VehicleCardRecord,
 } from "@/lib/stock-query";
+import { isCacheableStockFilters } from "@/lib/stock-cache-key";
 import { orderStockDaily, saoPauloDateKey } from "@/lib/stock-daily-order";
 import {
   colorWhere,
@@ -56,6 +57,8 @@ export {
   type VehicleCardPhoto,
   type VehicleCardRecord,
 } from "@/lib/stock-query";
+
+export { isCacheableStockFilters, STOCK_CACHE_MAX_PAGE } from "@/lib/stock-cache-key";
 
 export { PUBLIC_VEHICLE_CARD_SELECT } from "@/lib/public-stock";
 
@@ -714,31 +717,37 @@ const loadStockSearchCatalog = unstable_cache(
 );
 
 /** O mesmo conjunto ordenado atende todas as páginas sem repetir fotos/histórico. */
+async function loadDailyStockPool(filters: StockFilters) {
+  const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
+  return orderStockDaily(await findCardVehicles({
+    where: buildStockWhere(filters, catalog),
+    orderBy: stockOrderBy(filters.sort),
+  }));
+}
+
 const loadDailyStockPoolCached = unstable_cache(
-  async (key: string) => {
-    const filters = JSON.parse(key) as StockFilters;
-    const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
-    return orderStockDaily(await findCardVehicles({
-      where: buildStockWhere(filters, catalog),
-      orderBy: stockOrderBy(filters.sort),
-    }));
-  },
+  async (key: string) => loadDailyStockPool(JSON.parse(key) as StockFilters),
   ["stock-daily-pool-v1"],
   PUBLIC_CACHE,
 );
 
 /** Total compartilhado entre páginas nas ordenações paginadas pelo banco. */
+async function loadStockCount(filters: StockFilters) {
+  const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
+  return prisma.vehicle.count({ where: buildStockWhere(filters, catalog) });
+}
+
 const loadStockCountCached = unstable_cache(
-  async (key: string) => {
-    const filters = JSON.parse(key) as StockFilters;
-    const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
-    return prisma.vehicle.count({ where: buildStockWhere(filters, catalog) });
-  },
+  async (key: string) => loadStockCount(JSON.parse(key) as StockFilters),
   ["stock-count-v1"],
   PUBLIC_CACHE,
 );
 
-async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
+async function fetchStockPage(
+  filters: StockFilters,
+  options: { cache?: boolean } = {},
+): Promise<StockPageResult> {
+  const useCache = options.cache !== false;
   const pageSize = Math.min(
     Math.max(filters.pageSize ?? STOCK_PAGE_SIZE, 1),
     48,
@@ -749,9 +758,10 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
   const orderBy = stockOrderBy(filters.sort);
 
   if (isDailyStockSort(filters.sort)) {
-    const ordered = await loadDailyStockPoolCached(
-      stockQueryKey({ ...filters, page: 1, pageSize: STOCK_PAGE_SIZE }),
-    );
+    const poolFilters = { ...filters, page: 1, pageSize: STOCK_PAGE_SIZE };
+    const ordered = useCache
+      ? await loadDailyStockPoolCached(stockQueryKey(poolFilters))
+      : await loadDailyStockPool(poolFilters);
     const total = ordered.length;
     const startIndex = (page - 1) * pageSize;
     const vehicles = ordered.slice(startIndex, startIndex + pageSize);
@@ -790,6 +800,7 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
     };
   }
 
+  const countFilters = { ...filters, page: 1, pageSize: STOCK_PAGE_SIZE };
   const [vehicles, total] = await Promise.all([
     findCardVehicles({
       where,
@@ -797,7 +808,9 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
-    loadStockCountCached(stockQueryKey({ ...filters, page: 1, pageSize: STOCK_PAGE_SIZE })),
+    useCache
+      ? loadStockCountCached(stockQueryKey(countFilters))
+      : loadStockCount(countFilters),
   ]);
 
   // Página 2+ mantém o total real sem repetir a contagem no banco.
@@ -839,8 +852,11 @@ export function getStockVehicles(filters: StockFilters) {
   return safeQuery(
     "estoque",
     async () => {
-      const result = await loadStockPageCached(
-        stockQueryKey({ ...filters, page: 1, pageSize: 48 }),
+      const pageFilters = { ...filters, page: 1, pageSize: 48 };
+      const result = await (
+        isCacheableStockFilters(filters) && isCacheableStockFilters(pageFilters)
+          ? loadStockPageCached(stockQueryKey(pageFilters))
+          : fetchStockPage(pageFilters, { cache: false })
       );
       return result.vehicles;
     },
@@ -931,7 +947,10 @@ export const getStockPage = cache(
   (filters: StockFilters): Promise<StockPageResult> =>
     safeQuery(
       "estoque",
-      () => loadStockPageCached(stockQueryKey(filters)),
+      () =>
+        isCacheableStockFilters(filters)
+          ? loadStockPageCached(stockQueryKey(filters))
+          : fetchStockPage(filters, { cache: false }),
       {
         vehicles: [] as VehicleCardRecord[],
         total: 0,

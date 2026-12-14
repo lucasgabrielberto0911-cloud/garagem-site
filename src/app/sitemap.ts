@@ -16,7 +16,7 @@ import {
 import { vehiclePath } from "@/lib/vehicle-slug";
 import { VEHICLES_PUBLIC_CACHE_TAG } from "@/lib/vehicles";
 
-export const revalidate = 300;
+export const revalidate = 3600;
 
 const STOCK_DRIVEN_STATIC_PATHS = new Set<string>([
   "/",
