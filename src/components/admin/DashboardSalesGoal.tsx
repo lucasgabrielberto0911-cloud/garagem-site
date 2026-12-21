@@ -2,35 +2,50 @@ import Link from "next/link";
 import { formatCurrencyBRL } from "@/lib/format";
 import type { MonthlyGoalProgress, SalesLeaderboard } from "@/lib/sales-goals";
 import { Badge } from "@/components/admin/ui";
+import { SalesScoreboard } from "@/components/admin/sales/SalesScoreboard";
 
 export function DashboardSalesGoal({
   salesGoal,
   leaderboard,
+  monthLabel,
+  listPeriod,
+  listScopeLabel,
 }: {
   salesGoal: MonthlyGoalProgress;
   leaderboard?: SalesLeaderboard;
+  monthLabel?: string;
+  listPeriod?: string;
+  listScopeLabel?: string;
 }) {
-  const showLeaderboard = Boolean(leaderboard);
+  if (leaderboard) {
+    return (
+      <SalesScoreboard
+        salesGoal={salesGoal}
+        leaderboard={leaderboard}
+        monthLabel={monthLabel}
+        listPeriod={listPeriod}
+        listScopeLabel={listScopeLabel}
+      />
+    );
+  }
 
   return (
     <section
-      aria-label={showLeaderboard ? "Meta do mês e placar de vendas" : "Meta do mês"}
+      aria-label="Meta do mês"
       className="border border-white/10 bg-ink p-4 sm:p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-3">
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight text-cream sm:text-lg">
-            {showLeaderboard ? "Meta do mês & Placar" : "Vendas do mês × meta"}
+            Vendas do mês × meta
           </h2>
           <p className="text-xs text-muted">
-            {showLeaderboard
-              ? "Progresso das vendas e comissões do mês atual"
-              : "Unidades e faturamento do mês atual"}
+            Unidades e faturamento do mês atual
           </p>
         </div>
         <div className="flex items-center gap-2">
           {salesGoal.isGoalReached ? (
-            <Badge tone="success">Meta atingida! 🎉</Badge>
+            <Badge tone="success">Meta atingida</Badge>
           ) : (
             <Badge tone="brand">
               {salesGoal.daysRemaining} dia(s) restante(s)
@@ -45,11 +60,7 @@ export function DashboardSalesGoal({
         </div>
       </div>
 
-      <div
-        className={`mt-4 grid grid-cols-1 gap-5 ${
-          showLeaderboard ? "lg:grid-cols-2" : "md:grid-cols-2"
-        }`}
-      >
+      <div className="mt-4 grid grid-cols-1 gap-5 md:grid-cols-2">
         {/* 1. Meta em unidades */}
         <div className="space-y-1.5">
           <div className="flex items-center justify-between text-xs">
@@ -61,7 +72,10 @@ export function DashboardSalesGoal({
               {salesGoal.unitsPercent}%)
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          >
             <div
               className="h-full bg-brand transition-all"
               style={{ width: `${Math.min(100, salesGoal.unitsPercent)}%` }}
@@ -86,9 +100,12 @@ export function DashboardSalesGoal({
               {salesGoal.revenuePercent}%)
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+          <div
+            aria-hidden="true"
+            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          >
             <div
-              className="h-full bg-brand-gradient transition-all"
+              className="h-full bg-brand transition-all"
               style={{ width: `${Math.min(100, salesGoal.revenuePercent)}%` }}
             />
           </div>
@@ -98,70 +115,6 @@ export function DashboardSalesGoal({
               : "Meta financeira do mês atingida."}
           </p>
         </div>
-
-        {leaderboard ? (
-          <>
-            <div className="flex items-center justify-between border-t border-white/5 pt-3 text-xs md:col-span-2 lg:col-span-1">
-              <span className="text-muted">Comissões acumuladas no mês:</span>
-              <span className="font-display text-sm font-semibold text-cream">
-                {formatCurrencyBRL(leaderboard.totalCommission)}
-              </span>
-            </div>
-
-            <div className="border border-white/5 bg-asphalt/50 p-3 sm:p-4 lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              <div className="flex items-center justify-between border-b border-white/5 pb-2 text-xs">
-                <span className="font-display font-semibold uppercase tracking-wider text-cream">
-                  Placar de Vendedores
-                </span>
-                <span className="text-muted">
-                  {leaderboard.leaderboard.length} ativo(s)
-                </span>
-              </div>
-
-              {leaderboard.leaderboard.length === 0 ? (
-                <p className="mt-3 text-xs text-muted">
-                  Nenhuma venda registrada no mês atual.
-                </p>
-              ) : (
-                <ul className="mt-2.5 space-y-2">
-                  {leaderboard.leaderboard.map((item, index) => (
-                    <li
-                      key={item.seller}
-                      className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-b border-white/5 pb-1.5 text-xs last:border-0 last:pb-0"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-                            index === 0
-                              ? "bg-brand text-cream"
-                              : "bg-white/10 text-muted"
-                          }`}
-                        >
-                          {index + 1}
-                        </span>
-                        <span className="truncate font-medium text-cream">
-                          {item.seller}
-                        </span>
-                      </div>
-                      <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-0.5 text-right">
-                        <span className="text-muted">{item.count} venda(s)</span>
-                        <span className="font-semibold text-cream">
-                          {formatCurrencyBRL(item.revenue)}
-                        </span>
-                        <span
-                          className="text-xs text-cream/80"
-                          title="Comissão acumulada"
-                        >
-                          (+{formatCurrencyBRL(item.commission)})
-                        </span>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </>
-        ) : null}
       </div>
     </section>
   );

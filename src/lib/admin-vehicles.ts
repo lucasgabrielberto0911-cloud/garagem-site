@@ -1,11 +1,22 @@
 import { PARKED_MIN_DAYS, parkedCutoffDate } from "@/lib/admin-parados";
 import { customerSearchWhere } from "@/lib/admin-customer-search";
-import { salesSearchWhere } from "@/lib/admin-sales-search";
-import { businessPeriodStart } from "@/lib/admin-date";
+import {
+  parseSalesSellerFilter,
+  SALE_SELLER_PG_REGEX,
+  salesExtraFiltersWhere,
+  UNASSIGNED_SELLER_FILTER,
+  type SalesFilterValues,
+} from "@/lib/admin-sales-search";
+import { businessNextMonthStart, businessPeriodStart } from "@/lib/admin-date";
 import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { ADMIN_DATA_TAG } from "@/lib/admin-cache";
 import { prisma } from "@/lib/prisma";
+import {
+  NON_REPASSE_SALE_WHERE,
+  NON_REPASSE_VEHICLE_WHERE,
+  REPASSE_STATUS,
+} from "@/lib/repasse";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import { investedTotal } from "@/lib/vehicle-ops";
 import { DEFAULT_VEHICLE_LOCATION_CITY } from "@/lib/vehicle-location";
@@ -30,11 +41,15 @@ export function parseSalesPeriod(value?: string | null): SalesPeriod {
   return "all";
 }
 
-export function salesPeriodWhere(period: SalesPeriod) {
+export function salesPeriodWhere(period: SalesPeriod, now = new Date()) {
   if (period === "all") return {};
-  const now = new Date();
   if (period === "month") {
-    return { saleDate: { gte: businessPeriodStart("month", now) } };
+    return {
+      saleDate: {
+        gte: businessPeriodStart("month", now),
+        lt: businessNextMonthStart(now),
+      },
+    };
   }
   if (period === "year") {
     return { saleDate: { gte: businessPeriodStart("year", now) } };
@@ -204,6 +219,7 @@ export const ADMIN_SALE_LIST_INCLUDE = {
       plate: true,
       chassis: true,
       renavam: true,
+      status: true,
       historical: true,
       purchasePrice: true,
       consigned: true,
@@ -590,19 +606,149 @@ export const getAdminVehicleStats = unstable_cache(
   { revalidate: 60, tags: [ADMIN_DATA_TAG] },
 );
 
+/** Limite superior de linhas lidas ao extrair opções distintas de vendedor. */
+const SELLER_OPTIONS_SCAN_LIMIT = 5_000;
+
+type SaleQueryClient = Pick<typeof prisma, "$queryRaw">;
+
+function salesPeriodSqlAnd(period: SalesPeriod, now = new Date()): Prisma.Sql {
+  const where = salesPeriodWhere(period, now);
+  const start = "saleDate" in where ? where.saleDate?.gte : null;
+  const end =
+    "saleDate" in where && where.saleDate && "lt" in where.saleDate
+      ? where.saleDate.lt
+      : null;
+  if (start && end) {
+    return Prisma.sql`AND s."saleDate" >= ${start} AND s."saleDate" < ${end}`;
+  }
+  if (start) {
+    return Prisma.sql`AND s."saleDate" >= ${start}`;
+  }
+  return Prisma.empty;
+}
+
+const EXTRACTED_SALE_SELLER_SQL = Prisma.sql`nullif(
+  regexp_replace(
+    btrim(substring(s.notes FROM ${SALE_SELLER_PG_REGEX})),
+    '[[:space:]]+',
+    ' ',
+    'g'
+  ),
+  ''
+)`;
+
+export function buildAdminSalesWhere(
+  options?: {
+    period?: SalesPeriod;
+    now?: Date;
+  } & SalesFilterValues,
+): Prisma.SaleWhereInput {
+  const period = options?.period ?? "all";
+  const clauses: Prisma.SaleWhereInput[] = [
+    NON_REPASSE_SALE_WHERE,
+    salesPeriodWhere(period, options?.now),
+    salesExtraFiltersWhere({
+      q: options?.q,
+      payment: options?.payment,
+      seller: options?.seller,
+      lowPrice: options?.lowPrice,
+    }),
+  ].filter((clause) => Object.keys(clause).length > 0);
+
+  if (clauses.length === 1) return clauses[0];
+  return { AND: clauses };
+}
+
+/**
+ * Resolve o filtro completo de vendas alinhando o filtro de vendedor no PostgreSQL
+ * exatamente ao extrator `extractSaleSellerOrNull` (inclusive tags legadas com variação
+ * de espaçamento como `[vendedor:Nome]` ou `[vendedor:  Nome | comissao: X]` e tags vazias).
+ */
+export async function resolveAdminSalesWhere(
+  options?: {
+    period?: SalesPeriod;
+    now?: Date;
+  } & SalesFilterValues,
+  client: SaleQueryClient = prisma,
+): Promise<Prisma.SaleWhereInput> {
+  const seller = parseSalesSellerFilter(options?.seller);
+  if (!seller) {
+    return buildAdminSalesWhere(options);
+  }
+
+  const period = options?.period ?? "all";
+  const now = options?.now ?? new Date();
+  const periodAndSql = salesPeriodSqlAnd(period, now);
+
+  let sellerClause: Prisma.SaleWhereInput;
+  if (seller === UNASSIGNED_SELLER_FILTER) {
+    const malformedRows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT s.id
+      FROM "Sale" s
+      JOIN "Vehicle" v ON v.id = s."vehicleId"
+      WHERE v.status <> ${REPASSE_STATUS}
+        AND s.notes ILIKE '%[vendedor:%'
+        ${periodAndSql}
+        AND ${EXTRACTED_SALE_SELLER_SQL} IS NULL
+    `);
+    const malformedIds = malformedRows.map((row) => row.id);
+    sellerClause = {
+      OR: [
+        { notes: null },
+        { NOT: { notes: { contains: "[vendedor:", mode: "insensitive" } } },
+        ...(malformedIds.length > 0 ? [{ id: { in: malformedIds } }] : []),
+      ],
+    };
+  } else {
+    const matchedRows = await client.$queryRaw<Array<{ id: string }>>(Prisma.sql`
+      SELECT s.id
+      FROM "Sale" s
+      JOIN "Vehicle" v ON v.id = s."vehicleId"
+      WHERE v.status <> ${REPASSE_STATUS}
+        AND s.notes ILIKE '%[vendedor:%'
+        ${periodAndSql}
+        AND lower(${EXTRACTED_SALE_SELLER_SQL}) = lower(${seller})
+    `);
+    sellerClause = { id: { in: matchedRows.map((row) => row.id) } };
+  }
+
+  const clauses: Prisma.SaleWhereInput[] = [
+    NON_REPASSE_SALE_WHERE,
+    salesPeriodWhere(period, now),
+    salesExtraFiltersWhere({
+      q: options?.q,
+      payment: options?.payment,
+      lowPrice: options?.lowPrice,
+    }),
+    sellerClause,
+  ].filter((clause) => Object.keys(clause).length > 0);
+
+  if (clauses.length === 1) return clauses[0];
+  return { AND: clauses };
+}
+
 export async function getAdminSalesPage(options?: {
   id?: string;
   page?: number;
   pageSize?: number;
   period?: SalesPeriod;
   q?: string;
+  payment?: string;
+  seller?: string;
+  lowPrice?: boolean;
 }) {
   const pageSize = finiteInteger(options?.pageSize, ADMIN_SALES_PAGE_SIZE, 80);
   const page = finiteInteger(options?.page, 1, 1_000_000);
   const period = options?.period ?? "all";
   const where = options?.id
-    ? { id: options.id }
-    : { AND: [salesPeriodWhere(period), salesSearchWhere(options?.q)] };
+    ? { id: options.id, ...NON_REPASSE_SALE_WHERE }
+    : await resolveAdminSalesWhere({
+        period,
+        q: options?.q,
+        payment: options?.payment,
+        seller: options?.seller,
+        lowPrice: options?.lowPrice,
+      });
 
   const [total, sales] = await Promise.all([
     prisma.sale.count({ where }),
@@ -673,7 +819,7 @@ export async function getSellableVehicles(options?: {
   const vehicles = await prisma.vehicle.findMany({
     where: {
       AND: [
-        { sale: null, historical: false },
+        { sale: null, historical: false, ...NON_REPASSE_VEHICLE_WHERE },
         adminVehiclesSearchWhere(options?.q ?? ""),
       ],
     },
@@ -706,12 +852,102 @@ export async function searchCustomers(options?: { q?: string; take?: number }) {
   }) as Promise<CustomerSearchRecord[]>;
 }
 
+/**
+ * Lista os vendedores distintos disponíveis para o filtro da barra sem trafegar `notes`
+ * para fora do banco nem varrer o histórico sem limite: extrai apenas o nome do vendedor
+ * diretamente no PostgreSQL (com `GROUP BY` e teto de leitura ordenado por `saleDate DESC`).
+ */
+export async function getAdminSalesSellerOptions(
+  period: SalesPeriod = "all",
+  now = new Date(),
+): Promise<{ sellers: string[]; hasUnassigned: boolean }> {
+  const periodAndSql = salesPeriodSqlAnd(period, now);
+  const [sellerRows, unassignedRows] = await Promise.all([
+    prisma.$queryRaw<Array<{ seller: string }>>(Prisma.sql`
+      WITH scoped AS (
+        SELECT s.notes
+        FROM "Sale" s
+        JOIN "Vehicle" v ON v.id = s."vehicleId"
+        WHERE v.status <> ${REPASSE_STATUS}
+          AND s.notes ILIKE '%[vendedor:%'
+          ${periodAndSql}
+        ORDER BY s."saleDate" DESC
+        LIMIT ${SELLER_OPTIONS_SCAN_LIMIT}
+      ),
+      extracted AS (
+        SELECT nullif(
+          regexp_replace(
+            btrim(substring(scoped.notes FROM ${SALE_SELLER_PG_REGEX})),
+            '[[:space:]]+',
+            ' ',
+            'g'
+          ),
+          ''
+        ) AS seller
+        FROM scoped
+      )
+      SELECT MIN(seller) AS seller
+      FROM extracted
+      WHERE seller IS NOT NULL
+      GROUP BY lower(seller)
+    `),
+    prisma.$queryRaw<Array<{ hasUnassigned: boolean }>>(Prisma.sql`
+      SELECT EXISTS (
+        SELECT 1
+        FROM "Sale" s
+        JOIN "Vehicle" v ON v.id = s."vehicleId"
+        WHERE v.status <> ${REPASSE_STATUS}
+          AND (
+            s.notes IS NULL
+            OR s.notes NOT ILIKE '%[vendedor:%'
+            OR ${EXTRACTED_SALE_SELLER_SQL} IS NULL
+          )
+        ${periodAndSql}
+      ) AS "hasUnassigned"
+    `),
+  ]);
+
+  return {
+    sellers: sellerRows
+      .map((row) => row.seller)
+      .filter((seller): seller is string => Boolean(seller))
+      .sort((a, b) => a.localeCompare(b, "pt-BR")),
+    hasUnassigned: Boolean(unassignedRows[0]?.hasUnassigned),
+  };
+}
+
+/**
+ * Fonte única das vendas do mês atual para Meta & Placar (`/admin/vendas`).
+ * Usa a janela `[início do mês, início do próximo)` no fuso do negócio, sem paginação
+ * nem busca, e seleciona apenas os campos necessários (sem placa, CPF ou telefone).
+ */
+export async function getAdminMonthSalesForGoal(now = new Date()) {
+  const start = businessPeriodStart("month", now);
+  const end = businessNextMonthStart(now);
+  return prisma.sale.findMany({
+    where: { saleDate: { gte: start, lt: end }, ...NON_REPASSE_SALE_WHERE },
+    select: {
+      id: true,
+      salePrice: true,
+      saleDate: true,
+      notes: true,
+    },
+  });
+}
+
 export async function getAdminSalesTotals(period: SalesPeriod) {
   const where = salesPeriodWhere(period);
   const start = "saleDate" in where ? where.saleDate?.gte : null;
-  const filter = start
-    ? Prisma.sql`WHERE s."saleDate" >= ${start}`
-    : Prisma.empty;
+  const end =
+    "saleDate" in where && where.saleDate && "lt" in where.saleDate
+      ? where.saleDate.lt
+      : null;
+  const periodSql =
+    start && end
+      ? Prisma.sql`AND s."saleDate" >= ${start} AND s."saleDate" < ${end}`
+      : start
+        ? Prisma.sql`AND s."saleDate" >= ${start}`
+        : Prisma.empty;
   const [row] = await prisma.$queryRaw<
     Array<{
       count: number;
@@ -730,6 +966,6 @@ export async function getAdminSalesTotals(period: SalesPeriod) {
       count(*) FILTER (WHERE s."salePrice" < 1000)::int AS "reviewCount"
     FROM "Sale" s JOIN "Vehicle" v ON v.id = s."vehicleId"
     LEFT JOIN LATERAL (SELECT sum(round(amount::numeric,2)) AS total FROM "VehicleCost" WHERE "vehicleId" = v.id) c ON true
-    ${filter}`);
+    WHERE v.status <> ${REPASSE_STATUS} ${periodSql}`);
   return row;
 }

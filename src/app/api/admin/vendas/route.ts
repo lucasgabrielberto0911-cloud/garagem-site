@@ -1,6 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { getSession } from "@/lib/auth";
 import { getAdminSalesPage, parseSalesPeriod } from "@/lib/admin-vehicles";
+import {
+  normalizeSalesQuery,
+  parseSalesLowPriceFilter,
+  parseSalesPaymentFilter,
+  parseSalesSellerFilter,
+} from "@/lib/admin-sales-search";
 
 export async function GET(request: NextRequest) {
   const session = await getSession();
@@ -17,7 +23,10 @@ export async function GET(request: NextRequest) {
       page,
       pageSize,
       period: parseSalesPeriod(params.get("period")),
-      q: params.get("q") ?? "",
+      q: normalizeSalesQuery(params.get("q")),
+      payment: parseSalesPaymentFilter(params.get("payment")),
+      seller: parseSalesSellerFilter(params.get("seller")),
+      lowPrice: parseSalesLowPriceFilter(params.get("lowPrice")),
     });
     return NextResponse.json(result, {
       headers: { "Cache-Control": "private, no-store" },

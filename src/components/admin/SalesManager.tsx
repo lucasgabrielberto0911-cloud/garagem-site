@@ -1,7 +1,11 @@
 "use client";
 import { normalizeAdminPhone } from "@/lib/admin-phone";
 import { formatAdminMoney as formatCurrencyBRL } from "@/lib/admin-money";
-import { normalizeSalesQuery } from "@/lib/admin-sales-search";
+import {
+  buildSalesFilterParams,
+  normalizeSalesQuery,
+  SALES_PAYMENT_FILTER_OPTIONS,
+} from "@/lib/admin-sales-search";
 
 import { moneyInput, moneyTyping, parseMoneyBR } from "@/lib/admin-money";
 import { adminDate, localDateInput } from "@/lib/admin-date";
@@ -11,46 +15,72 @@ import { useUnsavedChangesWarning } from "@/components/admin/useUnsavedChangesWa
 import { adminMutation } from "@/lib/admin-mutation";
 import { focusAdminError } from "@/lib/admin-form-focus";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { confirmDiscard, useConfirmDialog } from "@/components/admin/useConfirmDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { InfiniteSentinel } from "@/components/InfiniteSentinel";
+import { IconCash } from "@/components/admin/icons";
 import {
-  IconCash,
-  IconDownload,
-  IconPencil,
-  IconPlus,
-  IconTrash,
-} from "@/components/admin/icons";
-import { IconWhatsApp } from "@/components/site/icons";
-import {
-  Badge,
   Card,
   EmptyState,
   Field,
   btn,
-  iconTap,
   inputClass,
-  mobileActionCell,
 } from "@/components/admin/ui";
 import { SearchSelect } from "@/components/admin/SearchSelect";
 import { SaleContractReissue } from "@/components/admin/SaleContractReissue";
 import {
+  buildEarlyReleasePayload,
+  createInitialEarlyReleaseDraft,
+  SaleEarlyReleaseSection,
+  type EarlyReleaseDraft,
+} from "@/components/admin/SaleEarlyReleaseSection";
+import {
+  SalePaymentEditor,
+  type LockedPromissoryInfo,
+  type LockedSignalInfo,
+} from "@/components/admin/SalePaymentEditor";
+import { SalesToolbar } from "@/components/admin/sales/SalesToolbar";
+import { SalesPaymentTags } from "@/components/admin/sales/SalesPaymentTags";
+import { SalesRowActions } from "@/components/admin/sales/SalesRowActions";
+import {
   createSale,
   deleteSale,
   getAdminSaleById,
+  getSaleContractContext,
   updateSale,
+  type SaleContractContext,
 } from "@/app/admin/vendas/actions";
 import {
-  extractSaleCommission,
-  hasSaleCommission,
-  extractSaleSeller,
-} from "@/lib/sales-goals";
+  parseAndValidateEarlyRelease,
+  parseVehicleCustomerIds,
+  sumContractPayments,
+  summarizeContractPayments,
+  type ContractPaymentItem,
+  type ContractPaymentMethod,
+} from "@/lib/admin-commercial";
 import {
+  applyMoneyDraftsToPayments,
+  parseMoneyDraftBR,
+  paymentProblem,
+  resolveClientEditSignalLock,
+} from "@/lib/sale-flow-validation";
+import {
+  cleanSaleNotes,
+  extractPublicSaleNotes,
+  extractSaleRealCommission,
+  extractSaleSellerOrNull,
+  hasSaleCommission,
+  mergeContractConditions,
+} from "@/lib/sales-goals";
+import { parseSalePaymentChips } from "@/lib/sales-payment-chips";
+import {
+  formatCpfBR,
   formatPhoneBR,
   formatPlateDisplay,
   formatPlateInput,
+  isValidCpf,
   isValidPlate,
   normalizePlate,
 } from "@/lib/format";
@@ -65,6 +95,7 @@ export const PAYMENT_METHODS = [
   "À vista (Pix/dinheiro)",
   "Financiamento",
   "Consórcio",
+  "Carta de crédito",
   "Cartão",
   "Troca + valor",
   "Histórico",
@@ -182,13 +213,135 @@ function hydrateSale(sale: SaleRow): SaleRow {
   };
 }
 
+type FilterFocusControlId =
+  | "sales-filter-period"
+  | "sales-filter-payment"
+  | "sales-filter-seller"
+  | "sales-search";
+
+const PENDING_FILTER_FOCUS_KEY = "garagem:admin-vendas:pending-filter-focus";
+const PENDING_FILTER_FOCUS_TTL_MS = 10_000;
+const FILTER_FOCUS_CONTROL_IDS = new Set<string>([
+  "sales-filter-period",
+  "sales-filter-payment",
+  "sales-filter-seller",
+  "sales-search",
+]);
+
+type PendingFilterFocus = {
+  id: FilterFocusControlId;
+  at: number;
+};
+
+let pendingFilterFocusFallback: PendingFilterFocus | null = null;
+
+function isFilterFocusControlId(value: unknown): value is FilterFocusControlId {
+  return typeof value === "string" && FILTER_FOCUS_CONTROL_IDS.has(value);
+}
+
+function savePendingFilterFocus(id: FilterFocusControlId) {
+  if (typeof window === "undefined") return;
+  const payload: PendingFilterFocus = { id, at: Date.now() };
+  pendingFilterFocusFallback = payload;
+  try {
+    window.sessionStorage.setItem(
+      PENDING_FILTER_FOCUS_KEY,
+      JSON.stringify(payload),
+    );
+  } catch {
+    // sessionStorage indisponível; o fallback em memória cobre a mesma aba.
+  }
+}
+
+function clearPendingFilterFocus() {
+  pendingFilterFocusFallback = null;
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(PENDING_FILTER_FOCUS_KEY);
+  } catch {
+    // ignora indisponibilidade de sessionStorage
+  }
+}
+
+function consumePendingFilterFocus(): FilterFocusControlId | null {
+  let payload = pendingFilterFocusFallback;
+  if (!payload && typeof window !== "undefined") {
+    try {
+      const raw = window.sessionStorage.getItem(PENDING_FILTER_FOCUS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { id?: unknown; at?: unknown };
+        if (
+          isFilterFocusControlId(parsed.id) &&
+          typeof parsed.at === "number"
+        ) {
+          payload = { id: parsed.id, at: parsed.at };
+        }
+      }
+    } catch {
+      payload = null;
+    }
+  }
+  clearPendingFilterFocus();
+  if (!payload) return null;
+  if (Date.now() - payload.at > PENDING_FILTER_FOCUS_TTL_MS) return null;
+  return payload.id;
+}
+
+function canRestoreFilterFocus(target: HTMLElement): boolean {
+  if (!target.isConnected || target.offsetParent === null) return false;
+  if (
+    (target instanceof HTMLSelectElement || target instanceof HTMLInputElement) &&
+    target.disabled
+  ) {
+    return false;
+  }
+  // Evita abrir o teclado virtual no celular ao restaurar foco em campo de texto.
+  if (target instanceof HTMLInputElement && typeof window !== "undefined") {
+    const isDesktopViewport = window.matchMedia("(min-width: 768px)").matches;
+    const isCoarsePointer = window.matchMedia("(pointer: coarse)").matches;
+    if (!isDesktopViewport || isCoarsePointer) return false;
+  }
+  return true;
+}
+
+function restorePendingFilterFocus() {
+  if (typeof document === "undefined") return;
+  const controlId = consumePendingFilterFocus();
+  if (!controlId) return;
+  const active = document.activeElement;
+  if (
+    active &&
+    active !== document.body &&
+    active !== document.documentElement
+  ) {
+    return;
+  }
+  const target = document.getElementById(controlId);
+  if (target && canRestoreFilterFocus(target)) {
+    target.focus({ preventScroll: true });
+    return;
+  }
+  if (controlId !== "sales-search") {
+    const fallback = document.getElementById("sales-search");
+    if (fallback && canRestoreFilterFocus(fallback)) {
+      fallback.focus({ preventScroll: true });
+    }
+  }
+}
+
 export function SalesManager({
   sales,
   salesTotal,
   pageSize,
   period,
   periodRevenue,
+  reviewCount = 0,
   query = "",
+  paymentFilter = "",
+  sellerFilter = "",
+  onlyLowPrice = false,
+  sellerOptions = [],
+  hasUnassignedSellers = false,
   initialSaleId,
   initialOpenContract = false,
 }: {
@@ -197,7 +350,13 @@ export function SalesManager({
   pageSize: number;
   period: Period;
   periodRevenue: number;
+  reviewCount?: number;
   query?: string;
+  paymentFilter?: string;
+  sellerFilter?: string;
+  onlyLowPrice?: boolean;
+  sellerOptions?: string[];
+  hasUnassignedSellers?: boolean;
   initialSaleId?: string;
   initialOpenContract?: boolean;
 }) {
@@ -205,8 +364,7 @@ export function SalesManager({
   const router = useRouter();
   const [exporting, setExporting] = useState(false);
   const [term, setTerm] = useState(query);
-  const [paymentFilter, setPaymentFilter] = useState("");
-  const [sellerFilter, setSellerFilter] = useState("");
+  const [expandedSaleIds, setExpandedSaleIds] = useState<string[]>([]);
   const [dirty, setDirty] = useState(false);
   const [rows, setRows] = useState(() => sales.map(hydrateSale));
   const [total, setTotal] = useState(salesTotal);
@@ -214,6 +372,7 @@ export function SalesManager({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const loadingRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [source, setSource] = useState<SaleSource>("estoque");
@@ -233,6 +392,20 @@ export function SalesManager({
   const [commission, setCommission] = useState("");
   const [saleDate, setSaleDate] = useState(todayInputValue());
   const [notes, setNotes] = useState("");
+  const [editChassis, setEditChassis] = useState("");
+  const [editRenavam, setEditRenavam] = useState("");
+  const [editCustomerCpf, setEditCustomerCpf] = useState("");
+  const [editCustomerRg, setEditCustomerRg] = useState("");
+  const [editCustomerAddress, setEditCustomerAddress] = useState("");
+  const [editCtx, setEditCtx] = useState<SaleContractContext | null>(null);
+  const [editCtxLoading, setEditCtxLoading] = useState(false);
+  const [editPayments, setEditPayments] = useState<ContractPaymentItem[]>([]);
+  const [editSignal, setEditSignal] = useState(false);
+  const [editMoneyDrafts, setEditMoneyDrafts] = useState<Record<string, string>>({});
+  const [editStructuredActive, setEditStructuredActive] = useState(false);
+  const [editEarlyReleaseDraft, setEditEarlyReleaseDraft] = useState<EarlyReleaseDraft>(
+    () => createInitialEarlyReleaseDraft(null, todayInputValue()),
+  );
   const [cancelTarget, setCancelTarget] = useState<SaleRow | null>(null);
   const [pickedVehicle, setPickedVehicle] = useState<SellableVehicle | null>(null);
   const [pickedCustomer, setPickedCustomer] = useState<CustomerOption | null>(
@@ -249,46 +422,339 @@ export function SalesManager({
 
   const isEditing = editingId !== null;
   const isHistorical = source === "historica";
+  const isEditingStock = isEditing && !isHistorical;
   const isNewCustomer = customerId === "" || customerId === "novo";
   const editingSale = isEditing
     ? (rows.find((sale) => sale.id === editingId) ?? null)
     : null;
 
+  const editSignalLock = (() => {
+    if (!isEditingStock || !editCtx) return { status: "none" as const };
+    return resolveClientEditSignalLock({
+      originalCustomerId: editCtx.sale.customerId,
+      customerId,
+      hasTypedNewCustomer: Boolean(customerName.trim() || phone.trim()),
+      initialSignalLock: editCtx.signalLock,
+      reservation: editCtx.reservation,
+      existingSignalReceipt: editCtx.existingSignalReceipt,
+    });
+  })();
+
+  const editLockedSignal: LockedSignalInfo | null = (() => {
+    if (editSignalLock.status === "conflict") {
+      return { status: "conflict", reason: editSignalLock.message };
+    }
+    if (editSignalLock.status === "locked") {
+      return {
+        status: "locked",
+        amount: editSignalLock.amount,
+        reason: editSignalLock.receiptNumber
+          ? `Sinal vinculado ao recibo nº ${editSignalLock.receiptNumber}. Para não divergir do documento já emitido, não pode ser apagado nem alterado aqui.`
+          : "Sinal vinculado à reserva do veículo. Não pode ser apagado nem alterado na edição da venda.",
+      };
+    }
+    return null;
+  })();
+
+  const editLockedPromissory: LockedPromissoryInfo | null = (() => {
+    if (!isEditingStock) return null;
+    if (editCtx?.preservedPromissory?.status === "preserved") {
+      return {
+        status: "preserved",
+        payment: editCtx.preservedPromissory.payment,
+        reason:
+          "Promissórias já vinculadas a esta venda. Para evitar duplicação ou perda de vínculo, este item permanece bloqueado na edição; gerencie notas na aba Promissórias.",
+      };
+    }
+    if (editCtx?.preservedPromissory?.status === "blocked") {
+      return {
+        status: "blocked",
+        amount: editCtx.preservedPromissory.amount,
+        reason: editCtx.preservedPromissory.reason,
+      };
+    }
+    return {
+      status: "unavailable",
+      reason:
+        "Promissórias não são emitidas na edição da venda (use a aba Promissórias ou o fluxo Iniciar venda).",
+    };
+  })();
+
+  const editTotalNumber = parseMoneyDraftBR(price) ?? 0;
+  const editBaseSelectedPayments: ContractPaymentItem[] = (() => {
+    let list = editPayments.filter(
+      (p) => p.method !== "sinal" && p.method !== "promissoria",
+    );
+    if (editLockedSignal?.status === "locked") {
+      list = [
+        ...list,
+        {
+          method: "sinal",
+          amount: editLockedSignal.amount,
+          signalDate:
+            editCtx?.existingSignalReceipt?.date ??
+            editCtx?.previousContract?.signal?.date,
+        },
+      ];
+    } else if (editSignal && editLockedSignal?.status !== "conflict") {
+      const existingSignal = editPayments.find((p) => p.method === "sinal");
+      list = [...list, { method: "sinal", amount: existingSignal?.amount ?? 0 }];
+    }
+    if (editLockedPromissory?.status === "preserved") {
+      list = [...list, editLockedPromissory.payment];
+    }
+    return list;
+  })();
+  const editSelectedPayments = applyMoneyDraftsToPayments(
+    editBaseSelectedPayments,
+    editMoneyDrafts,
+  );
+  const editPaymentTotal = sumContractPayments(editSelectedPayments);
+  const editVehicleMissingPlate = Boolean(
+    isEditingStock &&
+      (pickedVehicle ? !pickedVehicle.plate?.trim() : editCtx ? !editCtx.vehicle.plate?.trim() : false),
+  );
+
+  function editMoneyField(
+    key: string,
+    value: number | undefined,
+    update: (amount: number) => void,
+  ) {
+    const dropDraft = () =>
+      setEditMoneyDrafts((drafts) => {
+        const next = { ...drafts };
+        delete next[key];
+        return next;
+      });
+    return {
+      value: editMoneyDrafts[key] ?? moneyInput(value),
+      onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
+        const nextVal = event.target.value;
+        setEditStructuredActive(true);
+        setDirty(true);
+        setEditMoneyDrafts((drafts) => ({ ...drafts, [key]: nextVal }));
+        update(parseMoneyDraftBR(nextVal) ?? 0);
+      },
+      onBlur: () => {
+        const parsed = parseMoneyDraftBR(editMoneyDrafts[key] ?? moneyInput(value));
+        if (parsed !== null) update(parsed);
+        dropDraft();
+      },
+    };
+  }
+
+  function toggleEditPayment(method: ContractPaymentMethod) {
+    if (method === "promissoria") return;
+    if (method === "sinal" && editLockedSignal) return;
+    setEditStructuredActive(true);
+    setDirty(true);
+    if (method === "sinal") {
+      const next = !editSignal;
+      setEditSignal(next);
+      if (!next) {
+        setEditMoneyDrafts((drafts) => {
+          const copy = { ...drafts };
+          delete copy.signal;
+          return copy;
+        });
+      }
+      setEditPayments((rows) =>
+        next
+          ? [...rows.filter((p) => p.method !== "sinal"), { method: "sinal", amount: 0 }]
+          : rows.filter((p) => p.method !== "sinal"),
+      );
+      return;
+    }
+    const removing = editPayments.some((p) => p.method === method);
+    if (removing) {
+      setEditMoneyDrafts((drafts) => {
+        const copy = { ...drafts };
+        if (method === "financiamento") {
+          delete copy.financiado;
+          delete copy.entrada;
+          delete copy.parcela;
+        } else if (method === "carta_credito") {
+          delete copy.carta_credito;
+          delete copy.carta_credito_total;
+        } else {
+          delete copy[method];
+        }
+        return copy;
+      });
+    }
+    setEditPayments((rows) =>
+      removing
+        ? rows.filter((p) => p.method !== method)
+        : [...rows, { method, amount: 0 }],
+    );
+  }
+
+  function updateEditPayment(
+    method: ContractPaymentMethod,
+    patch: Partial<ContractPaymentItem>,
+  ) {
+    setEditStructuredActive(true);
+    setDirty(true);
+    setEditPayments((rows) => {
+      if (method === "sinal" && !rows.some((p) => p.method === "sinal")) {
+        return [...rows, { method: "sinal", amount: 0, ...patch }];
+      }
+      return rows.map((p) => (p.method === method ? { ...p, ...patch } : p));
+    });
+  }
+
+  function useRemainingForEditPayment(
+    method: ContractPaymentMethod,
+    amount: number,
+  ) {
+    const committed = applyMoneyDraftsToPayments(editPayments, editMoneyDrafts);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(true);
+    setDirty(true);
+    setEditPayments(
+      committed.map((p) => (p.method === method ? { ...p, amount } : p)),
+    );
+  }
+
   useUnsavedChangesWarning(dirty && open);
 
   const selectedVehicle = pickedVehicle;
+  const hasActiveFilters = Boolean(
+    period !== "all" || query || paymentFilter || sellerFilter || onlyLowPrice,
+  );
 
-  const sellerOptions = Array.from(
-    new Set(rows.map((sale) => extractSaleSeller(sale))),
-  ).sort((a, b) => {
-    if (a === "Geral") return 1;
-    if (b === "Geral") return -1;
-    return a.localeCompare(b, "pt-BR");
-  });
+  function toggleExpandedSale(saleId: string) {
+    setExpandedSaleIds((current) =>
+      current.includes(saleId)
+        ? current.filter((id) => id !== saleId)
+        : [...current, saleId],
+    );
+  }
 
-  const filteredSales = rows.filter((sale) => {
-    if (paymentFilter && sale.paymentMethod !== paymentFilter) return false;
-    if (sellerFilter && extractSaleSeller(sale) !== sellerFilter) return false;
-    return true;
-  });
+  function navigateWithFilters(
+    overrides: {
+      period?: Period;
+      q?: string;
+      payment?: string;
+      seller?: string;
+      lowPrice?: boolean;
+    },
+    focusControlId?: FilterFocusControlId,
+  ) {
+    const currentQs = buildSalesFilterParams({
+      period,
+      q: query,
+      payment: paymentFilter,
+      seller: sellerFilter,
+      lowPrice: onlyLowPrice,
+    }).toString();
+    const params = buildSalesFilterParams({
+      period: overrides.period ?? period,
+      q: overrides.q !== undefined ? overrides.q : query,
+      payment: overrides.payment !== undefined ? overrides.payment : paymentFilter,
+      seller: overrides.seller !== undefined ? overrides.seller : sellerFilter,
+      lowPrice: overrides.lowPrice !== undefined ? overrides.lowPrice : onlyLowPrice,
+    });
+    const qs = params.toString();
+    if (focusControlId && qs !== currentQs) {
+      savePendingFilterFocus(focusControlId);
+    }
+    router.push(qs ? `/admin/vendas?${qs}` : "/admin/vendas", { scroll: false });
+  }
+
+  function handlePeriodChange(next: Period) {
+    navigateWithFilters({ period: next }, "sales-filter-period");
+  }
+
+  function handlePaymentFilterChange(next: string) {
+    navigateWithFilters({ payment: next }, "sales-filter-payment");
+  }
+
+  function handleSellerFilterChange(next: string) {
+    navigateWithFilters({ seller: next }, "sales-filter-seller");
+  }
+
+  function handleToggleLowPrice() {
+    const focusControl =
+      typeof document !== "undefined" &&
+      document.activeElement?.id === "sales-search"
+        ? "sales-search"
+        : undefined;
+    navigateWithFilters({ lowPrice: !onlyLowPrice }, focusControl);
+  }
+
+  function handleSearchSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    navigateWithFilters({ q: normalizeSalesQuery(term) }, "sales-search");
+  }
+
+  function handleClearQuery() {
+    setTerm("");
+    navigateWithFilters({ q: "" }, "sales-search");
+  }
+
+  function handleClearAllFilters() {
+    setTerm("");
+    if (hasActiveFilters) {
+      savePendingFilterFocus("sales-search");
+      router.push("/admin/vendas", { scroll: false });
+    }
+    if (typeof document !== "undefined") {
+      document.getElementById("sales-search")?.focus({ preventScroll: true });
+    }
+  }
+
+  async function handleExportCsv() {
+    setExporting(true);
+    try {
+      const params = buildSalesFilterParams({
+        period,
+        q: query,
+        payment: paymentFilter,
+        seller: sellerFilter,
+        lowPrice: onlyLowPrice,
+      });
+      params.set("type", "sales");
+      await exportAdminCsv(
+        `/api/admin/export?${params.toString()}`,
+        `vendas-garagem-${localDateInput()}.csv`,
+      );
+      toast.success("CSV exportado.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Falha na exportação.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  }
 
   const hasMore = rows.length < total;
 
   async function loadMoreSales() {
     if (loadingRef.current || !hasMore) return;
+    const seq = ++loadSeqRef.current;
     loadingRef.current = true;
     setLoadingMore(true);
     setLoadError(false);
     try {
       const nextPage = page + 1;
-      const response = await fetch(
-        `/api/admin/vendas?page=${nextPage}&pageSize=${pageSize}&period=${period}&q=${encodeURIComponent(query)}`,
-      );
+      const params = buildSalesFilterParams({
+        period,
+        q: query,
+        payment: paymentFilter,
+        seller: sellerFilter,
+        lowPrice: onlyLowPrice,
+      });
+      params.set("page", String(nextPage));
+      params.set("pageSize", String(pageSize));
+      const response = await fetch(`/api/admin/vendas?${params.toString()}`);
       if (!response.ok) throw new Error("fetch");
       const data = (await response.json()) as {
         sales?: SaleRow[];
         total?: number;
       };
+      if (seq !== loadSeqRef.current) return;
       const incoming = (data.sales ?? []).map(hydrateSale);
       setTotal(data.total ?? total);
       setRows((current) => {
@@ -297,13 +763,32 @@ export function SalesManager({
       });
       setPage(nextPage);
     } catch {
+      if (seq !== loadSeqRef.current) return;
       setLoadError(true);
       toast.error("Não foi possível carregar mais vendas.");
     } finally {
-      loadingRef.current = false;
-      setLoadingMore(false);
+      if (seq === loadSeqRef.current) {
+        loadingRef.current = false;
+        setLoadingMore(false);
+      }
     }
   }
+
+  useEffect(() => {
+    setTerm(query);
+  }, [query]);
+
+  useEffect(() => {
+    loadSeqRef.current += 1;
+    loadingRef.current = false;
+    setLoadingMore(false);
+    setLoadError(false);
+    setExpandedSaleIds([]);
+    const frame = requestAnimationFrame(() => {
+      restorePendingFilterFocus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [period, query, paymentFilter, sellerFilter, onlyLowPrice]);
 
   useEffect(() => {
     const incoming = sales.map(hydrateSale);
@@ -410,6 +895,7 @@ export function SalesManager({
   }
 
   function resetForm() {
+    editingIdRef.current = null;
     setEditingId(null);
     setContractAutoOpenSaleId(null);
     setContractPanelOpen(false);
@@ -430,6 +916,18 @@ export function SalesManager({
     setCommission("");
     setSaleDate(todayInputValue());
     setNotes("");
+    setEditChassis("");
+    setEditRenavam("");
+    setEditCustomerCpf("");
+    setEditCustomerRg("");
+    setEditCustomerAddress("");
+    setEditCtx(null);
+    setEditCtxLoading(false);
+    setEditPayments([]);
+    setEditSignal(false);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(createInitialEarlyReleaseDraft(null, todayInputValue()));
     setErrors({});
   }
 
@@ -449,6 +947,7 @@ export function SalesManager({
       return;
     setDirty(false);
     setOpen(true);
+    editingIdRef.current = sale.id;
     setEditingId(sale.id);
     setContractPanelOpen(Boolean(options?.preserveContractAutoOpen));
     if (!options?.preserveContractAutoOpen) {
@@ -465,6 +964,9 @@ export function SalesManager({
             model: sale.vehicle.model,
             version: null,
             yearModel: sale.vehicle.yearModel,
+            plate: sale.vehicle.plate,
+            chassis: sale.vehicle.chassis,
+            renavam: sale.vehicle.renavam,
             price: sale.salePrice,
             status: "vendido",
             purchasePrice: sale.vehicle.purchasePrice,
@@ -478,6 +980,8 @@ export function SalesManager({
       sale.vehicle.yearModel > 0 ? String(sale.vehicle.yearModel) : "",
     );
     setPlate(sale.vehicle.plate ? formatPlateDisplay(sale.vehicle.plate) : "");
+    setEditChassis(sale.vehicle.chassis ?? "");
+    setEditRenavam(sale.vehicle.renavam ?? "");
     setPrice(moneyInput(sale.salePrice));
     setCustomerId(sale.customer?.id ?? "novo");
     setPickedCustomer(sale.customer);
@@ -487,14 +991,83 @@ export function SalesManager({
         : "",
     );
     setPhone(sale.customer?.phone ? formatPhoneBR(sale.customer.phone) : "");
+    setEditCustomerCpf(sale.customer?.cpf ? formatCpfBR(sale.customer.cpf) : "");
+    setEditCustomerRg(sale.customer?.rg ?? "");
+    setEditCustomerAddress(sale.customer?.address ?? "");
     setPaymentMethod(sale.paymentMethod);
-    const seller = extractSaleSeller(sale);
-    setSellerName(seller !== "Geral" ? seller : "");
-    const comm = extractSaleCommission(sale);
-    setCommission(comm ? moneyInput(comm) : "");
+    const seller = extractSaleSellerOrNull(sale);
+    setSellerName(seller ?? "");
+    const comm = hasSaleCommission(sale) ? extractSaleRealCommission(sale) : null;
+    setCommission(comm != null ? moneyInput(comm) : "");
     setSaleDate(dateInputFrom(new Date(sale.saleDate)));
-    setNotes(sale.notes ?? "");
+    const initialPublicNotes = extractPublicSaleNotes(sale.notes);
+    setNotes(initialPublicNotes);
+    setEditCtx(null);
+    setEditPayments([]);
+    setEditSignal(false);
+    setEditMoneyDrafts({});
+    setEditStructuredActive(false);
+    setEditEarlyReleaseDraft(
+      createInitialEarlyReleaseDraft(null, dateInputFrom(new Date(sale.saleDate))),
+    );
     setErrors({});
+
+    if (!sale.vehicle.historical) {
+      setEditCtxLoading(true);
+      const targetSaleId = sale.id;
+      getSaleContractContext(targetSaleId)
+        .then((ctx) => {
+          if (editingIdRef.current !== targetSaleId || !ctx) return;
+          setEditCtx(ctx);
+          setEditChassis(ctx.vehicle.chassis ?? "");
+          setEditRenavam(ctx.vehicle.renavam ?? "");
+          const mergedNotes = mergeContractConditions(
+            ctx.sale.publicNotes,
+            ctx.previousContract?.conditions,
+          );
+          setNotes((current) =>
+            current === initialPublicNotes ? mergedNotes : current,
+          );
+          if (ctx.sale.customer) {
+            setEditCustomerCpf(ctx.sale.customer.cpf ? formatCpfBR(ctx.sale.customer.cpf) : "");
+            setEditCustomerRg(ctx.sale.customer.rg ?? "");
+            setEditCustomerAddress(ctx.sale.customer.address ?? "");
+          }
+          const prevPayments = ctx.previousContract?.payments ?? [];
+          setEditEarlyReleaseDraft(
+            createInitialEarlyReleaseDraft(
+              ctx.previousContract?.earlyRelease ?? null,
+              dateInputFrom(new Date(ctx.sale.saleDate)),
+            ),
+          );
+          const hasPreservedPromissory =
+            ctx.preservedPromissory?.status === "preserved";
+          const hasLockedSignal = ctx.signalLock.status === "locked";
+          if (prevPayments.length > 0 || hasPreservedPromissory) {
+            const withoutPromissory = prevPayments.filter(
+              (p) => p.method !== "promissoria",
+            );
+            setEditPayments(withoutPromissory);
+            setEditSignal(
+              hasLockedSignal ||
+                withoutPromissory.some((p) => p.method === "sinal" && p.amount > 0),
+            );
+            setEditStructuredActive(true);
+          } else {
+            setEditPayments([]);
+            setEditSignal(hasLockedSignal);
+            setEditStructuredActive(false);
+          }
+        })
+        .catch(() => {
+          // Mantém fallback legado se falhar ao carregar contexto
+        })
+        .finally(() => {
+          if (editingIdRef.current === targetSaleId) {
+            setEditCtxLoading(false);
+          }
+        });
+    }
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -507,32 +1080,112 @@ export function SalesManager({
     if (isHistorical) {
       if (!brand.trim()) problems.brand = "Informe a marca.";
       if (!model.trim()) problems.model = "Informe o modelo.";
-      if (!plate.trim() || !isValidPlate(normalizePlate(plate))) problems.plate = "Informe a placa completa (ABC1D23 ou ABC-1234).";
+      if (!plate.trim() || !isValidPlate(plate.trim())) problems.plate = "Informe a placa completa (ABC1D23 ou ABC-1234).";
     } else if (!vehicleId) {
       problems.vehicleId = "Escolha o veículo vendido.";
     }
     if (amount == null || amount <= 0) problems.salePrice = "Informe o valor em reais, por exemplo 35.000,50.";
-    if (!isHistorical && !paymentMethod) problems.paymentMethod = "Escolha a forma de pagamento.";
+    if (saleDate && saleDate > todayInputValue()) {
+      problems.saleDate = "A data da venda não pode ser futura.";
+    }
+
+    if (isEditingStock) {
+      if (editVehicleMissingPlate) {
+        const trimmedPlate = plate.trim();
+        if (!trimmedPlate) {
+          problems.plate = "Informe a placa do veículo vendido (ABC1D23 ou ABC-1234).";
+        } else if (!isValidPlate(trimmedPlate)) {
+          problems.plate =
+            "Placa do veículo inválida. Use o formato antigo (ABC-1234) ou Mercosul (ABC1D23).";
+        }
+      }
+      const idCheck = parseVehicleCustomerIds({
+        chassis: editChassis,
+        renavam: editRenavam,
+        rg: editCustomerRg,
+      });
+      if (idCheck.error) {
+        if (idCheck.error.startsWith("Chassi")) problems.chassis = idCheck.error;
+        else if (idCheck.error.startsWith("RENAVAM")) problems.renavam = idCheck.error;
+        else problems.customerRg = idCheck.error;
+      }
+      const cpfDigits = editCustomerCpf.replace(/\D/g, "");
+      if (cpfDigits && !isValidCpf(cpfDigits)) {
+        problems.customerCpf = "CPF inválido. Confira os 11 dígitos.";
+      }
+      if (editLockedPromissory?.status === "blocked") {
+        problems.paymentMethod = editLockedPromissory.reason;
+      } else if (editStructuredActive && editLockedSignal?.status === "conflict") {
+        problems.paymentMethod = editLockedSignal.reason;
+      } else if (editStructuredActive) {
+        if (
+          isNewCustomer &&
+          !customerName.trim() &&
+          !phone.trim() &&
+          (editCtx?.hasSaleContract || Boolean(editCtx?.sale.customerId))
+        ) {
+          problems.customerId =
+            "Esta venda já possui comprador ou contrato emitido. Informe o comprador para salvar a edição e gerar a nova versão do contrato.";
+        }
+        const payErr = paymentProblem(amount ?? 0, editSelectedPayments);
+        if (payErr) problems.paymentMethod = payErr;
+        else if (editEarlyReleaseDraft.enabled) {
+          const earlyPayload = buildEarlyReleasePayload(
+            editEarlyReleaseDraft,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          const earlyCheck = parseAndValidateEarlyRelease(
+            earlyPayload,
+            amount ?? 0,
+            editSelectedPayments,
+          );
+          if (!earlyCheck.ok) problems.earlyRelease = earlyCheck.message;
+        }
+      } else if (editEarlyReleaseDraft.enabled) {
+        problems.earlyRelease =
+          "Selecione as formas de pagamento acima para ativar a liberação antecipada do veículo.";
+      } else if (!paymentMethod) {
+        problems.paymentMethod = "Escolha pelo menos uma forma de pagamento.";
+      }
+    } else if (!isHistorical && !paymentMethod) {
+      problems.paymentMethod = "Escolha a forma de pagamento.";
+    }
+
     if (isNewCustomer && (customerName.trim() || phone.trim())) {
       if (!customerName.trim()) problems.customerName = "Informe o nome do cliente, ou apague o telefone para registrar sem cliente.";
       if (!normalizeAdminPhone(phone)) problems.customerPhone = "Telefone incompleto: informe com DDD (10 ou 11 dígitos).";
+    } else if (isEditingStock && !isNewCustomer && pickedCustomer) {
+      if (!customerName.trim()) problems.customerName = "Informe o nome do comprador.";
+      if (!normalizeAdminPhone(phone)) problems.customerPhone = "Telefone incompleto: informe com DDD (10 ou 11 dígitos).";
     }
+
     const problemNames = Object.keys(problems);
     if (problemNames.length > 0 || amount == null) {
       setErrors(problems);
       focusAdminError(form, problemNames[0]);
-      toast.error(problemNames.length === 1 ? "Corrija o campo destacado." : `Corrija os ${problemNames.length} campos destacados.`);
+      toast.error(
+        problems.paymentMethod ??
+          problems.earlyRelease ??
+          (problemNames.length === 1
+            ? "Corrija o campo destacado."
+            : `Corrija os ${problemNames.length} campos destacados.`),
+      );
       return;
     }
     setErrors({});
+    const effectivePaymentSummary =
+      isEditingStock && editStructuredActive
+        ? summarizeContractPayments(editSelectedPayments)
+        : paymentMethod || "Histórico";
     const vehicleLabel = isHistorical ? `${brand} ${model}` : selectedVehicle ? `${selectedVehicle.brand} ${selectedVehicle.model}` : "Veículo selecionado";
-    const buyerLabel = isNewCustomer ? customerName.trim() || "sem cliente" : pickedCustomer?.name ?? "cliente selecionado";
+    const buyerLabel = isNewCustomer ? customerName.trim() || "sem cliente" : customerName.trim() || pickedCustomer?.name || "cliente selecionado";
     const confirmed = await confirmAction({
       title: `${isEditing ? "Salvar" : "Registrar"} venda?`,
       description: [
         `${vehicleLabel} por ${formatCurrencyBRL(amount)}`,
         `Cliente: ${buyerLabel}`,
-        `Pagamento: ${paymentMethod || "Histórico"}`,
+        `Pagamento: ${effectivePaymentSummary}`,
         `Data: ${saleDate ? formatDate(new Date(`${saleDate}T12:00:00`)) : "hoje"}`,
       ].join(" · ") + `.${amount < 1000 ? " Valor abaixo de R$ 1.000: confira se é o valor completo da venda." : ""}${!isEditing && !isHistorical ? " Esta venda não gera contrato; use “Iniciar venda” para gerar o contrato." : ""}`,
       confirmLabel: isEditing ? "Salvar venda" : "Registrar venda",
@@ -540,6 +1193,40 @@ export function SalesManager({
     });
     if (!confirmed) return;
     const formData = new FormData(form);
+    if (isEditingStock) {
+      if (editStructuredActive) {
+        formData.set("payments", JSON.stringify(editSelectedPayments));
+        formData.set("paymentMethod", effectivePaymentSummary);
+        const earlyPayload = buildEarlyReleasePayload(
+          editEarlyReleaseDraft,
+          amount,
+          editSelectedPayments,
+        );
+        if (earlyPayload) {
+          formData.set("earlyRelease", JSON.stringify(earlyPayload));
+        } else {
+          formData.delete("earlyRelease");
+        }
+      } else {
+        formData.delete("payments");
+        formData.delete("earlyRelease");
+        formData.set("paymentMethod", paymentMethod);
+      }
+      if (editVehicleMissingPlate) {
+        formData.set("plate", normalizePlate(plate));
+      } else {
+        formData.delete("plate");
+      }
+      formData.set("chassis", editChassis);
+      formData.set("renavam", editRenavam);
+      if (!isNewCustomer || customerName.trim() || phone.trim()) {
+        formData.set("customerName", customerName);
+        formData.set("customerPhone", phone);
+        formData.set("customerCpf", editCustomerCpf);
+        formData.set("customerRg", editCustomerRg);
+        formData.set("customerAddress", editCustomerAddress);
+      }
+    }
 
     startTransition(async () => {
       const result = isEditing
@@ -705,35 +1392,96 @@ export function SalesManager({
                     </Field>
                   </>
                 ) : (
-                  <Field
-                    label="Veículo vendido"
-                    required
-                    error={errors.vehicleId}
-                    className="sm:col-span-2"
-                    as="div"
-                  >
-                    <SearchSelect
-                      name="vehicleId"
-                      value={vehicleId}
-                      selectedLabel={
-                        pickedVehicle ? vehicleOptionLabel(pickedVehicle) : ""
-                      }
-                      enabled={open && !isHistorical}
-                      placeholder="Busque por marca, modelo ou placa"
-                      emptyText="Nenhum veículo sem venda"
-                      loadOptions={loadVehicleOptions}
-                      onChange={(id, item) => {
-                        setVehicleId(id);
-                        if (item) {
-                          setDirty(true);
-                          setPickedVehicle(item);
-                          setPrice(moneyInput(item.price));
-                        } else {
-                          setPickedVehicle(null);
+                  <>
+                    <Field
+                      label="Veículo vendido"
+                      required
+                      error={errors.vehicleId}
+                      className="sm:col-span-2"
+                      as="div"
+                    >
+                      <SearchSelect
+                        name="vehicleId"
+                        value={vehicleId}
+                        selectedLabel={
+                          pickedVehicle ? vehicleOptionLabel(pickedVehicle) : ""
                         }
-                      }}
-                    />
-                  </Field>
+                        enabled={open && !isHistorical}
+                        placeholder="Busque por marca, modelo ou placa"
+                        emptyText="Nenhum veículo sem venda"
+                        loadOptions={loadVehicleOptions}
+                        onChange={(id, item) => {
+                          setVehicleId(id);
+                          if (item) {
+                            setDirty(true);
+                            setPickedVehicle(item);
+                            setPrice(moneyInput(item.price));
+                            setPlate(item.plate ? formatPlateDisplay(item.plate) : "");
+                            setEditChassis(item.chassis ?? "");
+                            setEditRenavam(item.renavam ?? "");
+                          } else {
+                            setPickedVehicle(null);
+                          }
+                        }}
+                      />
+                    </Field>
+                    {isEditingStock ? (
+                      <div
+                        className={
+                          editVehicleMissingPlate
+                            ? "grid gap-3 sm:col-span-2 sm:grid-cols-3"
+                            : "grid gap-3 sm:col-span-2 sm:grid-cols-2"
+                        }
+                      >
+                        {editVehicleMissingPlate ? (
+                          <Field
+                            label="Placa do veículo"
+                            required
+                            error={errors.plate}
+                            hint="Obrigatória neste carro sem placa cadastrada. Também será salva no cadastro."
+                          >
+                            <input
+                              name="plate"
+                              data-sale-field="plate"
+                              maxLength={8}
+                              value={formatPlateInput(plate)}
+                              onChange={(event) => {
+                                setPlate(formatPlateInput(event.target.value));
+                                setDirty(true);
+                              }}
+                              placeholder="ABC1D23 ou ABC-1234"
+                              className={inputClass}
+                              autoComplete="off"
+                            />
+                          </Field>
+                        ) : null}
+                        <Field label="Chassi" error={errors.chassis}>
+                          <input
+                            name="chassis"
+                            value={editChassis}
+                            onChange={(event) => {
+                              setEditChassis(event.target.value);
+                              setDirty(true);
+                            }}
+                            className={inputClass}
+                            autoComplete="off"
+                          />
+                        </Field>
+                        <Field label="RENAVAM" error={errors.renavam}>
+                          <input
+                            name="renavam"
+                            value={editRenavam}
+                            onChange={(event) => {
+                              setEditRenavam(event.target.value);
+                              setDirty(true);
+                            }}
+                            className={inputClass}
+                            autoComplete="off"
+                          />
+                        </Field>
+                      </div>
+                    ) : null}
+                  </>
                 )}
 
                 <Field
@@ -765,6 +1513,7 @@ export function SalesManager({
                 <Field
                   label="Cliente"
                   hint="Opcional — busque pelo nome ou deixe em sem cliente."
+                  error={errors.customerId}
                   as="div"
                 >
                   <SearchSelect
@@ -787,49 +1536,114 @@ export function SalesManager({
                           item.name !== "Não informado" ? item.name : "",
                         );
                         setPhone(item.phone ? formatPhoneBR(item.phone) : "");
+                        setEditCustomerCpf(item.cpf ? formatCpfBR(item.cpf) : "");
+                        setEditCustomerRg(item.rg ?? "");
+                        setEditCustomerAddress(item.address ?? "");
                       } else {
                         setCustomerName("");
                         setPhone("");
+                        setEditCustomerCpf("");
+                        setEditCustomerRg("");
+                        setEditCustomerAddress("");
                       }
                     }}
                   />
                 </Field>
 
-                <Field
-                  label="Forma de pagamento"
-                  required={!isHistorical}
-                  error={errors.paymentMethod}
-                  hint={
-                    isHistorical
-                      ? "Opcional — se vazio, fica como Histórico."
-                      : undefined
-                  }
-                >
-                  <select
-                    key={`payment-${source}-${editingId ?? "new"}`}
-                    name="paymentMethod"
-                    className={inputClass}
-                    value={paymentMethod}
-                    onChange={(event) => setPaymentMethod(event.target.value)}
-                  >
-                    <option value="">
-                      {isHistorical ? "Histórico (padrão)" : "Selecione"}
-                    </option>
-                    {PAYMENT_METHODS.map((method) => (
-                      <option key={method} value={method}>
-                        {method}
-                      </option>
-                    ))}
-                    {paymentMethod &&
-                    !(PAYMENT_METHODS as readonly string[]).includes(
-                      paymentMethod,
-                    ) ? (
-                      <option value={paymentMethod}>{paymentMethod}</option>
+                {isEditingStock ? (
+                  <div className="space-y-2 rounded border border-white/15 bg-asphalt/30 p-3 sm:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-display text-xs font-semibold uppercase tracking-wider text-cream/85">
+                        Forma de pagamento
+                      </span>
+                      {editCtxLoading ? (
+                        <span className="text-xs text-muted">
+                          Carregando formas salvas…
+                        </span>
+                      ) : null}
+                    </div>
+                    <SalePaymentEditor
+                      payments={editPayments}
+                      selectedPayments={editSelectedPayments}
+                      signal={editSignal}
+                      paymentTotal={editPaymentTotal}
+                      totalNumber={editTotalNumber}
+                      hasReservedSignal={Boolean(editLockedSignal)}
+                      lockedSignal={editLockedSignal}
+                      lockedPromissory={editLockedPromissory}
+                      disabled={isPending || editCtxLoading}
+                      legacyNotice={
+                        !editCtxLoading && !editStructuredActive
+                          ? `Pagamento atual (registro anterior): ${paymentMethod || "Não informado"}. Selecione uma ou mais formas abaixo para editar no modo dividido ou mantenha assim para alterar apenas os demais campos.`
+                          : null
+                      }
+                      moneyField={editMoneyField}
+                      onToggle={toggleEditPayment}
+                      updatePayment={updateEditPayment}
+                      onUseRemaining={useRemainingForEditPayment}
+                    />
+                    {errors.paymentMethod ? (
+                      <p role="alert" className="text-xs text-red-400">
+                        {errors.paymentMethod}
+                      </p>
                     ) : null}
-                  </select>
-                </Field>
+                    <SaleEarlyReleaseSection
+                      draft={editEarlyReleaseDraft}
+                      totalNumber={editTotalNumber}
+                      selectedPayments={editSelectedPayments}
+                      defaultReleaseDate={saleDate}
+                      disabled={isPending || editCtxLoading}
+                      onChange={(next) => {
+                        setEditEarlyReleaseDraft(next);
+                        setDirty(true);
+                      }}
+                      onUpdateCreditLetterTotal={(totalLetterAmount) =>
+                        updateEditPayment("carta_credito", { totalLetterAmount })
+                      }
+                    />
+                    {errors.earlyRelease ? (
+                      <p role="alert" className="text-xs text-red-400">
+                        {errors.earlyRelease}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : (
+                  <Field
+                    label="Forma de pagamento"
+                    required={!isHistorical}
+                    error={errors.paymentMethod}
+                    hint={
+                      isHistorical
+                        ? "Opcional — se vazio, fica como Histórico."
+                        : undefined
+                    }
+                  >
+                    <select
+                      key={`payment-${source}-${editingId ?? "new"}`}
+                      name="paymentMethod"
+                      className={inputClass}
+                      value={paymentMethod}
+                      onChange={(event) => setPaymentMethod(event.target.value)}
+                    >
+                      <option value="">
+                        {isHistorical ? "Histórico (padrão)" : "Selecione"}
+                      </option>
+                      {PAYMENT_METHODS.map((method) => (
+                        <option key={method} value={method}>
+                          {method}
+                        </option>
+                      ))}
+                      {paymentMethod &&
+                      !(PAYMENT_METHODS as readonly string[]).includes(
+                        paymentMethod,
+                      ) ? (
+                        <option value={paymentMethod}>{paymentMethod}</option>
+                      ) : null}
+                    </select>
+                  </Field>
+                )}
 
-                {isNewCustomer ? (
+                {isNewCustomer || (isEditingStock && pickedCustomer) ? (
                   <>
                     <Field label="Nome do cliente" error={errors.customerName}>
                       <input
@@ -838,7 +1652,7 @@ export function SalesManager({
                         onChange={(event) =>
                           setCustomerName(event.target.value)
                         }
-                        placeholder="Opcional"
+                        placeholder={isNewCustomer ? "Opcional" : ""}
                         className={inputClass}
                       />
                     </Field>
@@ -853,10 +1667,54 @@ export function SalesManager({
                         onChange={(event) =>
                           setPhone(formatPhoneBR(event.target.value))
                         }
-                        placeholder="Opcional"
+                        placeholder={isNewCustomer ? "Opcional" : ""}
                         className={inputClass}
                       />
                     </Field>
+                    {isEditingStock ? (
+                      <>
+                        <Field label="CPF" error={errors.customerCpf}>
+                          <input
+                            name="customerCpf"
+                            inputMode="numeric"
+                            value={editCustomerCpf}
+                            onChange={(event) => {
+                              setEditCustomerCpf(formatCpfBR(event.target.value));
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field label="RG" error={errors.customerRg}>
+                          <input
+                            name="customerRg"
+                            value={editCustomerRg}
+                            onChange={(event) => {
+                              setEditCustomerRg(event.target.value);
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                        <Field
+                          label="Endereço do comprador"
+                          className="sm:col-span-2"
+                        >
+                          <input
+                            name="customerAddress"
+                            value={editCustomerAddress}
+                            onChange={(event) => {
+                              setEditCustomerAddress(event.target.value);
+                              setDirty(true);
+                            }}
+                            placeholder="Opcional"
+                            className={inputClass}
+                          />
+                        </Field>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
 
@@ -864,6 +1722,7 @@ export function SalesManager({
                   <input
                     type="date"
                     name="saleDate"
+                    max={todayInputValue()}
                     value={saleDate}
                     onChange={(event) => setSaleDate(event.target.value)}
                     className={inputClass}
@@ -904,10 +1763,19 @@ export function SalesManager({
                 </Field>
               </div>
 
-              <Field label="Observações">
+              <Field
+                label={isEditingStock ? "Observações da negociação" : "Observações"}
+                error={errors.notes}
+                hint={
+                  isEditingStock
+                    ? "Sai no contrato (cláusula de condições adicionais) e no recibo. Metadados de vendedor/comissão não vão para o PDF."
+                    : undefined
+                }
+              >
                 <textarea
                   name="notes"
                   rows={3}
+                  maxLength={3000}
                   value={notes}
                   onChange={(event) => setNotes(event.target.value)}
                   placeholder="Detalhes da negociação, entrada, troca, prazos..."
@@ -962,440 +1830,313 @@ export function SalesManager({
           ) : null}
         </Card>
       ) : (
-        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-          <Link href="/admin/vendas/nova" className={`${btn.primary} w-full sm:w-auto`}>
-            <IconPlus className="h-4 w-4" />
-            Iniciar venda
-          </Link>
-
-          <button
-            type="button"
-            onClick={() => {
-              setSource("historica");
-              setVehicleId("");
-              setPaymentMethod("Histórico");
-              setOpen(true);
-            }}
-            className={`${btn.outline} w-full sm:w-auto`}
-          >
-            Registrar venda histórica
-          </button>
-
-          <>
-            <select
-              value={period}
-              onChange={(event) => {
-                const next = event.target.value as Period;
-                const params = new URLSearchParams();
-                if (next !== "all") params.set("period", next);
-                if (query) params.set("q", query);
-                router.push(
-                  params.toString()
-                    ? `/admin/vendas?${params.toString()}`
-                    : "/admin/vendas",
-                );
-              }}
-              className={`${inputClass} sm:w-48`}
-              aria-label="Filtrar por período"
-            >
-              {PERIODS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-            <select
-              value={paymentFilter}
-              onChange={(event) => setPaymentFilter(event.target.value)}
-              className={`${inputClass} sm:w-48`}
-              aria-label="Filtrar por forma de pagamento"
-            >
-              <option value="">Todas as formas</option>
-              {PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method}>
-                  {method}
-                </option>
-              ))}
-            </select>
-            {sellerOptions.length > 0 ? (
-              <select
-                value={sellerFilter}
-                onChange={(event) => setSellerFilter(event.target.value)}
-                className={`${inputClass} sm:w-44`}
-                aria-label="Filtrar por vendedor"
-              >
-                <option value="">Todos os vendedores</option>
-                {sellerOptions.map((seller) => (
-                  <option key={seller} value={seller}>
-                    {seller}
-                  </option>
-                ))}
-              </select>
-            ) : null}
-            <form
-              className="flex min-w-0 flex-1 flex-wrap gap-2 sm:flex-nowrap"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const params = new URLSearchParams();
-                if (period !== "all") params.set("period", period);
-                const next = normalizeSalesQuery(term);
-                if (next) params.set("q", next);
-                router.push(params.size ? `/admin/vendas?${params}` : "/admin/vendas");
-              }}
-            >
-              <label htmlFor="sales-search" className="sr-only">Buscar venda</label>
-              <input id="sales-search" name="q" type="search" maxLength={120} value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Cliente, carro ou placa" className={`${inputClass} min-w-0 flex-1 basis-full sm:basis-auto`} />
-              <button type="submit" className={`${btn.outline} flex-1 sm:flex-none`}>Buscar</button>
-              {query ? <Link href={period === "all" ? "/admin/vendas" : `/admin/vendas?period=${period}`} className={`${btn.ghost} flex-1 sm:flex-none`}>Limpar busca</Link> : null}
-            </form>
-            <span className="text-xs text-muted">
-              {paymentFilter || sellerFilter
-                ? `${filteredSales.length} de ${total} venda(s)`
-                : `${total} ${query ? "venda(s) encontrada(s)" : "venda(s)"}`}
-              {period !== "all" && !query ? ` · ${formatCurrencyBRL(periodTotal)}` : ""}
-            </span>
-            <button
-              type="button"
-              onClick={async () => {
-                setExporting(true);
-                try {
-                  await exportAdminCsv(
-                    `/api/admin/export?type=sales&period=${period}&q=${encodeURIComponent(query)}`,
-                    `vendas-garagem-${localDateInput()}.csv`,
-                  );
-                  toast.success("CSV exportado.");
-                } catch (error) {
-                  toast.error(
-                    error instanceof Error
-                      ? error.message
-                      : "Falha na exportação.",
-                  );
-                } finally {
-                  setExporting(false);
-                }
-              }}
-              disabled={total === 0 || exporting}
-              className={`${btn.outline} w-full sm:w-auto`}
-            >
-              <IconDownload className="h-4 w-4" />
-              {exporting ? "Preparando CSV…" : "Exportar todo o filtro"}
-            </button>
-          </>
-        </div>
+        <SalesToolbar
+          period={period}
+          periods={PERIODS}
+          onPeriodChange={handlePeriodChange}
+          paymentFilter={paymentFilter}
+          paymentMethods={SALES_PAYMENT_FILTER_OPTIONS}
+          onPaymentFilterChange={handlePaymentFilterChange}
+          sellerFilter={sellerFilter}
+          sellerOptions={sellerOptions}
+          hasUnassignedSellers={hasUnassignedSellers}
+          onSellerFilterChange={handleSellerFilterChange}
+          onlyLowPrice={onlyLowPrice}
+          reviewCount={reviewCount}
+          onToggleLowPrice={handleToggleLowPrice}
+          term={term}
+          query={query}
+          onTermChange={setTerm}
+          onSearchSubmit={handleSearchSubmit}
+          onClearQuery={handleClearQuery}
+          onClearAllFilters={handleClearAllFilters}
+          showClearButton={rows.length > 0}
+          total={total}
+          periodRevenue={periodTotal}
+          exporting={exporting}
+          onExportCsv={() => void handleExportCsv()}
+          onOpenHistoricalForm={() => {
+            setSource("historica");
+            setVehicleId("");
+            setPaymentMethod("Histórico");
+            setOpen(true);
+          }}
+        />
       )}
 
       {rows.length === 0 ? (
         <EmptyState
           icon={<IconCash className="h-12 w-12" />}
           title={
-            query ? "Nenhuma venda encontrada" : period === "all"
-              ? "Nenhuma venda registrada"
-              : "Nenhuma venda neste período"
+            hasActiveFilters
+              ? "Nenhuma venda neste filtro"
+              : "Nenhuma venda registrada"
           }
           description={
-            query ? "Tente outro cliente, carro ou placa, ou ajuste o período." : period === "all"
-              ? "Registre vendas do estoque ou históricas para acompanhar faturamento."
-              : "Troque o período ou volte ao histórico completo."
+            hasActiveFilters
+              ? "Tente outro período, pagamento, vendedor ou busca, ou limpe os filtros para ver todo o histórico."
+              : "Registre vendas do estoque ou históricas para acompanhar faturamento."
           }
           action={
-            period !== "all" ? (
-              <Link href={query ? `/admin/vendas?q=${encodeURIComponent(query)}` : "/admin/vendas"} className={btn.outline}>
-                Ver todo o período
-              </Link>
+            hasActiveFilters ? (
+              <button
+                type="button"
+                onClick={handleClearAllFilters}
+                className={btn.outline}
+              >
+                Limpar filtros
+              </button>
             ) : undefined
           }
         />
-      ) : filteredSales.length === 0 ? (
-        <EmptyState
-          icon={<IconCash className="h-12 w-12" />}
-          title="Nenhuma venda neste período"
-          description="Amplie o filtro de datas para ver o histórico completo."
-        />
       ) : (
         <>
-          <ul className="space-y-3 lg:hidden">
-            {filteredSales.map((sale) => {
-              const wa = customerPhoneDigits(sale.customer);
-              const finance = saleFinance(sale.salePrice, sale.vehicle);
-              return (
-                <li
-                  key={sale.id}
-                  className="overflow-hidden border border-white/10 bg-ink/50"
-                >
-                  <div className="flex items-start justify-between gap-3 p-4 pb-3">
-                    <div className="min-w-0">
-                      {sale.vehicle.historical ? (
-                        <p className="font-display text-base font-semibold text-cream">
-                          {sale.vehicle.brand} {sale.vehicle.model}
-                        </p>
-                      ) : (
-                        <Link
-                          href={`/admin/veiculos/${sale.vehicle.id}?view=operacao`}
-                          className="-my-2 inline-flex min-h-[44px] items-center font-display text-base font-semibold text-cream"
-                        >
-                          {sale.vehicle.brand} {sale.vehicle.model}
-                        </Link>
-                      )}
-                      <p className="text-xs text-muted">
-                        {sale.vehicle.yearModel > 0
-                          ? `${sale.vehicle.yearModel} · `
-                          : ""}
-                        {formatDate(sale.saleDate)}
-                        {sale.vehicle.plate
-                          ? ` · ${formatPlateDisplay(sale.vehicle.plate)}`
-                          : ""}
-                      </p>
-                    </div>
-                    <div className="shrink-0 text-right">
-                      <p className="font-display text-base font-bold text-cream">
-                        {formatCurrencyBRL(sale.salePrice)}
-                      </p>
-                      {finance ? (
-                        <p
-                          className={`text-xs ${
-                            finance.margin >= 0
-                              ? "text-emerald-300"
-                              : "text-red-400"
-                          }`}
-                        >
-                          {formatCurrencyBRL(finance.margin)}
-                        </p>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1 px-4 pb-3 text-xs text-muted">
-                    <p>
-                      Cliente:{" "}
-                      <span className="text-cream">
-                        {sale.customer?.name ?? "Não informado"}
-                      </span>
-                    </p>
-                    {sale.customer?.phone ? (
-                      <p>{formatPhoneBR(sale.customer.phone)}</p>
-                    ) : null}
-                    {sale.notes ? <p className="italic">{sale.notes}</p> : null}
-                    {extractSaleSeller(sale) !== "Geral" ? (
-                      <p className="text-cream">
-                        Vendedor: <span className="font-medium">{extractSaleSeller(sale)}</span>
-                      </p>
-                    ) : null}
-                    {hasSaleCommission(sale) ? (
-                      <p className="text-xs text-cream/80">
-                        Comissão: {formatCurrencyBRL(extractSaleCommission(sale))}
-                      </p>
-                    ) : null}
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      <Badge tone="success">{sale.paymentMethod}</Badge>
-                      {sale.vehicle.historical ? (
-                        <Badge tone="neutral">Histórica</Badge>
-                      ) : null}
-                      {missingContract(sale) ? (
-                        <Badge tone="brand">Sem contrato</Badge>
-                      ) : null}
-                      {sale.vehicle.consigned ? (
-                        <Badge tone="info">{CONSIGNED_LABEL}</Badge>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-white/10">
-                    {wa ? (
-                      <a
-                        href={`https://wa.me/55${wa}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={mobileActionCell}
-                        aria-label="WhatsApp do cliente"
-                      >
-                        <IconWhatsApp className="h-4 w-4" />
-                        WhatsApp
-                      </a>
-                    ) : (
-                      <span className={`${mobileActionCell} opacity-30`}>
-                        <IconWhatsApp className="h-4 w-4" />
-                        WhatsApp
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => startEdit(sale)}
-                      className={`${mobileActionCell} border-l border-white/10`}
-                      aria-label="Editar venda"
-                    >
-                      <IconPencil className="h-4 w-4" />
-                      Editar
-                    </button>
-                    {!sale.vehicle.historical ? (
-                      <button
-                        type="button"
-                        onClick={() => openSaleContract(sale)}
-                        className={`${mobileActionCell} border-l border-white/10`}
-                      >
-                        {missingContract(sale) ? "Gerar contrato" : "Ver venda/documentos"}
-                      </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => setCancelTarget(sale)}
-                      className={`${mobileActionCell} border-l border-white/10 text-red-400`}
-                      aria-label="Desfazer venda"
-                    >
-                      <IconTrash className="h-4 w-4" />
-                      Desfazer
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          <div className="hidden overflow-x-auto border border-white/10 lg:block">
-            <table className="min-w-full text-left text-sm">
-              <thead className="bg-ink text-xs uppercase tracking-wider text-muted">
+          <div className="lg:overflow-x-auto lg:border lg:border-white/10">
+            <table className="block w-full text-left text-sm lg:table">
+              <caption className="sr-only">Lista de vendas registradas</caption>
+              <thead className="hidden bg-ink text-xs uppercase tracking-wider text-muted lg:table-header-group">
                 <tr>
-                  <th className="px-4 py-3 font-medium">Data</th>
-                  <th className="px-4 py-3 font-medium">Veículo</th>
-                  <th className="px-4 py-3 font-medium">Cliente</th>
-                  <th className="px-4 py-3 font-medium">Pagamento</th>
-                  <th className="px-4 py-3 font-medium">Valor</th>
-                  <th className="px-4 py-3 text-right font-medium">Ações</th>
+                  <th scope="col" className="px-3 py-3 font-medium">
+                    Veículo
+                  </th>
+                  <th scope="col" className="px-3 py-3 font-medium">
+                    Cliente
+                  </th>
+                  <th scope="col" className="px-3 py-3 font-medium">
+                    Pagamento
+                  </th>
+                  <th scope="col" className="px-3 py-3 font-medium">
+                    Vendedor
+                  </th>
+                  <th scope="col" className="px-3 py-3 font-medium">
+                    Valor
+                  </th>
+                  <th scope="col" className="px-3 py-3 text-right font-medium">
+                    Ações
+                  </th>
                 </tr>
               </thead>
-              <tbody>
-                {filteredSales.map((sale) => {
+              <tbody className="block space-y-3 lg:table-row-group lg:space-y-0">
+                {rows.map((sale) => {
                   const wa = customerPhoneDigits(sale.customer);
                   const finance = saleFinance(sale.salePrice, sale.vehicle);
+                  const seller = extractSaleSellerOrNull(sale);
+                  const showComm = hasSaleCommission(sale);
+                  const commValue = showComm
+                    ? extractSaleRealCommission(sale)
+                    : 0;
+                  const cleanNotes = cleanSaleNotes(sale.notes);
+                  const parsedPayment = parseSalePaymentChips(sale.paymentMethod);
+                  const hasDetails =
+                    parsedPayment.hasExpandableDetails || Boolean(cleanNotes);
+                  const isExpanded = expandedSaleIds.includes(sale.id);
+                  const detailsId = `sale-details-${sale.id}`;
+                  const isLowPrice = sale.salePrice < 1000;
+
                   return (
-                    <tr
-                      key={sale.id}
-                      className="border-t border-white/10 transition hover:bg-white/[0.04]"
-                    >
-                      <td className="px-4 py-3 text-muted">
-                        {formatDate(sale.saleDate)}
-                      </td>
-                      <td className="px-4 py-2">
-                        {sale.vehicle.historical ? (
-                          <p className="font-medium text-cream">
-                            {sale.vehicle.brand} {sale.vehicle.model}
-                          </p>
-                        ) : (
-                          <Link
-                            href={`/admin/veiculos/${sale.vehicle.id}?view=operacao`}
-                            className="-my-1.5 inline-flex min-h-[44px] items-center py-1 font-medium text-cream transition hover:text-brand"
-                          >
-                            {sale.vehicle.brand} {sale.vehicle.model}
-                          </Link>
-                        )}
-                        <p className="text-xs text-muted">
-                          {sale.vehicle.yearModel > 0
-                            ? `${sale.vehicle.yearModel}`
-                            : "—"}
-                          {sale.vehicle.plate
-                            ? ` · ${formatPlateDisplay(sale.vehicle.plate)}`
-                            : ""}
-                          {sale.vehicle.historical ? " · Histórica" : ""}
-                          {sale.vehicle.consigned
-                            ? ` · ${CONSIGNED_LABEL}`
-                            : ""}
-                        </p>
-                      </td>
-                      <td className="px-4 py-2">
-                        {sale.customer ? (
-                          <>
-                            <Link
-                              href="/admin/clientes"
-                              className="-my-1.5 inline-flex min-h-[44px] items-center py-1 font-medium text-cream transition hover:text-brand"
-                            >
-                              {sale.customer.name}
-                            </Link>
-                            {sale.customer.phone ? (
-                              <p className="text-xs text-muted">
-                                {formatPhoneBR(sale.customer.phone)}
+                    <Fragment key={sale.id}>
+                      <tr
+                        data-sale-row={sale.id}
+                        className="block border border-white/10 bg-ink/50 p-4 transition lg:table-row lg:border-0 lg:border-t lg:border-white/10 lg:bg-transparent lg:p-0 lg:hover:bg-white/[0.04]"
+                      >
+                        {/* 1. Veículo + Data */}
+                        <td className="block border-b border-white/10 pb-3 lg:table-cell lg:max-w-[185px] lg:border-b-0 lg:px-3 lg:py-3 lg:align-top">
+                          <div className="min-w-0">
+                            {sale.vehicle.historical ? (
+                              <p className="font-display text-base font-semibold text-cream lg:font-body lg:text-sm lg:font-medium">
+                                {sale.vehicle.brand} {sale.vehicle.model}
+                              </p>
+                            ) : (
+                              <Link
+                                href={`/admin/veiculos/${sale.vehicle.id}?view=operacao`}
+                                className="-my-2 inline-flex min-h-[44px] items-center font-display text-base font-semibold text-cream transition hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:-my-1.5 lg:font-body lg:text-sm lg:font-medium"
+                              >
+                                {sale.vehicle.brand} {sale.vehicle.model}
+                              </Link>
+                            )}
+                            <p className="mt-0.5 text-xs text-muted">
+                              <span>{formatDate(sale.saleDate)}</span>
+                              {sale.vehicle.yearModel > 0
+                                ? ` · ${sale.vehicle.yearModel}`
+                                : ""}
+                              {sale.vehicle.plate
+                                ? ` · ${formatPlateDisplay(sale.vehicle.plate)}`
+                                : ""}
+                            </p>
+                            {sale.vehicle.historical || sale.vehicle.consigned ? (
+                              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                {sale.vehicle.historical ? (
+                                  <span className="inline-flex items-center border border-white/15 bg-white/[0.06] px-2 py-0.5 text-[11px] text-cream/80">
+                                    Histórica
+                                  </span>
+                                ) : null}
+                                {sale.vehicle.consigned ? (
+                                  <span className="inline-flex items-center border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[11px] text-sky-300">
+                                    {CONSIGNED_LABEL}
+                                  </span>
+                                ) : null}
+                              </div>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        {/* 2. Cliente */}
+                        <td className="flex items-baseline justify-between gap-3 py-2 text-xs lg:table-cell lg:max-w-[165px] lg:px-3 lg:py-3 lg:align-top lg:text-sm">
+                          <span className="shrink-0 text-muted lg:hidden">
+                            Cliente
+                          </span>
+                          <div className="min-w-0 text-right lg:text-left">
+                            {sale.customer ? (
+                              <>
+                                <Link
+                                  href="/admin/clientes"
+                                  className="inline-flex min-h-[44px] items-center font-medium text-cream transition hover:text-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand lg:-my-1.5"
+                                >
+                                  <span className="line-clamp-2 break-words">
+                                    {sale.customer.name}
+                                  </span>
+                                </Link>
+                                {sale.customer.phone ? (
+                                  <p className="text-xs text-muted">
+                                    {formatPhoneBR(sale.customer.phone)}
+                                  </p>
+                                ) : null}
+                              </>
+                            ) : (
+                              <span className="text-muted">Não informado</span>
+                            )}
+                          </div>
+                        </td>
+
+                        {/* 3. Pagamento (chips curtos + botão Detalhes) */}
+                        <td className="block border-t border-white/5 py-2.5 lg:table-cell lg:max-w-[215px] lg:border-t-0 lg:px-3 lg:py-3 lg:align-top">
+                          <span className="mb-1.5 block text-xs text-muted lg:hidden">
+                            Pagamento
+                          </span>
+                          <SalesPaymentTags
+                            paymentMethod={sale.paymentMethod}
+                            missingContract={missingContract(sale)}
+                            extraNotes={cleanNotes}
+                            detailsId={detailsId}
+                            isExpanded={isExpanded}
+                            onToggleExpand={() => toggleExpandedSale(sale.id)}
+                          />
+                        </td>
+
+                        {/* 4. Vendedor */}
+                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:max-w-[140px] lg:border-t-0 lg:px-3 lg:py-3 lg:align-top">
+                          <span className="shrink-0 text-muted lg:hidden">
+                            Vendedor
+                          </span>
+                          <div className="min-w-0 text-right lg:text-left">
+                            {seller ? (
+                              <p className="line-clamp-2 break-words font-medium text-cream">
+                                {seller}
+                              </p>
+                            ) : (
+                              <span className="text-muted">
+                                <span className="lg:hidden">Sem vendedor</span>
+                                <span className="hidden lg:inline">—</span>
+                              </span>
+                            )}
+                            {showComm ? (
+                              <p
+                                className="text-xs tabular-nums text-muted"
+                                title="Comissão da venda"
+                              >
+                                +{formatCurrencyBRL(commValue)}
                               </p>
                             ) : null}
-                          </>
-                        ) : (
-                          <span className="text-muted">Não informado</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-col gap-1">
-                          <Badge tone="success">{sale.paymentMethod}</Badge>
-                          {missingContract(sale) ? (
-                            <Badge tone="brand">Sem contrato</Badge>
-                          ) : null}
-                          {extractSaleSeller(sale) !== "Geral" ? (
-                            <span className="text-xs text-cream">
-                              {extractSaleSeller(sale)}
-                            </span>
-                          ) : null}
-                          {hasSaleCommission(sale) ? (
-                            <span className="text-xs text-cream/80">
-                              {formatCurrencyBRL(extractSaleCommission(sale))}
-                            </span>
-                          ) : null}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-medium">
-                        {formatCurrencyBRL(sale.salePrice)}
-                        {finance ? (
-                          <p
-                            className={`text-xs font-normal ${
-                              finance.margin >= 0
-                                ? "text-emerald-300"
-                                : "text-red-400"
-                            }`}
+                          </div>
+                        </td>
+
+                        {/* 5. Valor & Lucro */}
+                        <td className="flex items-baseline justify-between gap-3 border-t border-white/5 py-2 text-xs lg:table-cell lg:whitespace-nowrap lg:border-t-0 lg:px-3 lg:py-3 lg:align-top lg:text-sm">
+                          <span className="shrink-0 text-muted lg:hidden">
+                            Valor
+                          </span>
+                          <div className="text-right lg:text-left">
+                            <p className="font-display text-sm font-semibold tabular-nums text-cream lg:font-body">
+                              {formatCurrencyBRL(sale.salePrice)}
+                            </p>
+                            {finance ? (
+                              <p
+                                className={`text-xs font-normal tabular-nums ${
+                                  finance.margin >= 0
+                                    ? "text-emerald-300"
+                                    : "text-red-400"
+                                }`}
+                                title="Lucro apurado"
+                              >
+                                {finance.margin >= 0 ? "+" : ""}
+                                {formatCurrencyBRL(finance.margin)}
+                              </p>
+                            ) : null}
+                            {isLowPrice ? (
+                              <p className="mt-0.5 text-[11px] font-medium text-red-400">
+                                Conferir (&lt; R$ 1.000)
+                              </p>
+                            ) : null}
+                          </div>
+                        </td>
+
+                        {/* 6. Ações */}
+                        <td className="block border-t border-white/10 pt-3 lg:table-cell lg:whitespace-nowrap lg:border-t-0 lg:px-3 lg:py-2.5 lg:align-middle">
+                          <SalesRowActions
+                            waDigits={wa}
+                            isHistorical={sale.vehicle.historical}
+                            missingContract={missingContract(sale)}
+                            onEdit={() => void startEdit(sale)}
+                            onOpenContract={() => openSaleContract(sale)}
+                            onRequestDelete={() => setCancelTarget(sale)}
+                          />
+                        </td>
+                      </tr>
+
+                      {hasDetails ? (
+                        <tr
+                          id={detailsId}
+                          hidden={!isExpanded}
+                          data-sale-details={sale.id}
+                          className={
+                            isExpanded
+                              ? "-mt-3 block border-x border-b border-white/10 bg-asphalt/75 px-4 py-3 text-xs lg:mt-0 lg:table-row lg:border-0 lg:border-t lg:border-white/5"
+                              : "hidden"
+                          }
+                        >
+                          <td
+                            colSpan={6}
+                            className="block space-y-2 lg:table-cell lg:px-4 lg:py-3"
                           >
-                            {formatCurrencyBRL(finance.margin)}
-                          </p>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-2">
-                        <div className="flex items-center justify-end gap-1">
-                          {wa ? (
-                            <a
-                              href={`https://wa.me/55${wa}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className={iconTap}
-                              aria-label="WhatsApp do cliente"
-                              title="WhatsApp do cliente"
-                            >
-                              <IconWhatsApp className="h-4 w-4" />
-                            </a>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => startEdit(sale)}
-                            className={iconTap}
-                            aria-label="Editar venda"
-                            title="Editar venda"
-                          >
-                            <IconPencil className="h-4 w-4" />
-                          </button>
-                          {!sale.vehicle.historical ? (
-                            <button
-                              type="button"
-                              onClick={() => openSaleContract(sale)}
-                              className="inline-flex min-h-[44px] shrink-0 items-center whitespace-nowrap px-3 py-2 text-xs font-medium text-cream transition touch-manipulation hover:text-brand-light focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-                              title={missingContract(sale) ? "Esta venda não tem contrato: abra a operação do veículo para gerar" : "Documentos desta venda"}
-                            >
-                              {missingContract(sale) ? "Gerar contrato" : "Ver venda/documentos"}
-                            </button>
-                          ) : null}
-                          <button
-                            type="button"
-                            onClick={() => setCancelTarget(sale)}
-                            className={`${iconTap} text-red-400 hover:text-cream`}
-                            aria-label="Desfazer venda"
-                            title="Desfazer venda"
-                          >
-                            <IconTrash className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                            <div>
+                              <p className="font-display text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                Detalhamento do pagamento
+                              </p>
+                              <ul className="mt-1 space-y-1 text-cream/90">
+                                {parsedPayment.chips.map((chip) => (
+                                  <li
+                                    key={chip.key}
+                                    className="break-words leading-relaxed"
+                                  >
+                                    • {chip.rawSegment || chip.chipText}
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                            {cleanNotes ? (
+                              <div>
+                                <p className="font-display text-[11px] font-semibold uppercase tracking-wider text-muted">
+                                  Observações
+                                </p>
+                                <p className="mt-0.5 break-words leading-relaxed text-cream/85">
+                                  {cleanNotes}
+                                </p>
+                              </div>
+                            ) : null}
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>

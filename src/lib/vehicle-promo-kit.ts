@@ -2,6 +2,14 @@ import { formatCurrencyBRL, formatNumberBR } from "@/lib/format";
 import { site } from "@/lib/site";
 import { inferGearFromText, resolveTransmission } from "@/lib/vehicle-display";
 import {
+  renderStoryV2Art,
+  STORY_V2_SAFE_BOTTOM,
+  STORY_V2_SAFE_TOP,
+  type NormalizedCarBox,
+  type StoryV2CanvasContext,
+  type StoryV2DiagnosticsSink,
+} from "@/lib/vehicle-promo-story-v2";
+import {
   vehiclePath,
   vehicleSlug,
   type VehiclePathInput,
@@ -103,7 +111,14 @@ export const PROMO_ART_SPECS: Record<PromoArtKind, PromoArtSpec> = {
     ratioLabel: "9:16",
     fileSuffix: "story-1080x1920",
     photoBox: STORY_PHOTO_BOX,
-    safeArea: { top: 240, bottom: 1660, left: 60, right: 1020 },
+    // Zona segura de texto (250–1504): logo, selo, modelo, ficha, ingresso e contatos.
+    // O painel de interior (ou base limpa com logo) e o site no rodapé ficam abaixo dela e são só visuais.
+    safeArea: {
+      top: STORY_V2_SAFE_TOP,
+      bottom: STORY_V2_SAFE_BOTTOM,
+      left: 60,
+      right: 1020,
+    },
   },
   cover: {
     kind: "cover",
@@ -137,8 +152,12 @@ export type PromoVehicle = VehiclePathInput & {
   plate?: string | null;
   chassis?: string | null;
   renavam?: string | null;
+  createdAt?: Date | string | null;
+  stockEnteredAt?: Date | string | null;
   accessories?: string[] | string | null;
   photos?: Array<{ id?: string; url: string; thumbnailUrl?: string | null }>;
+  /** Total real de fotos cadastradas quando a listagem traz só a foto de capa. */
+  photoCount?: number | null;
 };
 
 export type StoryPhotoLayout = {
@@ -178,24 +197,64 @@ export type PromoCanvasContext2D = Pick<
 > & {
   strokeStyle?: string | CanvasGradient | CanvasPattern;
   lineWidth?: number;
+  lineCap?: CanvasLineCap;
+  lineJoin?: CanvasLineJoin;
   textBaseline?: CanvasTextBaseline;
   filter?: string;
+  letterSpacing?: string;
+  globalCompositeOperation?: GlobalCompositeOperation;
+  shadowColor?: string;
+  shadowBlur?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  imageSmoothingQuality?: ImageSmoothingQuality;
   strokeRect?: (x: number, y: number, w: number, h: number) => void;
+  roundRect?: (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    radii?: number | DOMPointInit | Iterable<number | DOMPointInit>,
+  ) => void;
   moveTo?: (x: number, y: number) => void;
   lineTo?: (x: number, y: number) => void;
+  arcTo?: (
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    radius: number,
+  ) => void;
   closePath?: () => void;
-  fill?: () => void;
+  fill?: {
+    (): void;
+    (path: Path2D): void;
+  };
   stroke?: () => void;
+  translate?: (x: number, y: number) => void;
+  scale?: (x: number, y: number) => void;
+  setLineDash?: (segments: number[]) => void;
+  createLinearGradient?: (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+  ) => CanvasGradient;
   arc?: (
     x: number,
     y: number,
     radius: number,
     startAngle: number,
     endAngle: number,
+    counterclockwise?: boolean,
   ) => void;
-  measureText?: (text: string) => { width: number };
+  measureText?: (text: string) => {
+    width: number;
+    actualBoundingBoxAscent?: number;
+    actualBoundingBoxDescent?: number;
+  };
   drawImage(
-    image: HTMLImageElement,
+    image: HTMLImageElement | HTMLCanvasElement,
     dx: number,
     dy: number,
     dw: number,
@@ -225,6 +284,7 @@ export function sanitizePromoText(raw?: string | null): string {
   return raw
     .replace(/\b(?:placa\s*:?\s*)?[A-Z]{3}-?\d[A-Z0-9]\d{2}\b/gi, " ")
     .replace(/\b(?:renavam\s*:?\s*)\d{9,11}\b/gi, " ")
+    .replace(/\b(?:cpf\s*:?\s*)?\d{3}\.\d{3}\.\d{3}-\d{2}\b/gi, " ")
     .replace(/\b\d{11}\b/g, " ")
     .replace(
       /\b(?:chassi\s*:?\s*)?(?=[A-HJ-NPR-Z0-9]*\d)(?=[A-HJ-NPR-Z0-9]*[A-HJ-NPR-Z])[A-HJ-NPR-Z0-9]{17}\b/gi,
@@ -313,6 +373,49 @@ export function resolvePromoPhotoSrc(
   }
   const params = new URLSearchParams({ url: chosen });
   return `/api/fotos/story/${encodeURIComponent(vehicle.id)}?${params.toString()}`;
+}
+
+export function resolvePromoPhotoListUrl(vehicleId: string): string {
+  const safeId = vehicleId.trim();
+  if (!safeId) return "";
+  return `/api/fotos/story/${encodeURIComponent(safeId)}?list=1`;
+}
+
+/**
+ * Indica se o modal precisa buscar a lista completa de fotos do anúncio no
+ * servidor. Na tabela do admin (`/admin/veiculos`), a query de listagem traz
+ * apenas a foto de capa (`take: 1`) + `photoCount` total; sem hidratar todas
+ * as fotos, o Story V2 ficaria sem a foto interna/painel.
+ */
+export function shouldFetchPromoVehiclePhotos(
+  vehicle: Pick<PromoVehicle, "id" | "photos" | "photoCount"> | null | undefined,
+): boolean {
+  if (!vehicle?.id?.trim()) return false;
+  const loadedCount = vehicle.photos?.length ?? 0;
+  if (
+    typeof vehicle.photoCount === "number" &&
+    Number.isFinite(vehicle.photoCount)
+  ) {
+    return vehicle.photoCount > loadedCount;
+  }
+  return loadedCount <= 1;
+}
+
+/**
+ * URL leve same-origin usada apenas para inspecionar candidatas à foto interna
+ * no navegador: prefere `thumbnailUrl` same-origin (card WebP leve em cache),
+ * caindo no proxy `/api/fotos/story/...` quando a miniatura não for local.
+ */
+export function resolvePromoDetailProbeSrc(
+  vehicle: Pick<PromoVehicle, "id" | "photos">,
+  photoIndex: number,
+): string {
+  const photo = vehicle?.photos?.[photoIndex];
+  const thumb = photo?.thumbnailUrl?.trim() ?? "";
+  if (thumb && thumb.startsWith("/") && !thumb.startsWith("//")) {
+    return thumb;
+  }
+  return resolvePromoPhotoSrc(vehicle, photoIndex);
 }
 
 export const resolveStoryPhotoSrc = resolvePromoPhotoSrc;
@@ -452,6 +555,17 @@ export function buildPromoZipFileName(vehicle: VehiclePathInput): string {
   return `kit-divulgacao-${vehicleSlug(vehicle)}.zip`;
 }
 
+const MAX_INSTAGRAM_HASHTAGS = 5;
+
+function buildPromoVehicleUrl(
+  vehicle: VehiclePathInput,
+  siteOrigin = site.url,
+): string {
+  const origin =
+    (siteOrigin || site.url).trim().replace(/\/+$/, "") || site.url;
+  return `${origin}${vehiclePath(vehicle)}`;
+}
+
 export function buildWhatsAppPromo(
   vehicle: PromoVehicle,
   siteOrigin = site.url,
@@ -469,7 +583,7 @@ export function buildWhatsAppPromo(
     vehicle.version,
     vehicle.transmission,
   );
-  const url = `${siteOrigin.replace(/\/$/, "")}${vehiclePath(vehicle)}`;
+  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
 
   const lines = [
     `🚗 *${title}*`,
@@ -483,6 +597,7 @@ export function buildWhatsAppPromo(
     `✅ Aceitamos troca · Financiamos em até 60x`,
     `📍 ${PROMO_SERVICE_AREAS_TEXT}`,
     `📲 ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}`,
+    `📸 Instagram: ${site.instagram}`,
     `🔗 Veja as fotos e a ficha completa: ${url}`,
   ];
 
@@ -507,23 +622,22 @@ export function buildInstagramPromo(
     vehicle.transmission,
   );
   const accessories = parseAccessories(vehicle.accessories).slice(0, 4);
+  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
 
   const modelTag = formatPromoTag(vehicle.model);
   const brandTag = formatPromoTag(vehicle.brand);
-  const domain =
-    siteOrigin.replace(/^https?:\/\//, "").replace(/\/$/, "") ||
-    PROMO_DOMAIN_TEXT;
 
-  const hashtags = [
-    "#garagem",
-    ...(modelTag ? [`#${modelTag}`] : []),
-    "#linhares",
-    "#vitoria",
-    "#aracruz",
-    "#grandevitoria",
-    ...(brandTag && brandTag !== modelTag ? [`#${brandTag}`] : []),
-    "#seminovos",
-  ].join(" ");
+  const hashtags = Array.from(
+    new Set([
+      "#garagem",
+      ...(modelTag ? [`#${modelTag}`] : []),
+      ...(brandTag ? [`#${brandTag}`] : []),
+      "#linhares",
+      "#seminovos",
+    ]),
+  )
+    .slice(0, MAX_INSTAGRAM_HASHTAGS)
+    .join(" ");
 
   const lines = [
     `${title} — ${yearText}`,
@@ -538,7 +652,8 @@ export function buildInstagramPromo(
     "",
     "Aceitamos troca e financiamos em até 60x.",
     `${PROMO_SERVICE_AREAS_TEXT}. ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}.`,
-    `Confira no site: ${domain}`,
+    `Instagram: ${site.instagram}`,
+    `Confira no site: ${url}`,
     "",
     hashtags,
   ];
@@ -549,6 +664,22 @@ export function buildInstagramPromo(
 export type PromoRenderOptions = {
   photoImg?: PromoImageSource | null;
   logoImg?: PromoImageSource | null;
+  /** Foto opcional do painel/interior para a base do Story V2. */
+  detailImg?: PromoImageSource | null;
+  /** Foco opcional [fx, fy] (0..1) do recorte cover do painel de interior. */
+  detailFocus?: readonly [number, number];
+  /** Caixa normalizada (0..1) [x, y, w, h] do carro na foto principal (opcional). */
+  carBox?: NormalizedCarBox | null;
+  /** Selo "ACABOU DE CHEGAR" no Story V2 (boolean ou texto customizado). */
+  arrivalTag?: boolean | string | null;
+  /** Família Archivo (normal + italic) carregada via next/font para o Story V2. */
+  storyFontFamily?: string;
+  /** Sobrescrita opcional da família display itálica (ExtraCondensed) do Story V2. */
+  storyDisplayFontFamily?: string;
+  /** Sobrescrita opcional da família sans normal do Story V2. */
+  storyBodyFontFamily?: string;
+  /** Coletor opcional de caixas para auto-checagem e testes do Story V2. */
+  diagnostics?: StoryV2DiagnosticsSink;
   titleFontFamily?: string;
   displayFontFamily?: string;
   bodyFontFamily?: string;
@@ -1009,93 +1140,7 @@ export function renderPromoArt(
   }
 
   if (kind === "story") {
-    // Zonas de respiro superior (< 240) e inferior (> 1660) com textura sutil
-    ctx.fillStyle = "#121216";
-    ctx.fillRect(0, 0, W, 224);
-    ctx.fillRect(0, 1676, W, H - 1676);
-
-    ctx.fillStyle = PROMO_BRAND_RED;
-    ctx.fillRect(60, 224, 960, 6);
-    ctx.fillRect(60, 1670, 960, 6);
-
-    // Logo real dentro da safe zone (y = 248..318)
-    drawBrandLogo(
-      ctx,
-      options?.logoImg,
-      { x: W / 2 - 185, y: 248, width: 370, height: 70 },
-      "center",
-    );
-
-    // Quadro 4:3 (960×720) em y = 340..1060
-    drawPhotoFrame4x3(ctx, spec.photoBox, options?.photoImg, bodyFamily);
-
-    const contentX = 60;
-    const contentW = 960;
-
-    // Título em Barlow Condensed ExtraBold Italic
-    ctx.textAlign = "left";
-    ctx.fillStyle = "#FFFFFF";
-    fitFontSize(
-      ctx,
-      fullTitle,
-      contentW,
-      74,
-      42,
-      (px) => `italic 800 ${px}px ${titleFamily}`,
-    );
-    ctx.fillText(fullTitle, contentX, 1146, contentW);
-
-    if (cleanVersion) {
-      ctx.fillStyle = "#D4D4D8";
-      fitFontSize(
-        ctx,
-        cleanVersion,
-        contentW,
-        29,
-        20,
-        (px) => `600 ${px}px ${bodyFamily}`,
-      );
-      ctx.fillText(cleanVersion, contentX, 1192, contentW);
-    }
-
-    // Dados ANO / KM / CÂMBIO
-    drawSpecsRow(
-      ctx,
-      specsList,
-      { x: contentX, y: 1220, width: contentW, height: 104 },
-      displayFamily,
-      bodyFamily,
-    );
-
-    // Preço à vista
-    drawPriceBlock(
-      ctx,
-      vehicle,
-      { x: contentX, y: 1348, width: contentW, height: 116 },
-      titleFamily,
-      displayFamily,
-      bodyFamily,
-      "wide",
-    );
-
-    // Rodapé dentro da safe zone (<= 1650)
-    ctx.textAlign = "center";
-    ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 27px ${displayFamily}`;
-    ctx.fillText(PROMO_TRADE_FINANCE_TEXT, W / 2, 1526, contentW);
-
-    ctx.fillStyle = "#D4D4D8";
-    ctx.font = `600 23px ${bodyFamily}`;
-    ctx.fillText(PROMO_SERVICE_AREAS_TEXT, W / 2, 1574, contentW);
-
-    ctx.fillStyle = "#A1A1AA";
-    ctx.font = `500 21px ${bodyFamily}`;
-    ctx.fillText(
-      `${PROMO_DOMAIN_TEXT}  ·  WhatsApp ${site.whatsappLabel}`,
-      W / 2,
-      1618,
-      contentW,
-    );
+    renderStoryV2Art(ctx as StoryV2CanvasContext, vehicle, options);
     return;
   }
 

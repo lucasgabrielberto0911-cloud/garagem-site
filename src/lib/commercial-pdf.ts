@@ -3,12 +3,28 @@ import fontkit from "@pdf-lib/fontkit";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { formatAdminMoney, moneySum } from "./admin-money";
-import { type ContractPaymentItem, formatContractPaymentRow, sumContractPayments } from "./admin-commercial";
+import {
+  buildEarlyReleaseParagraphs,
+  type ContractPaymentItem,
+  type EarlyReleaseConditions,
+  formatCartaCreditoPhrase,
+  formatContractPaymentRow,
+  sumContractPayments,
+} from "./admin-commercial";
 import { expectedMargin, extrasTotal, hasCostBasis, investedTotal, VEHICLE_COST_KINDS } from "./vehicle-ops";
 import { moneyInWords } from "./money-words";
 import { LEGACY_COMMERCIAL_STORE, PDF_STORE, type CommercialStore } from "./commercial-store";
 export { PDF_STORE } from "./commercial-store";
 import { site } from "./site";
+import { COMPANY_STAMP_HEIGHT, COMPANY_STAMP_WIDTH, drawCompanyStamp } from "./company-stamp";
+import { hasExplicitActionTime } from "./admin-date";
+import { extractPublicSaleNotes } from "./sales-goals";
+import {
+  REPASSE_CONTRACT_KIND,
+  REPASSE_RECEIPT_KIND,
+  parseRepasseBuyerProfile,
+  type RepasseBuyerProfile,
+} from "./repasse";
 
 /** Campos opcionais não existem em documentos antigos; nesse caso a coluna/linha é omitida. */
 export type DocumentSnapshot = {
@@ -26,6 +42,14 @@ export type DocumentSnapshot = {
   warranty?: string;
   /** Prazo de entrega em dias úteis após a quitação (padrão: 5). */
   deliveryDays?: number;
+  /** Condições estruturadas de liberação antecipada do veículo antes da quitação. */
+  earlyRelease?: EarlyReleaseConditions;
+  /** Flag explícita de documento de repasse (também inferida por kind). */
+  isRepasse?: boolean;
+  /** Perfil jurídico do comprador no contrato de repasse: consumidor final ou lojista/revendedor. */
+  buyerProfile?: RepasseBuyerProfile;
+  /** Descrição do estado de conservação do veículo informada pelo vendedor no repasse. */
+  vehicleCondition?: string;
 };
 
 const ADDRESS_PLACEHOLDER = "[ENDEREÇO DA SEDE — PREENCHER]";
@@ -59,34 +83,62 @@ const RECEIPT_TERMS = [
   "Em caso de desistência do cliente, o sinal não é restituído e fica com a Garagem; se a desistência for da Garagem, o sinal é devolvido na forma da lei (cláusula 8ª do contrato).",
 ];
 
+const REPASSE_RECEIPT_TERMS = [
+  "O sinal é uma garantia (arras) referente a veículo negociado em regime de repasse, por preço abaixo do valor de mercado, no estado de conservação em que se encontra e sem garantia. Concretizada a compra, o sinal é abatido do preço no Contrato de Compra e Venda de Veículo — Repasse. Este recibo não substitui o contrato nem a transferência.",
+  "O veículo fica reservado ao comprador pelo prazo combinado; vencido o prazo sem a conclusão, a reserva pode ser desfeita.",
+  "Em caso de desistência do comprador, o sinal não é restituído e fica com a Garagem; se a desistência for da Garagem, o sinal é devolvido na forma da lei (cláusula 8ª do contrato).",
+];
+
 export async function commercialPdf(kind: string, input: DocumentSnapshot, id: string, number?: number) {
   const store = input.store ?? LEGACY_COMMERCIAL_STORE;
   const isProposal = kind === "proposta";
-  const isReceipt = kind === "recibo";
-  let data = input;
+  const isRepasseReceipt = kind === REPASSE_RECEIPT_KIND || (kind === "recibo" && input.isRepasse === true);
+  const isRepasseContract = kind === REPASSE_CONTRACT_KIND || (kind === "contrato" && input.isRepasse === true);
+  const isRepasse = isRepasseContract || isRepasseReceipt;
+  const isReceipt = kind === "recibo" || isRepasseReceipt;
+  const isContract = !isProposal && !isReceipt;
+  const buyerProfile: RepasseBuyerProfile = parseRepasseBuyerProfile(input.buyerProfile);
+  let data = {
+    ...input,
+    conditions: extractPublicSaleNotes(input.conditions),
+  };
   // Recibo é compacto: 1 página, ou 2 se a observação for longa.
   const SECTION_GAP = isReceipt ? 10 : 30; // espaço antes de toda seção
   const LEAD = isReceipt ? 12.5 : 15; // entrelinha dos textos
-  const docTitle = isReceipt ? "Recibo de sinal" : isProposal ? "Proposta comercial" : "Contrato de compra e venda";
+  const docTitle = isRepasseReceipt
+    ? "Recibo de sinal — Repasse"
+    : isReceipt
+      ? "Recibo de sinal"
+      : isProposal
+        ? "Proposta comercial"
+        : isRepasseContract
+          ? "Contrato de repasse"
+          : "Contrato de compra e venda";
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
-  const [titleBytes, regularBytes, semiBytes, logoBytes] = await Promise.all([
+  const [titleBytes, regularBytes, semiBytes, logoBytes, stampRegularBytes, stampBoldBytes] = await Promise.all([
     readFile(path.join(process.cwd(), "public/fonts/Sora-Bold.ttf")),
     readFile(path.join(process.cwd(), "public/fonts/Inter-Regular.ttf")),
     readFile(path.join(process.cwd(), "public/fonts/Inter-SemiBold.ttf")),
     readFile(path.join(process.cwd(), "public/logo.png")),
+    isContract ? readFile(path.join(process.cwd(), "public/fonts/BarlowCondensed-Medium.ttf")) : Promise.resolve(null),
+    isContract ? readFile(path.join(process.cwd(), "public/fonts/BarlowCondensed-Bold.ttf")) : Promise.resolve(null),
   ]);
   const title = await pdf.embedFont(titleBytes);
   // Fontes inteiras (sem subset): o subset do fontkit perde glifos.
   const regular = await pdf.embedFont(regularBytes);
   const semi = await pdf.embedFont(semiBytes);
   const logo = await pdf.embedPng(logoBytes);
+  const stampRegular = stampRegularBytes ? await pdf.embedFont(stampRegularBytes) : null;
+  const stampBold = stampBoldBytes ? await pdf.embedFont(stampBoldBytes) : null;
 
   const issued = new Date(data.date);
   const validDate = !Number.isNaN(issued.getTime());
   const tz = "America/Sao_Paulo";
   const issuedText = validDate
-    ? issued.toLocaleString("pt-BR", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).replace(",", " às")
+    ? hasExplicitActionTime(issued)
+      ? issued.toLocaleString("pt-BR", { timeZone: tz, dateStyle: "short", timeStyle: "short" }).replace(",", " às")
+      : issued.toLocaleDateString("pt-BR", { timeZone: tz, dateStyle: "short" })
     : "—";
   const longDate = validDate ? issued.toLocaleDateString("pt-BR", { timeZone: tz, dateStyle: "long" }) : "";
 
@@ -136,7 +188,9 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       page.drawText(contact, { x: MARGIN, y: PAGE_H - 104, size: 8, font: regular, color: MUTED });
       const right = PAGE_W - MARGIN;
       const t = docTitle.toUpperCase();
-      page.drawText(t, { x: right - title.widthOfTextAtSize(t, 15), y: PAGE_H - 58, size: 15, font: title, color: ASPHALT });
+      let titleSize = 15;
+      while (titleSize > 11 && title.widthOfTextAtSize(t, titleSize) > CONTENT_W - 180) titleSize -= 0.5;
+      page.drawText(t, { x: right - title.widthOfTextAtSize(t, titleSize), y: PAGE_H - 58, size: titleSize, font: title, color: ASPHALT });
       const meta = number ? `Nº ${number} · Registro ${clean(id)}` : `Nº ${clean(id)}`;
       page.drawText(meta, { x: right - semi.widthOfTextAtSize(meta, 9), y: PAGE_H - 75, size: 9, font: semi, color: BRAND });
       const dateText = `Emitido em ${issuedText}`;
@@ -228,12 +282,49 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       });
     };
 
+    const buyerDocDigits = String(data.cpf ?? "").replace(/\D/g, "");
+    const buyerDocLabel =
+      isRepasseContract && buyerProfile === "lojista"
+        ? buyerDocDigits.length === 11
+          ? "CPF/CNPJ"
+          : "CNPJ"
+        : "CPF";
+    const buyerProfileSubtitle =
+      buyerProfile === "lojista"
+        ? "Venda de repasse entre empresas/revendedores (Código Civil) · Sem garantia · Preço abaixo do valor de mercado"
+        : "Venda de repasse no estado em que se encontra · Sem garantia · Preço abaixo do valor de mercado";
+
+    if (isRepasseContract) {
+      y -= 14;
+      const bannerTitle = "CONTRATO DE COMPRA E VENDA DE VEÍCULO — REPASSE";
+      const subLines = wrap(buyerProfileSubtitle, semi, 8.5, CONTENT_W - 24);
+      const boxH = 26 + subLines.length * 11.5;
+      ensure(boxH);
+      page.drawRectangle({ x: MARGIN, y: y - boxH, width: CONTENT_W, height: boxH, color: CREAM, borderColor: LINE, borderWidth: 0.6 });
+      page.drawRectangle({ x: MARGIN, y: y - boxH, width: 4, height: boxH, color: BRAND });
+      page.drawText(bannerTitle, { x: MARGIN + 14, y: y - 16, size: 10.5, font: title, color: ASPHALT });
+      subLines.forEach((line, idx) => {
+        page.drawText(line, { x: MARGIN + 14, y: y - 30 - idx * 11.5, size: 8.5, font: semi, color: BRAND });
+      });
+      y -= boxH + 4;
+    }
+
     section("Das partes", 90);
     paragraph(`VENDEDORA: ${store.legalName}, pessoa jurídica de direito privado, inscrita no CNPJ sob o nº ${store.cnpj}, com sede em ${store.registeredAddress || `${ADDRESS_PLACEHOLDER}, ${store.city}/${store.stateCode}`}, doravante denominada VENDEDORA.`, 10);
     y -= 4;
-    paragraph(`COMPRADOR(A): ${clean(data.customer)}, portador(a) do CPF nº ${blank(data.cpf, 18)}, RG nº ${blank(data.rg, 16)}, residente e domiciliado(a) em ${blank(data.address, 44)}, telefone ${blank(data.phone, 16)}, doravante denominado(a) COMPRADOR(A).`, 10);
+    paragraph(
+      isRepasseContract && buyerProfile === "lojista"
+        ? `COMPRADOR(A) (EMPRESA / REVENDEDOR): ${clean(data.customer)}, inscrito(a) no ${buyerDocLabel} sob o nº ${blank(data.cpf, 18)}${clean(data.rg ?? "").trim() ? `, RG/IE nº ${clean(data.rg ?? "").trim()}` : ""}, com endereço em ${blank(data.address, 44)}, telefone ${blank(data.phone, 16)}, doravante denominado(a) COMPRADOR(A).`
+        : `COMPRADOR(A): ${clean(data.customer)}, portador(a) do CPF nº ${blank(data.cpf, 18)}, RG nº ${blank(data.rg, 16)}, residente e domiciliado(a) em ${blank(data.address, 44)}, telefone ${blank(data.phone, 16)}, doravante denominado(a) COMPRADOR(A).`,
+      10,
+    );
     y -= 4;
-    paragraph("As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo, que se rege pelas cláusulas abaixo.", 10);
+    paragraph(
+      isRepasseContract
+        ? "As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo — Repasse, sem garantia, que se rege pelas cláusulas abaixo."
+        : "As partes têm entre si justo e contratado o presente Contrato de Compra e Venda de Veículo, que se rege pelas cláusulas abaixo.",
+      10,
+    );
 
     section("Veículo", 70);
     {
@@ -244,9 +335,16 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       rowsData.forEach((r) => { fields(r); y -= 4; });
     }
 
-    clause("Cláusula 1ª — Do objeto", [
-      "A VENDEDORA vende ao(à) COMPRADOR(A), e este(a) compra, o veículo identificado acima, no estado em que se encontra, livre e desembaraçado de ônus, gravames, penhoras e restrições judiciais ou administrativas, salvo se expressamente informado neste contrato.",
-    ]);
+    if (isRepasseContract) {
+      clause("Cláusula 1ª — Do objeto e da operação de repasse", [
+        "A VENDEDORA vende ao(à) COMPRADOR(A), e este(a) compra, em caráter de REPASSE, o veículo identificado acima, no estado de conservação em que se encontra, livre e desembaraçado de ônus, gravames, penhoras e restrições judiciais ou administrativas, salvo se expressamente informado neste contrato.",
+        "As partes registram expressamente que o veículo não foi anunciado nem exposto ao público pela VENDEDORA em site, vitrine ou anúncios comerciais, sendo negociado diretamente em regime de repasse por preço inferior ao valor médio de mercado justamente em razão do estado de conservação em que se encontra.",
+      ]);
+    } else {
+      clause("Cláusula 1ª — Do objeto", [
+        "A VENDEDORA vende ao(à) COMPRADOR(A), e este(a) compra, o veículo identificado acima, no estado em que se encontra, livre e desembaraçado de ônus, gravames, penhoras e restrições judiciais ou administrativas, salvo se expressamente informado neste contrato.",
+      ]);
+    }
 
     // Preço e pagamento: tabela que fecha com o total.
     y -= 12;
@@ -297,10 +395,10 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
 
     y -= 8;
     paragraph(`Forma de pagamento${hasDetailedPayments ? "" : " do saldo"}: ${clean(data.payment)}.`, 10);
-    paragraph(`${signal > 0 ? "§ 1º O sinal tem natureza de garantia (arras): reserva o veículo ao(à) COMPRADOR(A) e, concretizada a compra, é integralmente abatido do preço. " : ""}§ ${signal > 0 ? "2º" : "1º"} Em caso de financiamento, a venda fica condicionada à aprovação do crédito; se negado, as partes poderão ajustar outra forma de pagamento ou rescindir o contrato.`, 10);
+    paragraph(`${signal > 0 ? "§ 1º O sinal tem natureza de garantia (arras): reserva o veículo ao(à) COMPRADOR(A) e, concretizada a compra, é integralmente abatido do preço. " : ""}§ ${signal > 0 ? "2º" : "1º"} Em caso de pagamento complementar por financiamento, carta de crédito de consórcio ou outra modalidade sujeita a aprovação ou liberação de terceiros, a conclusão do pagamento fica condicionada à aprovação e efetiva liberação do crédito; caso não se concretize, as partes poderão ajustar outra forma de pagamento ou rescindir o contrato.`, 10);
 
     clause("Cláusula 3ª — Da entrega", [
-      `A entrega do veículo ocorrerá em até ${days} (${days === 1 ? "um" : days === 5 ? "cinco" : String(days)}) dias úteis após a compensação integral dos valores devidos e a assinatura deste contrato, nas dependências da VENDEDORA, mediante termo de entrega, com o veículo limpo e acompanhado das chaves e do manual, quando existirem.`,
+      `A entrega do veículo ocorrerá em até ${days} (${days === 1 ? "um" : days === 5 ? "cinco" : String(days)}) dias úteis após a compensação integral dos valores devidos e a assinatura deste contrato, salvo se houver condições adicionais neste contrato, nas dependências da VENDEDORA, mediante termo de entrega, com o veículo limpo e acompanhado das chaves e do manual, quando existirem.`,
     ]);
     clause("Cláusula 4ª — Da transferência e da documentação", [
       "A VENDEDORA entregará o Certificado de Registro do Veículo (CRV/ATPV-e) devidamente preenchido e assinado, com firma reconhecida quando exigida, e o veículo licenciado. O(A) COMPRADOR(A) compromete-se a providenciar a transferência de propriedade no órgão de trânsito no prazo de 30 (trinta) dias, nos termos do art. 123 do Código de Trânsito Brasileiro, arcando com taxas, vistoria e emolumentos da transferência.",
@@ -309,30 +407,71 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       "Multas, IPVA, licenciamento, taxas e quaisquer débitos relativos a fatos geradores anteriores à data da entrega são de responsabilidade da VENDEDORA. Os posteriores à entrega, inclusive infrações de trânsito cometidas após a tradição, são de responsabilidade do(a) COMPRADOR(A), que deverá indicar-se como condutor quando for o caso.",
       "O(A) COMPRADOR(A) responde por danos a terceiros e infrações ocorridas depois da entrega, ainda que a transferência de propriedade não tenha sido concluída, e se obriga a realizá-la no prazo da cláusula 4ª.",
     ]);
-    clause("Cláusula 6ª — Do estado do veículo e da vistoria", [
-      "O(A) COMPRADOR(A) declara ter examinado o veículo, sua documentação e seu histórico, podendo submetê-lo a vistoria de sua confiança antes da entrega, e o recebe em seu estado de conservação, ciente de que se trata de veículo usado, sujeito ao desgaste natural compatível com a idade e a quilometragem informadas.",
-      "A VENDEDORA declara que a quilometragem, o ano e as demais características informadas neste contrato correspondem ao que é de seu conhecimento.",
-    ]);
-    clause("Cláusula 7ª — Da garantia", [
-      ...(data.warranty?.trim() ? [`Garantia oferecida para este veículo, conforme anúncio: ${clean(data.warranty)}.`] : []),
-      "Aplica-se a garantia legal prevista no Código de Defesa do Consumidor (Lei nº 8.078/1990), de 90 (noventa) dias para vícios de fácil constatação e ocultos em veículos usados, contados da entrega. A garantia não cobre desgaste natural de peças, mau uso, acidentes, modificações feitas por terceiros ou falta de manutenção.",
-    ]);
+    if (isRepasseContract) {
+      const conditionText = clean(data.vehicleCondition ?? "").trim();
+      clause("Cláusula 6ª — Do estado de conservação, ciência e oportunidade de vistoria", [
+        ...(conditionText
+          ? [`Estado de conservação descrito e ciente pelas partes: ${conditionText}`]
+          : ["As partes registram que o veículo é entregue no estado de conservação em que se encontra, compatível com sua idade, quilometragem e negociação de repasse."]),
+        "O(A) COMPRADOR(A) teve plena oportunidade de vistoriar o veículo, verificar sua documentação e características e de levá-lo a mecânico, funileiro ou perito/vistoria cautelar de sua confiança antes da assinatura deste instrumento, declarando ciência do estado descrito.",
+        "O(A) COMPRADOR(A) declara ciência expressa de que o preço ajustado encontra-se abaixo do valor médio de mercado em razão de tratar-se de venda de repasse, aceitando o veículo no estado de conservação em que se encontra, inclusive quanto a vícios aparentes, detalhes estéticos, itens de desgaste natural, revisões pendentes e demais observações descritas neste contrato.",
+      ]);
+      if (buyerProfile === "lojista") {
+        clause("Cláusula 7ª — Da ausência de garantia e regime jurídico (venda entre empresas/revendedores)", [
+          "O(A) COMPRADOR(A) declara adquirir o veículo na condição de empresa ou revendedor(a) profissional do ramo automotivo, sem destinação final de consumo, razão pela qual esta operação possui natureza civil/empresarial e não se submete ao Código de Defesa do Consumidor.",
+          "A venda é realizada em caráter de repasse, no estado em que o veículo se encontra e sem garantia de qualquer natureza — não havendo garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, lataria, pintura ou qualquer outro componente ou acessório.",
+          "Eventuais questões relativas a vícios redibitórios regem-se exclusivamente pelo disposto nos arts. 441 a 446 do Código Civil (Lei nº 10.406/2002), assumindo o(a) COMPRADOR(A) todos os custos de revisão, reparo, regularização estética ou mecânica e preparação para eventual revenda.",
+        ]);
+      } else {
+        clause("Cláusula 7ª — Da ausência de garantia", [
+          "Por tratar-se de venda de repasse de veículo usado por preço abaixo do valor de mercado, a venda é realizada sem garantia de nenhuma natureza: não há garantia de motor, câmbio, embreagem, suspensão, freios, sistema elétrico, ar-condicionado, lataria, pintura, pneus ou de qualquer outro item, nem revisões ou reparos pós-entrega.",
+          "O veículo é vendido no estado de conservação em que se encontra, do qual o(a) COMPRADOR(A) declara ciência, tendo tido plena oportunidade de vistoriá-lo e de levá-lo a mecânico de sua confiança, e aceita que todos os custos de revisão, reparo ou manutenção após a entrega correm por sua conta.",
+        ]);
+      }
+    } else {
+      clause("Cláusula 6ª — Do estado do veículo e da vistoria", [
+        "O(A) COMPRADOR(A) declara ter examinado o veículo, sua documentação e seu histórico, podendo submetê-lo a vistoria de sua confiança antes da entrega, e o recebe em seu estado de conservação, ciente de que se trata de veículo usado, sujeito ao desgaste natural compatível com a idade e a quilometragem informadas.",
+        "A VENDEDORA declara que a quilometragem, o ano e as demais características informadas neste contrato correspondem ao que é de seu conhecimento.",
+      ]);
+      clause("Cláusula 7ª — Da garantia", [
+        ...(data.warranty?.trim() ? [`Garantia oferecida para este veículo, conforme anúncio: ${clean(data.warranty)}.`] : []),
+        "Aplica-se a garantia legal prevista no Código de Defesa do Consumidor (Lei nº 8.078/1990), de 90 (noventa) dias para vícios de fácil constatação e ocultos em veículos usados, contados da entrega. A garantia não cobre desgaste natural de peças, mau uso, acidentes, modificações feitas por terceiros ou falta de manutenção.",
+      ]);
+    }
     if (signal > 0) clause("Cláusula 8ª — Da desistência e do sinal", [
       "O sinal pago é garantia (arras) destinada a reservar o veículo, que deixa de ser oferecido a terceiros enquanto durar a reserva. Concretizada a compra, o sinal é abatido do preço. Em caso de desistência do(a) COMPRADOR(A), o sinal não será restituído e ficará com a VENDEDORA.",
       "Em caso de desistência da VENDEDORA, esta restituirá o sinal ao(à) COMPRADOR(A) nos termos da lei, sem prejuízo das demais consequências legais cabíveis.",
     ]);
     const nextClause = signal > 0 ? 9 : 8;
-    if (data.conditions.trim()) clause(`Cláusula ${nextClause}ª — Das condições adicionais`, [clean(data.conditions)]);
-    clause(`Cláusula ${nextClause + (data.conditions.trim() ? 1 : 0)}ª — Do foro`, [
-      `As partes elegem o foro da comarca de ${store.city}/${store.stateCode} para dirimir quaisquer controvérsias deste contrato, ressalvado o foro do domicílio do consumidor, quando aplicável. E, por estarem justas e contratadas, assinam este instrumento em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.`,
+    const additionalParagraphs: string[] = [
+      ...(data.earlyRelease ? buildEarlyReleaseParagraphs(data.earlyRelease) : []),
+      ...(data.conditions.trim() ? [clean(data.conditions)] : []),
+    ];
+    if (additionalParagraphs.length > 0) {
+      clause(`Cláusula ${nextClause}ª — Das condições adicionais`, additionalParagraphs);
+    }
+    clause(`Cláusula ${nextClause + (additionalParagraphs.length > 0 ? 1 : 0)}ª — Do foro`, [
+      isRepasseContract && buyerProfile === "lojista"
+        ? `As partes elegem o foro da comarca de ${store.city}/${store.stateCode} para dirimir quaisquer controvérsias deste contrato, renunciando a qualquer outro, por mais privilegiado que seja. E, por estarem justas e contratadas, assinam este instrumento em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.`
+        : `As partes elegem o foro da comarca de ${store.city}/${store.stateCode} para dirimir quaisquer controvérsias deste contrato, ressalvado o foro do domicílio do consumidor, quando aplicável. E, por estarem justas e contratadas, assinam este instrumento em 2 (duas) vias de igual teor, na presença de 2 (duas) testemunhas.`,
     ]);
 
-    // Local, data e assinaturas juntos.
+    // Local, data e assinaturas juntos (espaço acima da linha comporta o carimbo da loja).
     y -= 18;
     ensure(230);
     page.drawText(`${store.city}/${store.stateCode}${longDate ? `, ${longDate}` : ""}.`, { x: MARGIN, y, size: 11, font: regular, color: ASPHALT });
-    y -= 50;
+    y -= 106;
     const sigW = (CONTENT_W - 40) / 2;
+    if (stampRegular && stampBold) {
+      drawCompanyStamp(page, {
+        x: MARGIN + (sigW - COMPANY_STAMP_WIDTH) / 2,
+        y: y + 4,
+        width: COMPANY_STAMP_WIDTH,
+        height: COMPANY_STAMP_HEIGHT,
+        font: stampRegular,
+        fontBold: stampBold,
+      });
+    }
     const sign = (x: number, who: string, name: string, sub: string) => {
       page.drawLine({ start: { x, y }, end: { x: x + sigW, y }, thickness: 0.8, color: ASPHALT });
       page.drawText(who.toUpperCase(), { x, y: y - 14, size: 8, font: semi, color: BRAND });
@@ -340,7 +479,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
       lines.forEach((text, row) => page.drawText(text, { x, y: y - 28 - row * 12, size: row === 0 && name ? 10 : 9, font: row === 0 && name ? semi : regular, color: row === 0 && name ? ASPHALT : MUTED }));
     };
     sign(MARGIN, "Vendedora", store.legalName, `CNPJ ${store.cnpj}`);
-    sign(MARGIN + sigW + 40, "Comprador(a)", clean(data.customer), data.cpf ? `CPF ${data.cpf}` : "");
+    sign(MARGIN + sigW + 40, "Comprador(a)", clean(data.customer), data.cpf ? `${buyerDocLabel} ${data.cpf}` : "");
     y -= 70;
     sign(MARGIN, "Testemunha 1", "", "Nome e CPF:");
     sign(MARGIN + sigW + 40, "Testemunha 2", "", "Nome e CPF:");
@@ -360,7 +499,7 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   if (isReceipt) {
     const nameW = ((CONTENT_W - 32) * 2) / 4;
     data = {
-      ...input,
+      ...data,
       customer: fit(input.customer, regular, 11, nameW, 2),
       cpf: fit(input.cpf, regular, 11, 100, 1),
       phone: fit(input.phone, regular, 11, 100, 1),
@@ -444,9 +583,26 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
 
     section("Declaração");
     const vehicleLine = [fit(data.vehicle, regular, 11, 240, 1), data.yearModel ? `ano ${data.year && data.year !== data.yearModel ? `${data.year}/${data.yearModel}` : data.yearModel}` : "", data.color ? `cor ${data.color}` : "", data.plate ? `placa ${data.plate}` : ""].filter(Boolean).join(", ");
-    paragraph(`Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, CPF ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`, 11);
-    section("Condições do recibo", RECEIPT_TERMS.reduce((sum, term) => sum + wrap(term, regular, 9.5, CONTENT_W - 14).length * LEAD, 0));
-    RECEIPT_TERMS.forEach((term) => paragraph(term, 9.5, true));
+    const receiptDocDigits = String(data.cpf ?? "").replace(/\D/g, "");
+    const receiptDocLabel =
+      isRepasseReceipt && buyerProfile === "lojista"
+        ? receiptDocDigits.length === 11
+          ? "CPF/CNPJ"
+          : "CNPJ"
+        : "CPF";
+    paragraph(
+      isRepasseReceipt
+        ? `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, ${receiptDocLabel} ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal da compra em regime de REPASSE (sem garantia, no estado em que se encontra) do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`
+        : `Recebemos de ${fit(data.customer, regular, 11, 240, 1)}${data.cpf ? `, CPF ${data.cpf}` : ""}, a quantia de ${money(data.amount)} (${moneyInWords(data.amount)}), referente ao sinal do veículo ${vehicleLine}, dando-lhe plena quitação do valor recebido.`,
+      11,
+    );
+    const creditLetterPayments = (data.payments ?? []).filter((item) => item.method === "carta_credito");
+    for (const item of creditLetterPayments) {
+      paragraph(`Saldo da venda: ${formatCartaCreditoPhrase(item)}.`, 10);
+    }
+    const activeReceiptTerms = isRepasseReceipt ? REPASSE_RECEIPT_TERMS : RECEIPT_TERMS;
+    section("Condições do recibo", activeReceiptTerms.reduce((sum, term) => sum + wrap(term, regular, 9.5, CONTENT_W - 14).length * LEAD, 0));
+    activeReceiptTerms.forEach((term) => paragraph(term, 9.5, true));
     if (data.conditions.trim()) {
       y -= 4;
       paragraph(`Observações: ${data.conditions}`, 9.5);
@@ -493,12 +649,35 @@ export async function commercialPdf(kind: string, input: DocumentSnapshot, id: s
   pages.forEach((p, i) => {
     p.drawLine({ start: { x: MARGIN, y: FOOTER_Y + 22 }, end: { x: PAGE_W - MARGIN, y: FOOTER_Y + 22 }, thickness: 0.6, color: LINE });
     p.drawText(`${store.legalName} · CNPJ ${store.cnpj} · ${store.city}/${store.stateCode} · www.suagaragem.net`, { x: MARGIN, y: FOOTER_Y + 8, size: 8, font: semi, color: ASPHALT });
-    p.drawText(isProposal ? "Proposta comercial para análise. Condições sujeitas à confirmação." : isReceipt ? "Confira os dados antes de assinar." : "Contrato de compra e venda de veículo. Rubrique as páginas e confira os dados antes de assinar.", { x: MARGIN, y: FOOTER_Y - 4, size: 8, font: regular, color: MUTED });
+    p.drawText(
+      isProposal
+        ? "Proposta comercial para análise. Condições sujeitas à confirmação."
+        : isRepasseReceipt
+          ? "Recibo de sinal — Repasse (sem garantia). Confira os dados antes de assinar."
+          : isReceipt
+            ? "Confira os dados antes de assinar."
+            : isRepasseContract
+              ? "Contrato de compra e venda de veículo — Repasse (sem garantia). Rubrique as páginas e confira os dados antes de assinar."
+              : "Contrato de compra e venda de veículo. Rubrique as páginas e confira os dados antes de assinar.",
+      { x: MARGIN, y: FOOTER_Y - 4, size: 8, font: regular, color: MUTED },
+    );
     const n = `Página ${i + 1} de ${pages.length}`;
     p.drawText(n, { x: PAGE_W - MARGIN - regular.widthOfTextAtSize(n, 8), y: FOOTER_Y + 8, size: 8, font: regular, color: MUTED });
   });
 
-  pdf.setTitle(`Garagem — ${isReceipt ? "Recibo" : isProposal ? "Proposta comercial" : "Contrato de compra e venda"}${isReceipt && number ? ` nº ${number}` : ""}`);
+  pdf.setTitle(
+    `Garagem — ${
+      isRepasseReceipt
+        ? "Recibo de repasse"
+        : isReceipt
+          ? "Recibo"
+          : isProposal
+            ? "Proposta comercial"
+            : isRepasseContract
+              ? "Contrato de compra e venda — Repasse"
+              : "Contrato de compra e venda"
+    }${(isReceipt || isRepasse) && number ? ` nº ${number}` : ""}`,
+  );
   return pdf.save();
 }
 

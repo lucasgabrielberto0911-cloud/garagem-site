@@ -34,9 +34,12 @@ import {
   computeProportionalPlacement,
   crc32,
   renderPromoArt,
+  resolvePromoDetailProbeSrc,
+  resolvePromoPhotoListUrl,
   resolvePromoPhotoSrc,
   resolvePromoTransmission,
   sanitizePromoText,
+  shouldFetchPromoVehiclePhotos,
   type PromoCanvasContext2D,
   type PromoVehicle,
 } from "./vehicle-promo-kit";
@@ -195,15 +198,16 @@ test("resolvePromoTransmission e sanitizePromoText: câmbio só Manual ou Autom�
   assert.doesNotMatch(cleaned, /cv\b|marchas?|consignad/i);
 });
 
-test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares #vitoria #aracruz, sem parcela, sem dados sensíveis e sem preço quando vendido", () => {
-  const text = buildInstagramPromo({
+test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da ficha, @suagaragem1, sem parcela, sem dados sensíveis e sem preço quando vendido", () => {
+  const hrvVehicle: PromoVehicle = {
     ...mockVehicle,
     model: "HR-V",
     version: "EXL 1.8 140cv 7 marchas CVT",
     transmission: "CVT",
     consigned: true,
-    accessories: ["Bancos em couro", "Placa RBA1E23", "Multimídia"],
-  });
+    accessories: ["Bancos em couro", "Placa RBA1E23", "CPF 123.456.789-00", "Multimídia"],
+  };
+  const text = buildInstagramPromo(hrvVehicle);
 
   assert.match(text, /Toyota HR-V EXL 1\.8 — 2021\/2022/);
   assert.match(text, /💰 R\$\s*119\.900 à vista/);
@@ -213,14 +217,32 @@ test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares 
   assert.match(text, /Aceitamos troca e financiamos em até 60x\./);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
+  assert.ok(text.includes(site.whatsappLabel));
+  assert.ok(text.includes(site.instagram));
   assert.ok(text.includes(PROMO_DOMAIN_TEXT));
-  assert.match(text, /#garagem #hrv #linhares #vitoria #aracruz/);
+  assert.match(
+    text,
+    /https:\/\/www\.suagaragem\.net\/estoque\/toyota-hr-v-exl-1-8-140cv-7-marchas-cvt-2022-cmshv22g9000fl204fk6qz9l2/,
+  );
 
-  // Regras proibidas
-  assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890/);
-  assert.doesNotMatch(text, /140cv|7 marchas|consignad/i);
+  const hashtags = text.match(/#[a-z0-9]+/g) ?? [];
+  assert.ok(hashtags.length > 0 && hashtags.length <= 5, `Esperado até 5 hashtags, obteve ${hashtags.length}: ${hashtags.join(" ")}`);
+  assert.deepEqual(hashtags, [
+    "#garagem",
+    "#hrv",
+    "#toyota",
+    "#linhares",
+    "#seminovos",
+  ]);
+
+  // Regras proibidas (o slug canônico vem de vehiclePath(vehicle), então cv/marchas só é conferido fora da URL)
+  const textWithoutUrl = text.replace(/https?:\/\/\S+/g, "");
+  assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|123\.456\.789-00|\bCPF\b/);
+  assert.doesNotMatch(textWithoutUrl, /140cv|7 marchas/i);
+  assert.doesNotMatch(text, /consignad/i);
   assert.doesNotMatch(text, /parcela|entrada\s*\+/i);
   assert.doesNotMatch(text, /Sua Garagem/);
+  assert.doesNotMatch(text, /Lagoa Santa|\(31\)|24x|\/veiculo\//i);
   assert.doesNotMatch(
     text,
     /loja digital|loja física|pontos de venda|atendimento com hora marcada/i,
@@ -232,7 +254,7 @@ test("buildInstagramPromo: gera legenda pronta com #garagem #<modelo> #linhares 
   assert.doesNotMatch(soldText, /119\.900/);
 });
 
-test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automático, atendimento regional e respeita vendido e consignado", () => {
+test("buildWhatsAppPromo: inclui link canônico da ficha, @suagaragem1, câmbio Manual/Automático, atendimento regional e respeita vendido e consignado", () => {
   const text = buildWhatsAppPromo({
     ...mockVehicle,
     consigned: true,
@@ -247,11 +269,14 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automá
   assert.match(text, /Aceitamos troca · Financiamos em até 60x/);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
+  assert.ok(text.includes(site.whatsappLabel));
+  assert.ok(text.includes(site.instagram));
   assert.match(
     text,
     /https:\/\/www\.suagaragem\.net\/estoque\/toyota-corolla-xei-2-0-2022-cmshv22g9000fl204fk6qz9l2/,
   );
   assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|consignad/i);
+  assert.doesNotMatch(text, /Lagoa Santa|\(31\)|24x|\/veiculo\//i);
   assert.doesNotMatch(
     text,
     /loja digital|loja física|pontos de venda|atendimento com hora marcada|Sua Garagem/i,
@@ -260,6 +285,101 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, câmbio Manual/Automá
   const soldText = buildWhatsAppPromo({ ...mockVehicle, status: "vendido" });
   assert.match(soldText, /Veículo vendido/);
   assert.doesNotMatch(soldText, /119\.900/);
+});
+
+test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente dados reais da Garagem e bloqueia regressão de outra loja", () => {
+  const ecosportAvailable: PromoVehicle = {
+    id: "cmficticioecosport0001",
+    brand: "Ford",
+    model: "EcoSport",
+    version: "FreeStyle 1.5",
+    year: 2019,
+    yearModel: 2020,
+    km: 68000,
+    transmission: "Automático",
+    fuel: "Flex",
+    color: "Branco",
+    price: 69900,
+    status: "disponivel",
+    consigned: false,
+    plate: "PPD9A12",
+    chassis: "9BFZB55P9L8123456",
+    renavam: "00987654321",
+    accessories: [
+      "Ar-condicionado",
+      "Direção elétrica",
+      "Central multimídia",
+      "Câmera de ré",
+    ],
+  };
+  const ecosportSold: PromoVehicle = {
+    ...ecosportAvailable,
+    status: "vendido",
+  };
+
+  for (const [label, vehicle, isSold] of [
+    ["disponível", ecosportAvailable, false],
+    ["vendido", ecosportSold, true],
+  ] as const) {
+    const ig = buildInstagramPromo(vehicle);
+    const wa = buildWhatsAppPromo(vehicle);
+
+    for (const [channel, text] of [
+      ["Instagram", ig],
+      ["WhatsApp", wa],
+    ] as const) {
+      assert.doesNotMatch(
+        text,
+        /Lagoa Santa/i,
+        `${channel} (${label}) não pode conter Lagoa Santa`,
+      );
+      assert.doesNotMatch(
+        text,
+        /\(31\)/,
+        `${channel} (${label}) não pode conter DDD (31)`,
+      );
+      assert.doesNotMatch(
+        text,
+        /24x/i,
+        `${channel} (${label}) não pode conter 24x`,
+      );
+      assert.doesNotMatch(
+        text,
+        /\/veiculo\//i,
+        `${channel} (${label}) não pode conter /veiculo/`,
+      );
+      assert.doesNotMatch(
+        text,
+        /99263|8706/,
+        `${channel} (${label}) não pode conter telefone de outra loja`,
+      );
+
+      assert.match(text, /Linhares/);
+      assert.ok(text.includes("(27) 99633-0706"));
+      assert.ok(text.includes("@suagaragem1"));
+      assert.match(
+        text,
+        /https:\/\/www\.suagaragem\.net\/estoque\/ford-ecosport-freestyle-1-5-2020-cmficticioecosport0001/,
+      );
+      assert.match(text, /60x/i);
+
+      if (isSold) {
+        assert.match(text, /Veículo vendido/);
+        assert.doesNotMatch(text, /69\.900/);
+      } else {
+        assert.match(text, /69\.900/);
+      }
+    }
+
+    const hashtags = ig.match(/#[^\s#]+/g) ?? [];
+    assert.ok(
+      hashtags.length <= 5,
+      `Legenda do Instagram (${label}) deve ter no máximo 5 hashtags, obteve ${hashtags.length}: ${hashtags.join(" ")}`,
+    );
+    for (const tag of hashtags) {
+      assert.match(tag, /^#[a-z0-9]+$/);
+    }
+  }
 });
 
 test("layout e geometria das 3 artes: FEED 1080x1350, STORY 1080x1920 e CAPA 1080x1080 com quadros 4:3, fundo desfocado sem barras pretas e safe zones", () => {
@@ -334,6 +454,7 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
       {
         photoImg: { complete: true, naturalWidth: 720, naturalHeight: 1280 },
         logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+        ...(kind === "story" ? { storyFontFamily: '"Archivo"' } : {}),
       },
     );
 
@@ -345,10 +466,19 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
     );
 
     // 1 drawImage para o logo + 2 drawImages para a foto (fundo blur + frente sem filtro)
-    assert.equal(mock.draws.length, 3);
-    assert.equal(mock.draws[0].filter, "none"); // logo real sem filtro
-    assert.match(mock.draws[1].filter, /blur\(/); // fundo 4:3 desfocado
-    assert.equal(mock.draws[2].filter, "none"); // foto principal sem alterar cor!
+    // No Story V2 sem detailImg também desenha o logo na base limpa (total 4 drawImages).
+    if (kind === "story") {
+      assert.equal(mock.draws.length, 4);
+      assert.match(mock.draws[0].filter, /blur\(/); // fundo desfocado tela cheia
+      assert.equal(mock.draws[1].filter, "none"); // foto principal sem alterar cor
+      assert.equal(mock.draws[2].filter, "none"); // logo topo sem filtro
+      assert.equal(mock.draws[3].filter, "none"); // logo base limpa sem filtro
+    } else {
+      assert.equal(mock.draws.length, 3);
+      assert.equal(mock.draws[0].filter, "none"); // logo real sem filtro
+      assert.match(mock.draws[1].filter, /blur\(/); // fundo 4:3 desfocado
+      assert.equal(mock.draws[2].filter, "none"); // foto principal sem alterar cor!
+    }
 
     // Vermelho do logo usado como destaque principal e ZERO dourado/amarelo
     assert.ok(mock.fillsUsed.includes(PROMO_BRAND_RED));
@@ -356,43 +486,90 @@ test("renderPromoArt: desenha Feed, Story e Capa com Barlow Condensed itálica, 
       assert.doesNotMatch(color, /#FFC72C|#FFD700|#FF8A00|gold/i);
     }
 
-    // Fontes: Barlow Condensed itálica nos títulos + Sora + Inter de apoio
-    assert.ok(
-      mock.fontsUsed.some((f) => /italic\s+800\s+\d+px\s+"Barlow Condensed"/.test(f)),
-    );
-    assert.ok(mock.fontsUsed.some((f) => f.includes('"Sora"')));
-    assert.ok(mock.fontsUsed.some((f) => f.includes('"Inter"')));
+    // Fontes: Feed e Capa seguem com Barlow/Sora/Inter; Story V2 usa só Archivo
+    if (kind === "story") {
+      assert.ok(
+        mock.fontsUsed.some((f) => /italic\s+900\s+extra-condensed\s+\d+px\s+"Archivo"/.test(f)),
+      );
+      assert.ok(mock.fontsUsed.every((f) => !/Barlow|Sora|Inter/.test(f)));
+    } else {
+      assert.ok(
+        mock.fontsUsed.some((f) => /italic\s+800\s+\d+px\s+"Barlow Condensed"/.test(f)),
+      );
+      assert.ok(mock.fontsUsed.some((f) => f.includes('"Sora"')));
+      assert.ok(mock.fontsUsed.some((f) => f.includes('"Inter"')));
+    }
 
     // Textos obrigatórios e segurança de dados
-    const allText = mock.texts.map((t) => t.text).join("\n");
+    // Agrupa chamadas por linha Y para validar tanto desenho nativo quanto fallback caractere a caractere
+    const byLine = new Map<number, string[]>();
+    for (const item of mock.texts) {
+      const key = Math.round(item.y);
+      const list = byLine.get(key) ?? [];
+      list.push(item.text);
+      byLine.set(key, list);
+    }
+    const allText = [
+      ...mock.texts.map((t) => t.text),
+      ...[...byLine.values()].map((parts) => parts.join("")),
+    ].join("\n");
     assert.match(allText, /TOYOTA/);
     assert.match(allText, /COROLLA/);
     assert.match(allText, /2021\/2022/);
     assert.match(allText, /42\.000 km/);
     assert.match(allText, /Automático/);
     assert.doesNotMatch(allText, /\bCVT\b|\b177cv\b|RBA1E23|9BRBL3HE1M0123456|consignad/i);
-    assert.match(allText, /R\$\s*119\.900/);
-    assert.ok(allText.includes(PROMO_TRADE_FINANCE_TEXT));
-    assert.ok(allText.includes(PROMO_SERVICE_AREAS_TEXT));
-    assert.ok(allText.includes(PROMO_DOMAIN_TEXT));
     assert.ok(allText.includes(site.whatsappLabel));
-
-    // Safe zone vertical estrita no Story (240..1660)
     if (kind === "story") {
-      for (const item of mock.texts) {
+      assert.match(allText, /R\$/);
+      assert.match(allText, /119\.900/);
+      assert.match(allText, /ACEITAMOS TROCA/);
+      assert.match(allText, /FINANCIAMOS EM/);
+      assert.match(allText, /ATÉ 60X/);
+      assert.ok(allText.includes(site.instagram));
+      assert.match(allText, /SUAGARAGEM\.NET/);
+    } else {
+      assert.match(allText, /R\$\s*119\.900/);
+      assert.ok(allText.includes(PROMO_TRADE_FINANCE_TEXT));
+      assert.ok(allText.includes(PROMO_SERVICE_AREAS_TEXT));
+      assert.ok(allText.includes(PROMO_DOMAIN_TEXT));
+    }
+
+    // Safe zone vertical estrita no Story V2 (250..1504 para textos essenciais;
+    // SUAGARAGEM.NET fica no rodapé visual abaixo da zona segura).
+    if (kind === "story") {
+      assert.equal(spec.safeArea.top, 250);
+      assert.equal(spec.safeArea.bottom, 1504);
+      for (const [lineY, parts] of byLine.entries()) {
+        if (parts.join("") === "SUAGARAGEM.NET") continue;
         assert.ok(
-          item.y >= spec.safeArea.top && item.y <= spec.safeArea.bottom,
-          `Texto "${item.text}" fora da zona segura do Story (y=${item.y})`,
+          lineY >= spec.safeArea.top && lineY <= spec.safeArea.bottom,
+          `Texto "${parts.join("")}" fora da zona segura do Story (y=${lineY})`,
         );
       }
     }
 
     // Carro vendido na arte nunca desenha preço
     const soldMock = createMockCanvasContext();
-    renderPromoArt(soldMock.ctx, { ...mockVehicle, status: "vendido" }, kind);
-    const soldText = soldMock.texts.map((t) => t.text).join("\n");
+    renderPromoArt(
+      soldMock.ctx,
+      { ...mockVehicle, status: "vendido" },
+      kind,
+      kind === "story" ? { storyFontFamily: '"Archivo"' } : undefined,
+    );
+    const soldLines = new Map<number, string[]>();
+    for (const item of soldMock.texts) {
+      const key = Math.round(item.y);
+      const list = soldLines.get(key) ?? [];
+      list.push(item.text);
+      soldLines.set(key, list);
+    }
+    const soldText = [
+      ...soldMock.texts.map((t) => t.text),
+      ...[...soldLines.values()].map((parts) => parts.join("")),
+    ].join("\n");
     assert.match(soldText, /VENDIDO/);
-    assert.doesNotMatch(soldText, /119\.900|PREÇO À VISTA/);
+    assert.doesNotMatch(soldText, /119\.900|PREÇO À VISTA|À VISTA|\bR\$/);
   }
 
   // Se o logo for quadrado 1:1 num box quadrado, usa selo circular perfeito (arc)
@@ -507,10 +684,25 @@ test("resolvePromoPhotoSrc, modal e menus: funciona para consignados, alvos >= 4
   assert.match(actionsMenuSource, /Kit de divulgação/);
 });
 
-test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF (400) e serve foto same-origin para estoque próprio e consignado (200)", async () => {
+test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), bloqueia SSRF (400) e serve foto same-origin para estoque próprio e consignado (200)", async () => {
+  let archiveDownloadCalls = 0;
+  let prismaFindCalls = 0;
   let sessionActive = true;
-  const dbVehicle: { photos: Array<{ url: string }> } | null = {
-    photos: [{ url: "https://pub-revisao123.r2.dev/corolla-capa.webp" }],
+  let dbVehicle: {
+    photos: Array<{ id: string; url: string; thumbnailUrl?: string | null }>;
+  } | null = {
+    photos: [
+      {
+        id: "p1",
+        url: "https://pub-revisao123.r2.dev/corolla-capa.webp",
+        thumbnailUrl: "/api/fotos/corolla-capa-card.webp",
+      },
+      {
+        id: "p2",
+        url: "https://pub-revisao123.r2.dev/corolla-painel.webp",
+        thumbnailUrl: "/api/fotos/corolla-painel-card.webp",
+      },
+    ],
   };
 
   const require = createRequire(import.meta.url);
@@ -528,7 +720,10 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
       return {
         prisma: {
           vehicle: {
-            findFirst: async () => dbVehicle,
+            findFirst: async () => {
+              prismaFindCalls++;
+              return dbVehicle;
+            },
           },
         },
       };
@@ -537,10 +732,13 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
       return {
         vehiclePhotoStoragePath: (url: string) =>
           url.includes("pub-revisao123.r2.dev/") ? "corolla-capa.webp" : null,
-        loadArchiveOriginal: async () => ({
-          bytes: new Uint8Array([137, 80, 78, 71]),
-          contentType: "image/png",
-        }),
+        loadArchiveOriginal: async () => {
+          archiveDownloadCalls++;
+          return {
+            bytes: new Uint8Array([137, 80, 78, 71]),
+            contentType: "image/png",
+          };
+        },
       };
     }
     return originalLoad.call(this, id, parent, isMain);
@@ -555,16 +753,56 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
 
   const params = Promise.resolve({ vehicleId: mockVehicle.id });
 
-  // 1. Sem sessão -> 401
+  // 1. Sem sessão -> 401 ANTES de consultar o banco (inclusive para ?list=1 e veículo inexistente)
   sessionActive = false;
+  prismaFindCalls = 0;
   const unauthRes = await GET(
     new Request(`https://site.test/api/fotos/story/${mockVehicle.id}`),
     { params },
   );
   assert.equal(unauthRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
 
-  // 2. URL externa arbitrária fora do acervo -> 400 (anti-SSRF)
+  const unauthListRes = await GET(
+    new Request(`https://site.test/api/fotos/story/${mockVehicle.id}?list=1`),
+    { params },
+  );
+  assert.equal(unauthListRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
+
+  const unauthMissingRes = await GET(
+    new Request("https://site.test/api/fotos/story/veiculo-inexistente?list=1"),
+    { params: Promise.resolve({ vehicleId: "veiculo-inexistente" }) },
+  );
+  assert.equal(unauthMissingRes.status, 401);
+  assert.equal(prismaFindCalls, 0);
+
+  // 2. ?list=1 autenticado retorna a lista ordenada sem baixar bytes do Storage
   sessionActive = true;
+  const listRes = await GET(
+    new Request(`https://site.test/api/fotos/story/${mockVehicle.id}?list=1`),
+    { params },
+  );
+  assert.equal(listRes.status, 200);
+  assert.equal(listRes.headers.get("cache-control"), "private, no-store");
+  const listJson = (await listRes.json()) as {
+    photos: Array<{ id: string; url: string; thumbnailUrl?: string | null }>;
+  };
+  assert.equal(listJson.photos.length, 2);
+  assert.equal(listJson.photos[1].url, "https://pub-revisao123.r2.dev/corolla-painel.webp");
+  assert.equal(archiveDownloadCalls, 0);
+
+  // 2b. ?list=1 autenticado para veículo inexistente -> 404
+  const savedVehicle = dbVehicle;
+  dbVehicle = null;
+  const missingListRes = await GET(
+    new Request(`https://site.test/api/fotos/story/${mockVehicle.id}?list=1`),
+    { params },
+  );
+  assert.equal(missingListRes.status, 404);
+  dbVehicle = savedVehicle;
+
+  // 3. URL externa arbitrária fora do acervo -> 400 (anti-SSRF)
   const ssrfRes = await GET(
     new Request(
       `https://site.test/api/fotos/story/${mockVehicle.id}?url=${encodeURIComponent("https://evil.example.com/x.jpg")}`,
@@ -573,7 +811,7 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
   );
   assert.equal(ssrfRes.status, 400);
 
-  // 3. Próprio ou consignado válido -> 200 inline same-origin
+  // 4. Próprio ou consignado válido -> 200 inline same-origin
   const okRes = await GET(
     new Request(`https://site.test/api/fotos/story/${mockVehicle.id}`),
     { params },
@@ -582,4 +820,100 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401), bloqueia SSRF
   assert.equal(okRes.headers.get("content-type"), "image/png");
   assert.equal(okRes.headers.get("content-disposition"), "inline");
   assert.equal((await okRes.arrayBuffer()).byteLength, 4);
+  assert.equal(archiveDownloadCalls, 1);
+});
+
+test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1) e prefere thumbnail same-origin na triagem", () => {
+  // Listagem do admin (/admin/veiculos) traz 1 foto de capa + photoCount total
+  assert.equal(
+    shouldFetchPromoVehiclePhotos({
+      id: "veh-1",
+      photos: [{ url: "/api/fotos/capa.webp" }],
+      photoCount: 6,
+    }),
+    true,
+  );
+  // Edição do veículo já passa todas as fotos
+  assert.equal(
+    shouldFetchPromoVehiclePhotos({
+      id: "veh-1",
+      photos: [
+        { url: "/api/fotos/1.webp" },
+        { url: "/api/fotos/2.webp" },
+      ],
+      photoCount: 2,
+    }),
+    false,
+  );
+  // Veículo que realmente só tem 1 foto cadastrada não precisa buscar
+  assert.equal(
+    shouldFetchPromoVehiclePhotos({
+      id: "veh-1",
+      photos: [{ url: "/api/fotos/1.webp" }],
+      photoCount: 1,
+    }),
+    false,
+  );
+  // Sem photoCount informado e com <= 1 foto: busca defensivamente
+  assert.equal(
+    shouldFetchPromoVehiclePhotos({
+      id: "veh-1",
+      photos: [{ url: "/api/fotos/1.webp" }],
+    }),
+    true,
+  );
+  assert.equal(shouldFetchPromoVehiclePhotos(null), false);
+
+  assert.equal(
+    resolvePromoPhotoListUrl("veh 1"),
+    "/api/fotos/story/veh%201?list=1",
+  );
+
+  // Triagem prefere thumbnail same-origin leve; se externa, cai no proxy same-origin
+  assert.equal(
+    resolvePromoDetailProbeSrc(
+      {
+        id: "veh-1",
+        photos: [
+          {
+            url: "https://cdn.example/full.webp",
+            thumbnailUrl: "/api/fotos/thumb-card.webp",
+          },
+        ],
+      },
+      0,
+    ),
+    "/api/fotos/thumb-card.webp",
+  );
+  assert.match(
+    resolvePromoDetailProbeSrc(
+      {
+        id: "veh-1",
+        photos: [
+          {
+            url: "https://cdn.example/full.webp",
+            thumbnailUrl: "https://external.example/thumb.webp",
+          },
+        ],
+      },
+      0,
+    ),
+    /^\/api\/fotos\/story\/veh-1\?url=/,
+  );
+  // data: e blob: vindos do banco não passam direto na triagem: caem no proxy anti-SSRF
+  assert.match(
+    resolvePromoDetailProbeSrc(
+      {
+        id: "veh-1",
+        photos: [
+          {
+            url: "https://cdn.example/full.webp",
+            thumbnailUrl: "data:image/png;base64,AAAA",
+          },
+        ],
+      },
+      0,
+    ),
+    /^\/api\/fotos\/story\/veh-1\?url=/,
+  );
 });

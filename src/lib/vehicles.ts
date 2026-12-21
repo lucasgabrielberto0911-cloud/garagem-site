@@ -19,6 +19,7 @@ import {
   type StockPageResult,
   type VehicleCardRecord,
 } from "@/lib/stock-query";
+import { isCacheableStockFilters } from "@/lib/stock-cache-key";
 import { orderStockDaily, saoPauloDateKey } from "@/lib/stock-daily-order";
 import {
   colorWhere,
@@ -36,6 +37,9 @@ import {
 import { queryPublicVehicleCards } from "@/lib/public-vehicle-cards";
 import { mapCatalogBodyStyle } from "@/lib/catalog-feed";
 import {
+  NON_REPASSE_PUBLIC_VEHICLE_WHERE,
+  NON_REPASSE_SALE_WHERE,
+  PUBLIC_INTEREST_VEHICLE_WHERE,
   PUBLIC_LISTING_VEHICLE_WHERE,
   PUBLIC_SITEMAP_VEHICLE_WHERE,
 } from "@/lib/public-stock";
@@ -53,6 +57,8 @@ export {
   type VehicleCardPhoto,
   type VehicleCardRecord,
 } from "@/lib/stock-query";
+
+export { isCacheableStockFilters, STOCK_CACHE_MAX_PAGE } from "@/lib/stock-cache-key";
 
 export { PUBLIC_VEHICLE_CARD_SELECT } from "@/lib/public-stock";
 
@@ -260,13 +266,13 @@ async function findDetailVehicle(
 ): Promise<PublicVehicleDetail | null> {
   try {
     return (await prisma.vehicle.findFirst({
-      where: { id, historical: false },
+      where: { id, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
       select: PUBLIC_VEHICLE_DETAIL_SELECT,
     })) as PublicVehicleDetail | null;
   } catch (error) {
     if (!isMissingColumnError(error, "thumbnailUrl")) throw error;
     const row = await prisma.vehicle.findFirst({
-      where: { id, historical: false },
+      where: { id, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
       select: PUBLIC_VEHICLE_DETAIL_SELECT_LEGACY,
     });
     if (!row) return null;
@@ -452,7 +458,7 @@ export const getVehiclesByIds = cache((ids: readonly string[]) => {
 const loadVehicleByIdCached = unstable_cache(
   async (id: string) =>
     prisma.vehicle.findFirst({
-      where: { id, status: { not: "vendido" } },
+      where: { id, ...PUBLIC_INTEREST_VEHICLE_WHERE },
       select: {
         id: true,
         brand: true,
@@ -460,7 +466,7 @@ const loadVehicleByIdCached = unstable_cache(
         yearModel: true,
       },
     }),
-  ["vehicle-interest-v1"],
+  ["vehicle-interest-v2"],
   PUBLIC_CACHE,
 );
 
@@ -711,31 +717,37 @@ const loadStockSearchCatalog = unstable_cache(
 );
 
 /** O mesmo conjunto ordenado atende todas as páginas sem repetir fotos/histórico. */
+async function loadDailyStockPool(filters: StockFilters) {
+  const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
+  return orderStockDaily(await findCardVehicles({
+    where: buildStockWhere(filters, catalog),
+    orderBy: stockOrderBy(filters.sort),
+  }));
+}
+
 const loadDailyStockPoolCached = unstable_cache(
-  async (key: string) => {
-    const filters = JSON.parse(key) as StockFilters;
-    const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
-    return orderStockDaily(await findCardVehicles({
-      where: buildStockWhere(filters, catalog),
-      orderBy: stockOrderBy(filters.sort),
-    }));
-  },
+  async (key: string) => loadDailyStockPool(JSON.parse(key) as StockFilters),
   ["stock-daily-pool-v1"],
   PUBLIC_CACHE,
 );
 
 /** Total compartilhado entre páginas nas ordenações paginadas pelo banco. */
+async function loadStockCount(filters: StockFilters) {
+  const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
+  return prisma.vehicle.count({ where: buildStockWhere(filters, catalog) });
+}
+
 const loadStockCountCached = unstable_cache(
-  async (key: string) => {
-    const filters = JSON.parse(key) as StockFilters;
-    const catalog = stockNeedsCatalog(filters) ? await loadStockSearchCatalog() : [];
-    return prisma.vehicle.count({ where: buildStockWhere(filters, catalog) });
-  },
+  async (key: string) => loadStockCount(JSON.parse(key) as StockFilters),
   ["stock-count-v1"],
   PUBLIC_CACHE,
 );
 
-async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
+async function fetchStockPage(
+  filters: StockFilters,
+  options: { cache?: boolean } = {},
+): Promise<StockPageResult> {
+  const useCache = options.cache !== false;
   const pageSize = Math.min(
     Math.max(filters.pageSize ?? STOCK_PAGE_SIZE, 1),
     48,
@@ -746,9 +758,10 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
   const orderBy = stockOrderBy(filters.sort);
 
   if (isDailyStockSort(filters.sort)) {
-    const ordered = await loadDailyStockPoolCached(
-      stockQueryKey({ ...filters, page: 1, pageSize: STOCK_PAGE_SIZE }),
-    );
+    const poolFilters = { ...filters, page: 1, pageSize: STOCK_PAGE_SIZE };
+    const ordered = useCache
+      ? await loadDailyStockPoolCached(stockQueryKey(poolFilters))
+      : await loadDailyStockPool(poolFilters);
     const total = ordered.length;
     const startIndex = (page - 1) * pageSize;
     const vehicles = ordered.slice(startIndex, startIndex + pageSize);
@@ -787,6 +800,7 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
     };
   }
 
+  const countFilters = { ...filters, page: 1, pageSize: STOCK_PAGE_SIZE };
   const [vehicles, total] = await Promise.all([
     findCardVehicles({
       where,
@@ -794,7 +808,9 @@ async function fetchStockPage(filters: StockFilters): Promise<StockPageResult> {
       skip: (page - 1) * pageSize,
       take: pageSize,
     }),
-    loadStockCountCached(stockQueryKey({ ...filters, page: 1, pageSize: STOCK_PAGE_SIZE })),
+    useCache
+      ? loadStockCountCached(stockQueryKey(countFilters))
+      : loadStockCount(countFilters),
   ]);
 
   // Página 2+ mantém o total real sem repetir a contagem no banco.
@@ -836,8 +852,11 @@ export function getStockVehicles(filters: StockFilters) {
   return safeQuery(
     "estoque",
     async () => {
-      const result = await loadStockPageCached(
-        stockQueryKey({ ...filters, page: 1, pageSize: 48 }),
+      const pageFilters = { ...filters, page: 1, pageSize: 48 };
+      const result = await (
+        isCacheableStockFilters(filters) && isCacheableStockFilters(pageFilters)
+          ? loadStockPageCached(stockQueryKey(pageFilters))
+          : fetchStockPage(pageFilters, { cache: false })
       );
       return result.vehicles;
     },
@@ -928,7 +947,10 @@ export const getStockPage = cache(
   (filters: StockFilters): Promise<StockPageResult> =>
     safeQuery(
       "estoque",
-      () => loadStockPageCached(stockQueryKey(filters)),
+      () =>
+        isCacheableStockFilters(filters)
+          ? loadStockPageCached(stockQueryKey(filters))
+          : fetchStockPage(filters, { cache: false }),
       {
         vehicles: [] as VehicleCardRecord[],
         total: 0,
@@ -976,7 +998,7 @@ const loadStockBrandsCached = unstable_cache(
   async (take: number) => {
     const rows = await prisma.vehicle.groupBy({
       by: ["brand"],
-      where: { status: "disponivel" },
+      where: PUBLIC_SITEMAP_VEHICLE_WHERE,
       _count: { _all: true },
       orderBy: { _count: { brand: "desc" } },
       take,
@@ -1014,8 +1036,8 @@ const EMPTY_STATS = {
 const loadSiteStatsCached = unstable_cache(
   async () => {
     const [availableLive, salesLive, settings] = await Promise.all([
-      prisma.vehicle.count({ where: { status: "disponivel" } }),
-      prisma.sale.count(),
+      prisma.vehicle.count({ where: PUBLIC_SITEMAP_VEHICLE_WHERE }),
+      prisma.sale.count({ where: NON_REPASSE_SALE_WHERE }),
       prisma.siteSettings.findUnique({
         where: { id: "default" },
         select: {

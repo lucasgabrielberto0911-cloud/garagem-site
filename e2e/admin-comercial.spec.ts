@@ -22,7 +22,7 @@ test.beforeAll(async () => {
   await db.vehicle.deleteMany({ where: { id: vehicleId } });
   await db.customer.upsert({ where: { id: customerId }, create: { id: customerId, name: "Cliente Comercial E2E", phone: "27999990000", cpf: "11144477735" }, update: { cpf: "11144477735" } });
   await db.admin.upsert({ where: { email: "comercial@local.test" }, create: { name: "Teste local", email: "comercial@local.test", passwordHash: await bcrypt.hash("comercial-local-123", 4) }, update: {} });
-  await db.vehicle.create({ data: { id: vehicleId, brand: "Honda", model: "Civic Comercial E2E", year: 2020, yearModel: 2020, km: 50000, price: 60000, purchasePrice: 50000, fuel: "Flex", transmission: "Automático", createdAt: new Date(Date.now() - 100 * 86400000) } });
+  await db.vehicle.create({ data: { id: vehicleId, brand: "Honda", model: "Civic Comercial E2E", year: 2020, yearModel: 2020, km: 50000, price: 60000, purchasePrice: 50000, fuel: "Flex", transmission: "Automático", plate: "ABC1D23", createdAt: new Date(Date.now() - 100 * 86400000) } });
 });
 test.afterAll(async () => {
   await db.sale.deleteMany({ where: { vehicleId } });
@@ -125,7 +125,7 @@ test.describe("fluxo único de venda", () => {
     await db.vehicle.deleteMany({ where: { id: flowVehicleId } });
     await db.customer.upsert({ where: { id: duplicateCpfCustomerId }, create: { id: duplicateCpfCustomerId, name: "CPF já cadastrado", phone: "27999990001", cpf: "52998224725" }, update: { cpf: "52998224725" } });
     await db.customer.upsert({ where: { id: correctedCustomerId }, create: { id: correctedCustomerId, name: "Cliente antes E2E", phone: "27988887776" }, update: { name: "Cliente antes E2E", phone: "27988887776", address: null } });
-    await db.vehicle.create({ data: { id: flowVehicleId, brand: "Toyota", model: "Corolla Fluxo E2E", year: 2021, yearModel: 2021, km: 30000, price: 60000, fuel: "Flex", transmission: "Automático", chassis: "9BWZZZ377VT004251", renavam: "12345678901" } });
+    await db.vehicle.create({ data: { id: flowVehicleId, brand: "Toyota", model: "Corolla Fluxo E2E", year: 2021, yearModel: 2021, km: 30000, price: 60000, fuel: "Flex", transmission: "Automático", plate: "ABC1D23", chassis: "9BWZZZ377VT004251", renavam: "12345678901" } });
   });
   test.afterEach(async () => {
     await db.sale.deleteMany({ where: { vehicleId: flowVehicleId } });
@@ -332,10 +332,12 @@ test.describe("fluxo único de venda", () => {
       if (!withSignal) await page.getByRole("button", { name: /Houve sinal/ }).click();
       await expect(page.getByLabel("Valor do sinal", { exact: true })).toHaveCount(withSignal ? 1 : 0);
       await page.getByRole("button", { name: /Financiamento/ }).click();
-      await expect(page.getByLabel(/taxa|juros|valor da parcela/i)).toHaveCount(0);
+      await expect(page.getByLabel(/taxa|juros/i)).toHaveCount(0);
+      await page.getByLabel("Banco", { exact: true }).fill("Santander");
       await page.getByLabel("Entrada adicional").fill("10.000,00");
       await page.getByLabel("Valor financiado").fill(withSignal ? "45.000,00" : "50.000,00");
       await page.getByLabel("Número de parcelas").fill("24");
+      await page.getByLabel("Valor da parcela", { exact: true }).fill("2.250,00");
       await page.getByRole("button", { name: "Continuar" }).click();
       await page.locator("summary", { hasText: "Vendedor (opcional)" }).click();
       await page.getByLabel("Responsável comercial").fill("Vendedor E2E");
@@ -343,11 +345,11 @@ test.describe("fluxo único de venda", () => {
       await page.getByRole("button", { name: "Gerar contrato e registrar venda" }).click();
       await expect(page.getByRole("heading", { name: "Venda registrada" })).toBeVisible();
       const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
-      const snapshot = contract.snapshot as { total: number; signal?: { amount: number }; payments: { method: string; amount: number; downPayment?: number; installments?: number; installmentAmount?: number; rate?: number }[] };
+      const snapshot = contract.snapshot as { total: number; signal?: { amount: number }; payments: { method: string; amount: number; bank?: string; downPayment?: number; installments?: number; installmentAmount?: number; rate?: number }[] };
       expect(snapshot.total).toBe(60000);
       expect(snapshot.signal?.amount).toBe(withSignal ? 5000 : undefined);
       expect(snapshot.payments.filter((payment) => payment.method === "sinal")).toHaveLength(withSignal ? 1 : 0);
-      expect(snapshot.payments.find((payment) => payment.method === "financiamento")).toEqual({ method: "financiamento", amount: withSignal ? 45000 : 50000, downPayment: 10000, installments: 24 });
+      expect(snapshot.payments.find((payment) => payment.method === "financiamento")).toEqual({ method: "financiamento", amount: withSignal ? 45000 : 50000, bank: "Santander", downPayment: 10000, installments: 24, installmentAmount: 2250 });
       expect(await db.commercialDocument.count({ where: { vehicleId: flowVehicleId, kind: "recibo" } })).toBe(withSignal ? 1 : 0);
       expect(await db.financeSimulation.count({ where: { vehicleId: flowVehicleId } })).toBe(0);
     });
@@ -409,6 +411,8 @@ test.describe("fluxo único de venda", () => {
     await documents.getByLabel("Parcelas no cartão").fill("6");
     await documents.locator('input[name="legacyPaymentMethod"][value="financiamento"]').check();
     await documents.getByLabel("Valor · Financiamento").fill("20.000,00");
+    await documents.getByLabel("Banco do financiamento").fill("Santander");
+    await documents.getByLabel("Valor da parcela (R$)").fill("1.050,00");
     await documents.getByLabel("Parcelas do financiamento").fill("24");
     await documents.getByRole("button", { name: "Emitir contrato desta venda" }).click();
     await expect(documents.getByText(/Contrato nº/)).toBeVisible();
@@ -416,7 +420,7 @@ test.describe("fluxo único de venda", () => {
     const contract = await db.commercialDocument.findFirstOrThrow({ where: { vehicleId: flowVehicleId, kind: "contrato" } });
     expect(contract.snapshot).toMatchObject({ saleId: sale.id, signal: { amount: 5000, receiptId: String(receipt.number) }, reservationId: reservation.id, payments: [
       { method: "sinal", amount: 5000 }, { method: "pix", amount: 10000 },
-      { method: "financiamento", amount: 20000, installments: 24 },
+      { method: "financiamento", amount: 20000, bank: "Santander", installments: 24, installmentAmount: 1050 },
       { method: "troca", amount: 20000, tradeVehicle: "Fiat Palio 2015", tradePlate: "ODB4A12" },
       { method: "cartao", amount: 12000, installments: 6 },
     ] });

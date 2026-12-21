@@ -27,6 +27,23 @@ if [ -f "$ALLOWED_FILE" ]; then
   fi
 fi
 
+# Lista negra pura de status ("vendido") deixaria vazar veículos de status "repasse".
+# Barra `not: "vendido"` / `not:'vendido'` em qualquer espaçamento ou aspas (simples, duplas ou crase).
+# Use lista branca (PUBLIC_SITEMAP_VEHICLE_WHERE / PUBLIC_LISTING_VEHICLE_WHERE) ou PUBLIC_INTEREST_VEHICLE_WHERE.
+BLACKLIST_REGEX='not[[:space:]]*:[[:space:]]*["'"'"'`]vendido["'"'"'`]'
+while IFS= read -r file; do
+  [ -z "$file" ] && continue
+  case "$file" in
+    *.test.ts|*.test.tsx) continue ;;
+  esac
+  # Ignora linhas que sejam apenas comentário (// ou *).
+  matches=$(grep -En -- "$BLACKLIST_REGEX" "$file" | grep -Ev '^[[:digit:]]+:[[:space:]]*(//|/\*|\*)' || true)
+  [ -z "$matches" ] && continue
+  echo "ERRO: filtro de lista negra (not: \"vendido\") vaza veículos de repasse (encontrado em $file). Use lista branca ou helper de src/lib/repasse.ts."
+  printf '%s\n' "$matches"
+  erro=1
+done < <(grep -ERl --include='*.ts' --include='*.tsx' -- "$BLACKLIST_REGEX" src 2>/dev/null || true)
+
 if [ "$erro" -ne 0 ]; then
   echo "Falha em scripts/check-footguns.sh"
   exit 1

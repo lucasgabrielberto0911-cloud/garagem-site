@@ -9,6 +9,7 @@ import { summarizeStockCapital } from "@/lib/admin-dashboard";
 import { WEAK_ADMIN_PASSWORDS } from "@/lib/admin-security";
 import { summarizeStockAge } from "@/lib/admin-stock-age";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_SALE_WHERE, REPASSE_STATUS } from "@/lib/repasse";
 import { computeMonthlySalesGoal } from "@/lib/sales-goals";
 import { extrasTotal } from "@/lib/vehicle-ops";
 
@@ -106,7 +107,7 @@ async function loadDashboardData() {
       "monthSales",
       () =>
         prisma.sale.aggregate({
-          where: { saleDate: { gte: monthStart } },
+          where: { saleDate: { gte: monthStart }, ...NON_REPASSE_SALE_WHERE },
           _sum: { salePrice: true },
           _count: { _all: true },
         }),
@@ -120,9 +121,12 @@ async function loadDashboardData() {
         const rows = await prisma.$queryRaw<
           Array<{ key: string; revenue: number; count: number }>
         >`
-        SELECT to_char("saleDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS key,
-          SUM(round("salePrice"::numeric, 2))::double precision AS revenue, COUNT(*)::int AS count
-        FROM "Sale" WHERE "saleDate" >= ${start} GROUP BY 1`;
+        SELECT to_char(s."saleDate" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo', 'YYYY-MM') AS key,
+          SUM(round(s."salePrice"::numeric, 2))::double precision AS revenue, COUNT(*)::int AS count
+        FROM "Sale" s
+        JOIN "Vehicle" v ON v.id = s."vehicleId"
+        WHERE s."saleDate" >= ${start} AND v.status <> ${REPASSE_STATUS}
+        GROUP BY 1`;
         const months = Array.from({ length: 6 }, (_, i) => {
           const date = new Date(start);
           date.setUTCMonth(start.getUTCMonth() + i);

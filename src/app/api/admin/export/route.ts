@@ -2,17 +2,22 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { isRepasseVehicle } from "@/lib/repasse";
 import { csvDocument, csvMoney } from "@/lib/admin-csv";
 import { adminDate } from "@/lib/admin-date";
 import {
+  resolveAdminSalesWhere,
   parseSalesPeriod,
-  salesPeriodWhere,
   ADMIN_SALE_LIST_INCLUDE,
 } from "@/lib/admin-vehicles";
 import { expectedMargin, hasCostBasis } from "@/lib/vehicle-ops";
 import { leadSearchWhere } from "@/lib/admin-lead-search";
 import { isMissingColumnError } from "@/lib/prisma-errors";
-import { salesSearchWhere } from "@/lib/admin-sales-search";
+import {
+  parseSalesLowPriceFilter,
+  parseSalesPaymentFilter,
+  parseSalesSellerFilter,
+} from "@/lib/admin-sales-search";
 const headers = { "Cache-Control": "private, no-store" };
 export async function GET(request: Request) {
   if (!(await getSession()))
@@ -25,10 +30,16 @@ export async function GET(request: Request) {
     prisma.$transaction(
       async (tx) => {
         if (params.get("type") === "sales") {
-          const where = { AND: [
-            salesPeriodWhere(parseSalesPeriod(params.get("period"))),
-            salesSearchWhere(params.get("q")),
-          ] };
+          const where = await resolveAdminSalesWhere(
+            {
+              period: parseSalesPeriod(params.get("period")),
+              q: params.get("q"),
+              payment: parseSalesPaymentFilter(params.get("payment")),
+              seller: parseSalesSellerFilter(params.get("seller")),
+              lowPrice: parseSalesLowPriceFilter(params.get("lowPrice")),
+            },
+            tx,
+          );
           const count = await tx.sale.count({ where });
           if (count > 10000) throw new Error("LIMIT");
           const rows: unknown[][] = [
@@ -75,7 +86,11 @@ export async function GET(request: Request) {
                       ),
                     )
                   : "Base incompleta / N/A",
-                s.vehicle.historical ? "Histórica" : "Estoque",
+                isRepasseVehicle(s.vehicle)
+                  ? "Repasse"
+                  : s.vehicle.historical
+                    ? "Histórica"
+                    : "Estoque",
                 s.notes,
               ]);
           }

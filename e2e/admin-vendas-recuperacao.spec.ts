@@ -18,7 +18,7 @@ const test = base.extend<{ vehicle: { id: string; model: string } }>({
     } });
     const vehicle = await db.vehicle.create({ data: {
       brand: "Jeep", model: `Recuperação ${suffix}`, year: 2022, yearModel: 2023,
-      km: 20000, price: 80000, fuel: "Flex", transmission: "Automático", featured: true,
+      km: 20000, price: 80000, fuel: "Flex", transmission: "Automático", featured: true, plate: "ABC1D23",
       costs: { create: { kind: "mecanica", amount: 250, description: "Revisão de teste" } },
     } });
     try {

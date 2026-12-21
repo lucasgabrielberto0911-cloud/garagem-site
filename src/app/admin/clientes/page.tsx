@@ -7,6 +7,7 @@ import { AdminPageHeader, StatCard } from "@/components/admin/ui";
 import { getSession } from "@/lib/auth";
 import { formatCurrencyBRL } from "@/lib/format";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_SALE_WHERE } from "@/lib/repasse";
 import { ADMIN_CUSTOMERS_PAGE_SIZE } from "@/lib/admin-vehicles";
 
 export const dynamic = "force-dynamic";
@@ -34,8 +35,8 @@ export default async function ClientesPage({
       listAdminCustomers({ where, skip: (page - 1) * pageSize, take: pageSize }),
       prisma.customer.count({ where }),
       filtered ? prisma.customer.count() : Promise.resolve(0),
-      prisma.customer.count({ where: { sales: { some: {} } } }),
-      prisma.sale.aggregate({ _sum: { salePrice: true } }),
+      prisma.customer.count({ where: { sales: { some: NON_REPASSE_SALE_WHERE } } }),
+      prisma.sale.aggregate({ where: NON_REPASSE_SALE_WHERE, _sum: { salePrice: true } }),
     ]);
 
   const saleGroups =
@@ -45,6 +46,7 @@ export default async function ClientesPage({
           by: ["customerId"],
           where: {
             customerId: { in: customers.map((customer) => customer.id) },
+            ...NON_REPASSE_SALE_WHERE,
           },
           _sum: { salePrice: true },
           _max: { saleDate: true },

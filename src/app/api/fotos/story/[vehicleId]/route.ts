@@ -5,6 +5,7 @@ import {
   vehiclePhotoStoragePath,
 } from "@/lib/photo-archive-download";
 import { prisma } from "@/lib/prisma";
+import { NON_REPASSE_PUBLIC_VEHICLE_WHERE } from "@/lib/public-stock";
 import { isPublicPhotoSource } from "@/lib/public-photo-source";
 import { extractVehicleIdFromParam } from "@/lib/vehicle-slug";
 
@@ -42,11 +43,11 @@ export async function GET(
   }
 
   const vehicle = await prisma.vehicle.findFirst({
-    where: { id: vehicleId, historical: false },
+    where: { id: vehicleId, ...NON_REPASSE_PUBLIC_VEHICLE_WHERE },
     select: {
       photos: {
         orderBy: { order: "asc" },
-        select: { url: true },
+        select: { id: true, url: true, thumbnailUrl: true },
       },
     },
   });
@@ -58,7 +59,15 @@ export async function GET(
     );
   }
 
-  const requestedUrl = new URL(request.url).searchParams.get("url")?.trim() ?? "";
+  const searchParams = new URL(request.url).searchParams;
+  if (searchParams.get("list") === "1") {
+    return NextResponse.json(
+      { photos: vehicle.photos },
+      { status: 200, headers: noStoreHeaders },
+    );
+  }
+
+  const requestedUrl = searchParams.get("url")?.trim() ?? "";
   let targetUrl = "";
 
   if (requestedUrl) {
