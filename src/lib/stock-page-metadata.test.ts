@@ -207,6 +207,93 @@ test("metadata de /estoque não usa foto de vendido, reservado, aguardando entre
   assert.equal(mixedTwitter[0].url, "https://cdn.example/disponivel-real.webp");
 });
 
+test("landing de cidade usa a capa HTTPS do disponível sem atribuir o veículo à cidade", () => {
+  const metadata = buildStockPageMetadata({
+    title: "Seminovos em Colatina | Garagem",
+    description: "Seleção do estoque da Garagem para clientes de Colatina e região.",
+    path: "/seminovos/colatina",
+    vehicles: [
+      vehicle([{ url: "https://cdn.example/vendido-cidade.jpg" }], {
+        id: "vendido-cidade",
+        status: "vendido",
+      }),
+      vehicle([{ url: "https://cdn.example/reservado-cidade.jpg" }], {
+        id: "reservado-cidade",
+        status: "reservado",
+      }),
+      vehicle([{ url: "https://cdn.example/argo-cidade.webp" }], {
+        id: "disponivel-cidade",
+        brand: "Fiat",
+        model: "Argo",
+        version: "Drive 1.0",
+        yearModel: 2023,
+      }),
+    ],
+  });
+
+  assert.equal(metadata.alternates?.canonical, "/seminovos/colatina");
+  assert.equal(
+    metadata.openGraph?.url,
+    "https://www.suagaragem.net/seminovos/colatina",
+  );
+  const ogImages = metadata.openGraph?.images as Array<{
+    url: string;
+    alt: string;
+  }>;
+  const twitterImages = metadata.twitter?.images as Array<{
+    url: string;
+    alt: string;
+  }>;
+  assert.equal(ogImages[0].url, "https://cdn.example/argo-cidade.webp");
+  assert.equal(twitterImages[0].url, "https://cdn.example/argo-cidade.webp");
+  assert.match(ogImages[0].alt, /Fiat Argo/);
+  assert.match(twitterImages[0].alt, /Fiat Argo/);
+  assert.doesNotMatch(ogImages[0].alt, /Colatina|em Colatina/i);
+  assert.doesNotMatch(twitterImages[0].alt, /Colatina|em Colatina/i);
+  assert.doesNotMatch(
+    JSON.stringify([metadata.openGraph?.images, metadata.twitter?.images]),
+    /vendido-cidade|reservado-cidade/,
+  );
+});
+
+test("landing de cidade sem foto válida mantém o fallback genérico /og.png", () => {
+  const metadata = buildStockPageMetadata({
+    title: "Seminovos em Serra | Garagem",
+    description: "Seleção do estoque da Garagem para clientes de Serra e região.",
+    path: "/seminovos/serra",
+    vehicles: [
+      vehicle([], { id: "cidade-sem-foto" }),
+      vehicle([{ url: "/branding/placeholder-car.png" }], {
+        id: "cidade-placeholder",
+      }),
+      vehicle([{ url: "javascript:alert(1)" }], {
+        id: "cidade-url-invalida",
+      }),
+    ],
+  });
+
+  assert.equal(metadata.alternates?.canonical, "/seminovos/serra");
+  const ogImages = metadata.openGraph?.images as Array<{
+    url: string;
+    alt: string;
+  }>;
+  assert.equal(ogImages[0].url, "/og.png");
+  assert.equal(ogImages[0].alt, `${site.name} — seminovos no ${site.state}`);
+  assert.doesNotMatch(ogImages[0].alt, /Serra|em Serra/i);
+  assert.deepEqual(metadata.twitter?.images, ["/og.png"]);
+});
+
+test("landing de cidade reutiliza a vitrine cacheada na metadata e mantém ISR", () => {
+  const cityPage = readSrc("app/(site)/seminovos/[cidade]/page.tsx");
+
+  assert.match(cityPage, /export const revalidate = 3600;/);
+  assert.match(cityPage, /export async function generateMetadata\(/);
+  assert.match(cityPage, /const vehicles = await getCityShowcaseVehicles\(\);/);
+  assert.match(cityPage, /buildStockPageMetadata\(\{/);
+  assert.match(cityPage, /path: `\/seminovos\/\$\{city\.slug\}`/);
+  assert.doesNotMatch(cityPage, /buildPageMetadata/);
+});
+
 test("página /estoque mantém ISR, reaproveita getStockPage via cache e preserva /og.png na home", () => {
   const estoquePage = readSrc("app/(catalog)/estoque/page.tsx");
   const homePage = readSrc("app/(catalog)/page.tsx");

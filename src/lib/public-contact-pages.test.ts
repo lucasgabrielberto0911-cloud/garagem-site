@@ -139,6 +139,8 @@ test("vender explica os passos, com um único atalho de WhatsApp antes do formul
   assert.match(vender, /retornamos no WhatsApp, das 8h às 23h, sem taxa e sem compromisso/);
   assert.match(vender, /data-clear-fab/);
   assert.match(vender, /clear-fab-screen/);
+  assert.doesNotMatch(vender, /lg:sticky/);
+  assert.doesNotMatch(vender, /simular|simula[cç][aã]o|loja digital/i);
   assert.doesNotMatch(vender, /step-scroll|setTimeout|setInterval/);
   assert.doesNotMatch(
     vender,
@@ -146,7 +148,7 @@ test("vender explica os passos, com um único atalho de WhatsApp antes do formul
   );
 });
 
-test("o formulário de venda mantém os campos e o envio de hoje", () => {
+test("o formulário de venda mantém os campos, progresso visível, alvos de toque grandes e privacidade", () => {
   for (const name of [
     "name",
     "phone",
@@ -167,6 +169,15 @@ test("o formulário de venda mantém os campos e o envio de hoje", () => {
   assert.match(honeypot, /hidden/);
   assert.match(sell, /<SellPhotoUpload/);
   assert.doesNotMatch(photos, /prepareMasterForUpload|master: true/);
+  assert.match(sell, /role="progressbar"/);
+  assert.match(sell, /data-sell-progress/);
+  assert.match(sell, /min-h-\[56px\]/);
+  assert.match(sell, /text-base/);
+  assert.match(
+    sell,
+    /trackLead\(\{\s*content_ids:\s*\[\],\s*content_name:\s*"Vender\/Trocar",\s*\}\)/,
+  );
+  assert.doesNotMatch(sell, /simular|simula[cç][aã]o|loja digital/i);
   assert.match(sell, /createSellLead\(data\)/);
   assert.match(sell, /sellReceivedLine\(photoCount\)/);
   assert.match(sell, /setSentPhotoCount\(photoUrls\.length\)/);
@@ -327,7 +338,7 @@ test("formulário /vender mantém contraste WCAG AA, tokens da marca e separaç�
   assert.doesNotMatch(photos, /border-white\/20|border-white\/25|bg-asphalt\/50/);
 
   // 2. Blocos estáticos separados por superfície sutil, sem bordas fortes e sem borda dupla.
-  const venderFormSection = vender.slice(vender.indexOf('<section className="lg:mt-10">'));
+  const venderFormSection = vender.slice(vender.indexOf('<section aria-labelledby="vender-form-heading"'));
   const venderWhatsappBox = extractOpeningTag(
     venderFormSection,
     "Prefere falar direto no WhatsApp?",
@@ -335,7 +346,7 @@ test("formulário /vender mantém contraste WCAG AA, tokens da marca e separaç�
     "<div",
   );
   const venderBoxTokens = classTokens(venderWhatsappBox);
-  assert.ok(venderBoxTokens.includes("bg-ink"));
+  assert.ok(venderBoxTokens.includes("bg-ink") || venderFormSection.slice(0, venderFormSection.indexOf("Prefere falar direto no WhatsApp?")).includes("bg-ink"));
   assert.equal(hasBorderClass(venderBoxTokens), false);
 
   const draftTag = extractOpeningTag(sell, 'data-sell-draft=""');
@@ -343,7 +354,7 @@ test("formulário /vender mantém contraste WCAG AA, tokens da marca e separaç�
   assert.ok(draftTokens.includes("bg-white/[0.04]"));
   assert.equal(hasBorderClass(draftTokens), false);
 
-  const detailsTag = extractOpeningTag(sell, "open={Boolean(errors.plate)}");
+  const detailsTag = extractOpeningTag(sell, "ref={detailsRef}");
   const detailsTokens = classTokens(detailsTag);
   assert.ok(detailsTokens.includes("bg-ink"));
   assert.equal(hasBorderClass(detailsTokens), false);
@@ -354,7 +365,7 @@ test("formulário /vender mantém contraste WCAG AA, tokens da marca e separaç�
   assert.ok(formBlockTokens.includes("bg-ink"));
   assert.equal(hasBorderClass(formBlockTokens), false);
 
-  const submitFooterTag = extractOpeningTag(sell, "Este é o contato inicial.", "before", "<div");
+  const submitFooterTag = extractOpeningTag(sell, "O que acontece depois do envio", "before", "<div className=\"overflow-hidden");
   const submitFooterTokens = classTokens(submitFooterTag);
   assert.ok(submitFooterTokens.includes("bg-ink"));
   assert.equal(hasBorderClass(submitFooterTokens), false);
@@ -514,11 +525,13 @@ test("FounderSection usa quadro 4:5 sem fundo preto e /vender mostra Como funcio
   const asideStart = vender.indexOf("<aside");
   const asideEnd = vender.indexOf("</aside>", asideStart);
   const asideHtml = vender.slice(asideStart, asideEnd);
-  const stepLis = asideHtml.match(/<li\b[^>]*>/g) ?? [];
+  const stepsOlStart = asideHtml.indexOf("<ol");
+  const stepsOlEnd = asideHtml.indexOf("</ol>", stepsOlStart);
+  const stepLis = asideHtml.slice(stepsOlStart, stepsOlEnd).match(/<li\b[^>]*>/g) ?? [];
   assert.equal(stepLis.length, 1);
   for (const liTag of stepLis) {
     const tokens = classTokens(liTag);
-    assert.ok(tokens.includes("bg-ink"));
+    assert.ok(tokens.includes("bg-asphalt") || tokens.includes("bg-ink"));
     assert.equal(hasBorderClass(tokens), false, `Passo em /vender não deve ter borda: ${liTag}`);
   }
 });

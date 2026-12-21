@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { canonicalSlugRedirect, stockLandingLinks, stockLandingSlug, stockLandingCopy } from "./stock-landings";
+import { canonicalSlugRedirect, stockBrandShortcutLinks, stockLandingLinks, stockLandingSlug, stockLandingCopy } from "./stock-landings";
 test("landings deduplicam caixa e acentos sem misturar marcas", () => {
   const links = stockLandingLinks([{ brand: "Honda", model: "Civic" }, { brand: "HONDA", model: "CIVIC" }, { brand: "Toyota", model: "Civic" }, { brand: "", model: "" }]);
   assert.equal(links.length, 4);
@@ -48,4 +48,14 @@ test("canonicalSlugRedirect identifica URLs com maiúsculas e devolve o caminho 
   assert.equal(canonicalSlugRedirect("modelo", "civic"), null);
   assert.equal(canonicalSlugRedirect("seminovos", "Linhares"), "/seminovos/linhares");
   assert.equal(canonicalSlugRedirect("seminovos", "linhares"), null);
+});
+
+test("atalhos de marca unificam grafia e apontam para landings ISR", () => {
+  const links = stockBrandShortcutLinks(["honda", "Honda", "VW", "", "Toyota"]);
+  assert.deepEqual(
+    links.map((row) => row.href),
+    ["/marca/honda", "/marca/toyota", "/marca/volkswagen"],
+  );
+  assert.equal(links.find((row) => row.href === "/marca/volkswagen")?.label, "Volkswagen");
+  assert.deepEqual(stockBrandShortcutLinks([]), []);
 });
