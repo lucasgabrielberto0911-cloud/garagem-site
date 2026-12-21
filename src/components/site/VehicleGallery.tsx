@@ -8,6 +8,7 @@ import { isValidLqipDataUri } from "@/lib/photo-lqip-cache";
 import {
   GALLERY_HERO_SIZES,
   galleryLcpSrc,
+  galleryMobileLcpSrcSet,
   galleryPreviewSrc,
   galleryPreviewSrcSet,
   galleryThumbSrc,
@@ -327,6 +328,7 @@ export function VehicleGallery({
                         fill
                         sizes={GALLERY_HERO_SIZES}
                         srcSet={slideSrcSet}
+                        mobileSrcSet={index === 0 ? galleryMobileLcpSrcSet(photo) : undefined}
                         recoverable
                         priority={index === 0}
                         eager

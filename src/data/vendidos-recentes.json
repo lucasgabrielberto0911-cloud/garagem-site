@@ -1,0 +1,1054 @@
+{
+ "videoKeyPrefix": "vendidos-recentes/videos/",
+ "videosLive": false,
+ "items": [
+  {
+   "id": "2026-12-voyage-branco",
+   "month": "2026-12",
+   "brand": "Volkswagen",
+   "model": "Voyage",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-12-voyage-branco",
+    "lqip": "data:image/webp;base64,UklGRpQAAABXRUJQVlA4IIgAAACwAwCdASoQABUAPu1iqU2ppaQiMAgBMB2JYwAAXE1J8f7PmTJ4AAD+3/RFXHFe4r9uJirJuzph1WPuVwIEB2yPx0LfGzY+ZV7Hz0qRL3tCYwunjBbiOB7PP2hbjIo27N+cE3PJ3sSF8Gh0x4KZfS28TXUBO+LKhFExtKv0xzPlhxpSzrjEAAAA"
+   },
+   "video": {
+    "file": "2026-12-voyage-branco.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 37.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-12-voyage-branco",
+     "lqip": "data:image/webp;base64,UklGRu4AAABXRUJQVlA4IOIAAADwBACdASoQABwAPu1iqk2ppaQiMAgBMB2JbAC/OdwLfrb9XpsVGoWQ9otbQnXVDQAA/tDVY3PM+liXkg1+cpiQnEXvsDlNe8GW4PtITEPgeQXzuAxVR8vdaj/5kNvzR4yE/0s+gABG/p2NfNE5TuO3qqQ9y5CmSDGFC6y67sRTLTe7WPeTI6uBWArVj+/W6dECm/+QyoR9CDy3H6cLnVjKc6X4484NUiukfhJe3pc/YR6wEkjoy+gBNlEc4V7337G+ZK0Lrs5fDYtgKgwI+eq3GqrJF4RkALT85qcab1RvOAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-12-fox-msi-branco",
+   "month": "2026-12",
+   "brand": "Volkswagen",
+   "model": "Fox MSI",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-12-fox-msi-branco.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 22.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-12-fox-msi-branco",
+     "lqip": "data:image/webp;base64,UklGRtYAAABXRUJQVlA4IMoAAACwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JaADE3agR/Asip36Hjnn4pMlpgyrAAP70Ml/0fEZCovyax8CArZIgGbl5QATqP9TiPZ7lEfpqfzRswz+RrUju9i72yNwOoHIsUsRj27akpO9FybtU+nGwR8StOvthCvav/amvytPeLt/5wRKGXO3Dno1DbRfSWMC3tV++Xair79bSmYEcfHt6W5yPDV1fl4S5UdJwQvqxvvP/YWn0HlKD7NEbCXQZ1dvLYd46R+9Sn4AA"
+    }
+   }
+  },
+  {
+   "id": "2026-12-hb20x-prata-2014",
+   "month": "2026-12",
+   "brand": "Hyundai",
+   "model": "HB20X",
+   "year": "2014",
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 900,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     900
+    ],
+    "base": "/vendidos-recentes/2026-12-hb20x-prata-2014",
+    "lqip": "data:image/webp;base64,UklGRtIAAABXRUJQVlA4IMYAAACQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JbAAD5DnF1TW5AlXB2kqgBimTbCAA/e/MSZvH+hcMBl77azafhVvixg6Ce1PxyXSsADbeJOM46zZR7zwF0flEcywNlgdmebZYffSIE82+17QHE6vp8I1QbBvh5Sp7YO050gZDoJMGTTnK+e69GVUJO605gwoTF3Gca3AKjw7ATj/+Yrj6t30/+XyrOKGI5doQ8JhQ5DFH/JZdUy0348/yP9cUdxiLsATL29AAAAA="
+   },
+   "video": {
+    "file": "2026-12-hb20x-prata-2014.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 29.1,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-12-hb20x-prata-2014",
+     "lqip": "data:image/webp;base64,UklGRvAAAABXRUJQVlA4IOQAAAAQBQCdASoQABwAPu1kqk4ppaQiMAgBMB2JbAC7MoMkf+gat1CPwn4wRylhtY+t6Th4AP7sPHVmOZwgDhv7QcH9srnK6gU9mImWWaQs7wetLxMSnkReaOtIKqUs3r1f3lvJdyodUYy8Y1W8bxXRSrlMppTQEVUPbSJS3Bs/KgnR1Goq03cExWI7UXkZO3PztjXT3Wrs8Xmu9OKiNAEt23q9NSNu9suUgiNjlIJ/Lt4bR+/b+lM05dMIKDyM0fRFRamG+B2Z8WFEFInwD7/2z/I/1xEZNhuPlFRf//dYis/20Wv4AAA="
+    }
+   }
+  },
+  {
+   "id": "2026-12-fastback-saiu-do-aluguel",
+   "month": "2026-12",
+   "brand": "Fiat",
+   "model": "Fastback",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-12-fastback-saiu-do-aluguel.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 46.6,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-12-fastback-saiu-do-aluguel",
+     "lqip": "data:image/webp;base64,UklGRpwAAABXRUJQVlA4IJAAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZQC+SCBrsI3wmRkscOpm+2AAAP68c1kzf6CoYV8oYWdqyJs2R5WoAEmeSD37T2l4ORUQlkkdKbG6hDwFKzO+CfrhK0oNTu3gFCcxri49pgXGo26g6rqSDBx6GgV9zCGzgVhuvleO5zhrt9qFgaPf6CzR68AgAAA="
+    }
+   }
+  },
+  {
+   "id": "2026-11-corolla-2013",
+   "month": "2026-11",
+   "brand": "Toyota",
+   "model": "Corolla",
+   "year": "2013",
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-corolla-2013",
+    "lqip": "data:image/webp;base64,UklGRnYAAABXRUJQVlA4IGoAAADwAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JZwAAXEfgIYhG2vEaWRlkAPx4V1i+t7ukMgfH4AyR+ljoao4YbKA33A2p93TuF1uBidM7NPfHeh/e2N2Xzp5zPxY7lVLb83/k9Wkt8dPGoQAA"
+   },
+   "video": {
+    "file": "2026-11-corolla-2013.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 64.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-corolla-2013",
+     "lqip": "data:image/webp;base64,UklGRrwAAABXRUJQVlA4ILAAAAAwBACdASoQABwAPu1kq04ppaQiMAgBMB2JQBdkDgBmR+0gvgZeUW5yWmAA/uxNJ8cIbdSkxCcnyG2fEohg70sPvfUZv9IMv4qRZPWsEC9f7DobUPhB8Uzw6H3B+pg0/i7pMt4zivA4Waqn3DeDoOz0d7Ss+20WHNlmqvXs4z3LE2IGnet4SnV+KG3+eVZIqABzM0bXh2TMhGGIg+Y/lteutG8/PgWLEX05+4/FfRwAAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-11-hb20-branco-premium",
+   "month": "2026-11",
+   "brand": "Hyundai",
+   "model": "HB20",
+   "year": null,
+   "color": "branco",
+   "city": "João Neiva",
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-hb20-branco-premium",
+    "lqip": "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JYwCsAYwmgeXeSMjQNcfYAAD7muIyZQNWWtzPFqBh7Fwp21sXlFelUCBrCFMA09uu2cL7fzPLFN5r0ixmLLKF3uTQNRMUHg8QZn3hyz5TBmCa+oJX66tEdRU/unY4HF9ijl+VmjW8XzyIE8Ok0/2Y+xJxqfSUgsqKeWSx9xvED6BfcnWG1N4B5CY09u0fiAAAAA=="
+   },
+   "video": {
+    "file": "2026-11-hb20-branco-premium.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 43.9,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-hb20-branco-premium",
+     "lqip": "data:image/webp;base64,UklGRvAAAABXRUJQVlA4IOQAAAAwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JQBOgMWgb4yYzrWzpCueF8AAA/u7ZpCwRWHgFcPnF7u8/qFCXY6/l8sSPYFtgMtOZBfV5eRfzUoBUVp+NjqLY1qQ1vRv01QJWQQtXtuYnZWb8PF5d7FywdXvgblCQNPOe+z7oDlyq/S82rMs9dAxwoc9dQbdWb8PSwxDwjhSlma/aScHamGMwamGknjW+SAL8wt+ekrdm2fy/3bRtndrKEO772kh5QX1IhVO6yj4UpnDcGMS0BiHriQfDGCnjMj+51IE/agTqh1QAAAA="
+    }
+   }
+  },
+  {
+   "id": "2026-11-hb20s-cinza-2019",
+   "month": "2026-11",
+   "brand": "Hyundai",
+   "model": "HB20S",
+   "year": "2019",
+   "color": "cinza",
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-11-hb20s-cinza-2019.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 37.4,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-hb20s-cinza-2019",
+     "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAACQAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JZwAANbSqqiLeWfAAAPpyg7W1IEEAkbPcg7647HnPUYolx2W/G+184LMagp+yqPCuWVvYH2h7MHl5Fsyxvv950UMpX4Jw1JtFS5WBnNH1htFgYeDmUy6YPNplJtK/CcRsTDZDA+cMEljeIGGX+3OsWa2WT3U3ZNNsxkX1gAA="
+    }
+   }
+  },
+  {
+   "id": "2026-11-kwid-prata-2022",
+   "month": "2026-11",
+   "brand": "Renault",
+   "model": "Kwid",
+   "year": "2022",
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-11-kwid-prata-2022.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 35.0,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-kwid-prata-2022",
+     "lqip": "data:image/webp;base64,UklGRsAAAABXRUJQVlA4ILQAAACQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYgCsBagBl5G2eQzlLynaYNou+KAA/uwBd9dNuuHTqdkOu1XAnKFyYpES5BGf4EiIikvA8UHMdd0s9MGaqP53PsmYt5XPxKF5219DjilInAs/yHqRBiizjIy/FbWXp+cBMR7KHlRWTYBSA88nlU22VaQAYAHobxyv6q+QCSxGHZBqVPjKGRlKQ0Tru9RmhAtQAingt5ym9SH1gAA="
+    }
+   }
+  },
+  {
+   "id": "2026-11-onix-plus",
+   "month": "2026-11",
+   "brand": "Chevrolet",
+   "model": "Onix Plus",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-11-onix-plus.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 40.9,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-onix-plus",
+     "lqip": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAAAwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZACdACHc/ZBKOq/AA+CdaAAA/r7oDuLEvv99PYCLfobLOa5aDvrArWekhX8v6LEnhkZg9bWN/rXT/4qWgMxVu8F73kxPej6x/troMTEytTYcFUhe4x9+UCFlH2K9navvkxx7I6Y55tCg4b/1pihhLZ8R0DmYuwAAAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-11-uno",
+   "month": "2026-11",
+   "brand": "Fiat",
+   "model": "Uno",
+   "year": null,
+   "color": "branco",
+   "city": "Aracruz",
+   "art": false,
+   "photo": {
+    "width": 1080,
+    "height": 1440,
+    "widths": [
+     400,
+     800,
+     1080
+    ],
+    "base": "/vendidos-recentes/2026-11-uno",
+    "lqip": "data:image/webp;base64,UklGRnYAAABXRUJQVlA4IGoAAADwAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JZwDImCBjpg99U6v6oHwAAP7qlYCYgOYEQSVlYjYHnwPwTJes7gL0ggiJzOXmxBLzlseCAL1kQdu9yfnSiO6Gt273j1vnr8/FJhEYMpoJvgAA"
+   },
+   "video": {
+    "file": "2026-11-uno.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 36.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-uno",
+     "lqip": "data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAACQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYwAFEB7kzyZLEOEgJrhHmu0IgAAA8plL9zTH95hrZzj/5k7iaPjVHIDAJuwf440/Wup9lpJ9qgnXG29Xpf14DpbENd7/4BlhFBhjV1hH9zWLfJDqMy/6CEJUWz+85ub3jHfmmi6Y3vuH/I2FR59Xnj766n4ZnfXP0Vwnt507o9cxlI4AAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-11-ford-ka-2018",
+   "month": "2026-11",
+   "brand": "Ford",
+   "model": "Ka",
+   "year": "2018",
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-ford-ka-2018",
+    "lqip": "data:image/webp;base64,UklGRooAAABXRUJQVlA4IH4AAABwBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQDCgYwm7L0MezIX1wl9Oae+4AD+qdNZgaLH2st+DgHVeYHKdZW59PnhyGHT4DsBmgV2YSpmMTayJ0XtOsWTXL9CdGUAxpqp08Xj6VjzHGu8FE3tn6Dk2+ksO0owHEV6QBigAAA="
+   },
+   "video": {
+    "file": "2026-11-ford-ka-2018.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 47.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-ford-ka-2018",
+     "lqip": "data:image/webp;base64,UklGRs4AAABXRUJQVlA4IMIAAABwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYwDImYvM7f/M7VBJsu1Dr7fzgAD8j3OkxR3Zx1a74vTW3fzHnQxp/rIJRquUU8Uf8XJyKDPjM6/iPDNKu973lBgPy/qMw356Nzl3USUAIf+2V6/k6qOBH52zextbfTufw/xFrgRKjolo2VibgE4rgetgOP34FNwA4ADR6EtAaLtObIpH9kdwjbgvjmjDUw+xsi0BBvLTouXsZTl9St/ReDT/+V3OiQgAAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-11-ecosport-branca",
+   "month": "2026-11",
+   "brand": "Ford",
+   "model": "EcoSport",
+   "year": null,
+   "color": "branca",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 2268,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-ecosport-branca",
+    "lqip": "data:image/webp;base64,UklGRsoAAABXRUJQVlA4IL4AAACQBACdASoQABwAPu1iqU2ppaQiMAgBMB2JZgDCgdwLfXbKZ/b5pqfo1mmY45IA/vD09e7wbDg5w2NThZuOHo3e4i1NRsui0PmCdjKA+NWbqfbGRAtgIZxO+DqfNGazeEgBSjoUiu6KavJe1OYCb54+uaZp0KqFef+s9AShn9QdC5Gn9vu0Jj2R++0lqqfDzR4ShMtf0dttg9pUkDdfP7562yGd90w02wpuKzEw6c8iHWmbraZU9SbIjwPvYAAA"
+   },
+   "video": {
+    "file": "2026-11-ecosport-branca.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 38.8,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-ecosport-branca",
+     "lqip": "data:image/webp;base64,UklGRq4AAABXRUJQVlA4IKIAAADwAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JQBOgBEP0q429AKJCpftAAP7Qp/QGAApU5H0HHMIYhYs5bOnN4a7b1i3QqpczFXkjc3/Bw1ZmaMD0VlpW0ZX9d8U83W5+rUZwR66DBnYmCBr+iJs99rIic9iyu5zQBFY5p75Nnup0s+J7NjcOYgRzjJB+gVoHg5nkJu6EG0w5GS5NPlWpY6HugAA="
+    }
+   }
+  },
+  {
+   "id": "2026-11-kicks-2024",
+   "month": "2026-11",
+   "brand": "Nissan",
+   "model": "Kicks",
+   "year": "2024",
+   "color": "cinza",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-kicks-2024",
+    "lqip": "data:image/webp;base64,UklGRpoAAABXRUJQVlA4II4AAABQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JQBOmUA7gAiOMJg08vitab4UAAP7TUph3DIrI3TvJe4HIWE0nWlWi8AwpOSCQTxVmdV4skcWmaiZZWuQXrFnF9vgTSyoFJX8/3V2SRxnQfjLb+/9rQy1308lLQJ5skGQ5WUbLP5p08j8OD2PJq74nv10xreAA"
+   },
+   "video": {
+    "file": "2026-11-kicks-2024.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 26.2,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-kicks-2024",
+     "lqip": "data:image/webp;base64,UklGRrgAAABXRUJQVlA4IKwAAACwBACdASoQABwAPu1iqU2ppaQiMAgBMB2JYwC2ydwLg7ZKPoea7W2zBl4CC6AAAP6YJNOvTdk9rB4PEFeyoky9+5drRB2sz7zKCUrRSY77r2Dfad5bheIprhNuddCPns9Etg9pWo50bBBtdkwuxp+7QGhqa28qMH/OhAIYpPZkt5e/P+OichmCoF6bDvq0Xbkh7RvP5/x2R7N90x+6MoKuAmIf4DvcpjScyAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-11-i30-preto",
+   "month": "2026-11",
+   "brand": "Hyundai",
+   "model": "i30",
+   "year": null,
+   "color": "preto",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-11-i30-preto",
+    "lqip": "data:image/webp;base64,UklGRqQAAABXRUJQVlA4IJgAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JbACdAYv+x7/jGvtclZDd4AD8wEX4n24+UUpfUl2j5TehHW0CEKKd7Tb85IWvfGisnIIcht1swtpix2Fj2hlo7p+Oz3E8YU/NrHXkv60Kw2PsvlFz9kxX5Oct2A+KGYZLi9jZAcDBiSTEhWboes/sszMA1YbyxKsnXoVDRMAAAA=="
+   },
+   "video": {
+    "file": "2026-11-i30-preto.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 21.6,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-i30-preto",
+     "lqip": "data:image/webp;base64,UklGRrgAAABXRUJQVlA4IKwAAACwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZACdIDa4AB6vMF2bxsQ5wYgF7d4AAP7kFu1HIKwCbf/mQc9tcVeGF9QRbJIxANlwkCuwO6P9Rr6qlfN2kEkdm7KUFQH+W2wyS1RR1qx0ltbn87xf09TZqwnybGK01unWBrZRHOHvXvlsf13F8M2kKCGb1h68ZyqoTBnE8FdC10mGtqpfQrCvwVH02bzKHR822IAA"
+    }
+   }
+  },
+  {
+   "id": "2026-11-city-2018",
+   "month": "2026-11",
+   "brand": "Honda",
+   "model": "City",
+   "year": "2018",
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 900,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     900
+    ],
+    "base": "/vendidos-recentes/2026-11-city-2018",
+    "lqip": "data:image/webp;base64,UklGRroAAABXRUJQVlA4IK4AAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JbACw7YtCtTco99i09NCX5T5AAP52JyIhEDgba1COGlgm/nqIjHl/7w73M5D0ZwovcRjF+YP8agxM/Dw//0Nxf705+aCSD/Yq4nFONsU4P/+cS/+gWGRPW63sP/xaH9GCw0FbTa+fDqnTzj/2qT6qgXUh+fZkp7gkv6c5ZRl1Rbvw2FQoXBTXMzwXOGHpbsfR72qAAAA="
+   },
+   "video": {
+    "file": "2026-11-city-2018.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 21.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-city-2018",
+     "lqip": "data:image/webp;base64,UklGRs4AAABXRUJQVlA4IMIAAACwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JQAHOBuAuBNv1Zkrhu5nxP07uGA7AAP7ukv5uqCeknZ9Q2OiGHG3txEh+Fg5xtiuVej+YuwQWiF5Orfz/RmjD0zzjkNTxBbz1U5l6MROLNgalX3KJNTlgmPcA9xCP9VAMjIZRGnftBy7g8UPpfLulJdA8LwCiTgJsj0ajmI4j1dwSrdQYc8s9aNpONI/TP/V5eXYJGeuU0rx4rFEi5uh6xxdQY8lheQAAAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-11-city-2014",
+   "month": "2026-11",
+   "brand": "Honda",
+   "model": "City",
+   "year": "2014",
+   "color": "cinza",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1080,
+    "height": 1440,
+    "widths": [
+     400,
+     800,
+     1080
+    ],
+    "base": "/vendidos-recentes/2026-11-city-2014",
+    "lqip": "data:image/webp;base64,UklGRnwAAABXRUJQVlA4IHAAAABQAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JQAAKPmgLmgR4AAD90mGGN31nKeMJunPHHlltyOeBjZF5RB4KX25u5w5wjvzGUwdPNDfmZ+Jm69Y16YwPq7/BK/ftNtCmU7z/ob50Q+p0rTCnHcBik9gA"
+   },
+   "video": {
+    "file": "2026-11-city-2014.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 22.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-11-city-2014",
+     "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAADwAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JQBOgBDqMvyBHcpXtW8HwAP7NXKUbjGcS1SNBSgDBNPaKPw8UUwpW3dcjMGy6nmsEzjSjUrVEsaTqyE9ETT2rajiFeWp+7+sfVyJArjHcbsw1RgN3Kw9Y8Z4obXkF4EnGkPFbOa3bhlSnFZmv/6N0EkV7GVBtNON9pGqvgAA="
+    }
+   }
+  },
+  {
+   "id": "2026-10-fastback",
+   "month": "2026-10",
+   "brand": "Fiat",
+   "model": "Fastback",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 2268,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-fastback",
+    "lqip": "data:image/webp;base64,UklGRpwAAABXRUJQVlA4IJAAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZQDCgBnuCU59HqllFd2gkSAAAP7e53RUZw8lIJs5NrT60LzBYjAF8u+6qDsoLyqpUpcvSRznu590e6IS0DXs71+CLRi0Y4vYD4Mxrr9a/mxinvZtCVsWxRIoN0Tv+i2jPhy2h6UY7sjacYNy6LSO/pNGlEXlYAA="
+   },
+   "video": {
+    "file": "2026-10-fastback.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 43.8,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-fastback",
+     "lqip": "data:image/webp;base64,UklGRnAAAABXRUJQVlA4IGQAAADwAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JZwAAWQvzc6wg64a2ytAAAP4iLy4OlVyr4PzcGnOAxpdpNaveGGWZqMbrUWPxLfZA0FKBI1f8R4lmmBJf5451qASU/QFTpLAiwIAA"
+    }
+   }
+  },
+  {
+   "id": "2026-10-lancer",
+   "month": "2026-10",
+   "brand": "Mitsubishi",
+   "model": "Lancer",
+   "year": null,
+   "color": null,
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1080,
+    "height": 1440,
+    "widths": [
+     400,
+     800,
+     1080
+    ],
+    "base": "/vendidos-recentes/2026-10-lancer",
+    "lqip": "data:image/webp;base64,UklGRnYAAABXRUJQVlA4IGoAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZwC2yCHZvs6MEMZeZfEkAAD+78Ndxls91LVs+ISXsaznBjsjlFIHIWmiZiQ1/a5eew3VosJxuWestoBmQ+Ba+Lx+pdfbeVBbhM/U6uIjk4AA"
+   },
+   "video": {
+    "file": "2026-10-lancer.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 28.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-lancer",
+     "lqip": "data:image/webp;base64,UklGRn4AAABXRUJQVlA4IHIAAAAwBACdASoQABwAPu1iqU2ppaQiMAgBMB2JZwDImB4BrevG17MZdIdL4pAA/hTHLf731Qt3uF+eYM5eaHHLqWcLJkXoeeL65MFwgPBptfjq1FM6Hk+Npy6oMWVIZi5GDQBmvmim+tgXRPahvZdrueyAAAA="
+    }
+   }
+  },
+  {
+   "id": "2026-10-punto",
+   "month": "2026-10",
+   "brand": "Fiat",
+   "model": "Punto",
+   "year": null,
+   "color": null,
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-punto",
+    "lqip": "data:image/webp;base64,UklGRqgAAABXRUJQVlA4IJwAAABwBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQDKAB9wZH5mS1pMeaFhzCtiAAD9qJi6i0+SdtetLCCxV933jKshAMJvoAt5tTSD2Mx35UKJ5C4bkW7Kd2WgAcJjexNF7Lm+m+TNYShRYKkDn9wQfclUzbfngapRgqrmekToTT3m713COn2p8v9PY9upeJjXCZi+EP9e/ADYVcrRAAA="
+   },
+   "video": {
+    "file": "2026-10-punto.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 32.8,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-punto",
+     "lqip": "data:image/webp;base64,UklGRrwAAABXRUJQVlA4ILAAAADQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZQDImdwLgiZ6e2RnYCkrXR5tG+EgAAD+qTdm5F/ohvZ2vwANi4+fH13fiK+TblJlJ/aL6C7kWDuFgMI0EvCd58P7kXa+Ebp2Mu9XZxu2yiObc5y6QWuANKcnnlLNXaeSq7ba7VmYec+0dnA5HgcDyJZ5bF/ulsS+iprfnVS6FDOqqXSHdIoG2GF8jy0pldYXiZIVLgAAAA=="
+    }
+   }
+  },
+  {
+   "id": "2026-10-hb20s",
+   "month": "2026-10",
+   "brand": "Hyundai",
+   "model": "HB20S",
+   "year": "2024",
+   "color": null,
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 960,
+    "height": 1280,
+    "widths": [
+     400,
+     800,
+     960
+    ],
+    "base": "/vendidos-recentes/2026-10-hb20s",
+    "lqip": "data:image/webp;base64,UklGRoYAAABXRUJQVlA4IHoAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQDA3CKPO4f86nmtLJRWAAD+ZMipkXFo0eZiLMLHFxrbvVSRg7C5XEoyNbAweVWgVG1iZVGNptYP201tItIazgFCuFGR9KUUQxdSV3UaxsHlKXyw/T4Jka8s+GAl1IAAAA=="
+   },
+   "video": null
+  },
+  {
+   "id": "2026-10-gol-city-2004",
+   "month": "2026-10",
+   "brand": "Volkswagen",
+   "model": "Gol",
+   "year": "2004",
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1280,
+    "height": 720,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-gol-city-2004",
+    "lqip": "data:image/webp;base64,UklGRmIAAABXRUJQVlA4IFYAAACwAQCdASoQAAkAA4BaJZQC7ACD+j2AAP6YDmde7fmq/wAJUp1chWsG3xIEeJaavCznGrpyJ2gRxXOLO3jZPjxTi5/kYt9l7/8J0QgMLyTMWNEAh4AAAA=="
+   },
+   "video": {
+    "file": "2026-10-gol-city-2004.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 37.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-gol-city-2004",
+     "lqip": "data:image/webp;base64,UklGRpoAAABXRUJQVlA4II4AAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZwAD5aHLxJj632DSt+wv6zqAAP4hrwDtc8IigHbFKTc1irTcxX98OVQdsjCNlV8eS6EklwQGYn9gYLTimPn+PpzF5yndcjWy/ENVUF7On7aD/4teHFODPgFHAifUXlbeZtTQiABmyj00EIgh9u/pa1ewGAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-10-argo-branco",
+   "month": "2026-10",
+   "brand": "Fiat",
+   "model": "Argo",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-argo-branco",
+    "lqip": "data:image/webp;base64,UklGRpgAAABXRUJQVlA4IIwAAACQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQAD5Dn2O6qK63QWrRqvM2ighEgA/gs92v8ddnh/7F+PavIFK7UqInaupEWrRvuz3NKEISKJv3+bxq5/wOgK2910eZv5CRKQYY9siYs5XmmpdPE5t6FNJjXDduRjfjLtxhrteITQj16ROQ3rQmTVowviAA=="
+   },
+   "video": {
+    "file": "2026-10-argo-branco.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 52.1,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-argo-branco",
+     "lqip": "data:image/webp;base64,UklGRsAAAABXRUJQVlA4ILQAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZQC+SdwLhoU0E7xp7M+zamxAAP7doBKYoEVvpfmdrMneRQynPAbsLUBPojR1t+QEhZLTEikzISqtFLo9UDyVCXn0852zuCKvJxSxD9BqIeh/jo0E+bhIb+UoGB837/6/PfJz+tjfxJ+nOLyReQoxx8+4gZ25P9LsF4Fm3gtC81RSPVueNCb7UButOPctPmnB2U54cXq1txekoAA="
+    }
+   }
+  },
+  {
+   "id": "2026-10-hr-v",
+   "month": "2026-10",
+   "brand": "Honda",
+   "model": "HR-V",
+   "year": null,
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 3024,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-hr-v",
+    "lqip": "data:image/webp;base64,UklGRnoAAABXRUJQVlA4IG4AAADQAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JZwDDNCHIzUTKgARh4QAA/uqK8YR2VbCjwjglVOeZNBetH+aqgadG8RCw2GQwUJkXwOcwCCNg6eh5popVY7T0l9lemR2flAFQe4Lm58N9ZDcsXhkAAA=="
+   },
+   "video": {
+    "file": "2026-10-hr-v.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 38.3,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-hr-v",
+     "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAAAwBACdASoQABwAPu1mqk4ppaOiMAgBMB2JZQDG9Yvg3zlWBxT3XWbBnQgA8axErkln4Y3la79+nwkXhNKIUzGG+ZKZnOIaA7cIJr/aS6Xkfcd99gjcvBrZU7vs8PfFeNZf0fIHh2xqUiOGJNhVRmE3LykW/8pLb1YwCD2wgD6paPOJFy/diW1WXA4VuXJADc7xn2mAAAA="
+    }
+   }
+  },
+  {
+   "id": "2026-10-cruze",
+   "month": "2026-10",
+   "brand": "Chevrolet",
+   "model": "Cruze",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-cruze",
+    "lqip": "data:image/webp;base64,UklGRoQAAABXRUJQVlA4IHgAAAAQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JQBOmUABv3iTma+A5+7/RgAD2RxCttixLGdS1xR94jgFKVyPn7rz4E3fLsVciy9ndc8tOJCx1gNDzYUNvA3wLJGoAqciCFKR2zw4qpsa2C5UWBNa5JEIpC4UWaT1OgAA="
+   },
+   "video": {
+    "file": "2026-10-cruze.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 38.4,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-cruze",
+     "lqip": "data:image/webp;base64,UklGRqwAAABXRUJQVlA4IKAAAADwAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JaACw7GlYnx90J4AJNptIAP773xmIjXoEgnFoGUHBczLyfa6c+3OML6dyha4/B8zbNeI/HyXAsppZHxycd88m3muI6yFESbMmeXUgDG+KQ2fB0LlnwZYGUgxaAKu2upNABkwzhCKuOZ24jYvtpUHWIGJbhP4yJvw5cMbS5CON0y+7B7xmAAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-10-civic",
+   "month": "2026-10",
+   "brand": "Honda",
+   "model": "Civic",
+   "year": null,
+   "color": "prata",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 2268,
+    "height": 4032,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-civic",
+    "lqip": "data:image/webp;base64,UklGRsQAAABXRUJQVlA4ILgAAAAwBACdASoQABwAPu1kqU2ppaOiMAgBMB2JQBXDsZFdr3E4Qex59YRnXcAA/uqxKrWNzOQqQ65eEMrpMMveIKPJ/Ruqywy0So1mRJI8/hi1Y/tgk/c/t1l6QSy8o4Rnnzdqsh9FdvQhs5+F0/QvWBT+NNr+O6+Y7Prq6j8ULlg7WLEYgkpX2p2wYnG757Si+/Alfcc1ZkZtclxzl4/cfyK3m4xF6Mojf7TZRlhGx7RZFX452zmMIAAA"
+   },
+   "video": {
+    "file": "2026-10-civic.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 37.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-civic",
+     "lqip": "data:image/webp;base64,UklGRsQAAABXRUJQVlA4ILgAAACQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZAC/WIjguhfciyyhNbT42p6XbmwA8afgyxyLJdXv5axrqR5eB+oxb6pLjw0qyL90QuPTOJ7iXPfDVRJYWuDQAydUGb888tjUii9Z7DFE26Wcnbi0+TmgU+7fC6jEmBnQvS7W8kdZW3WTSmwxLQZtJyZmuRCpZ6gOfNxReAVbqEUupYdn2CJWs6k40vny8vBsI37pSWhm1FN/plJZaAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-10-ecosport",
+   "month": "2026-10",
+   "brand": "Ford",
+   "model": "EcoSport",
+   "year": null,
+   "color": "branca",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-ecosport",
+    "lqip": "data:image/webp;base64,UklGRo4AAABXRUJQVlA4IIIAAABQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JYwCw7YxYyZCmVHjnEEsM178wAP7nQUoRE7/4eHWdwK0uuAIBhQjA1gKFpK1C7sT4XMLd2UV+A+S+jQP4S2ZeygRJW6MG3UmSQJiV7Qmq+Wff4QOgOLJJiCxgsLMu4H3DJxsd9I98YAAA"
+   },
+   "video": null
+  },
+  {
+   "id": "2026-10-palio",
+   "month": "2026-10",
+   "brand": "Fiat",
+   "model": "Palio",
+   "year": null,
+   "color": "preto",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 720,
+    "height": 1280,
+    "widths": [
+     400,
+     720
+    ],
+    "base": "/vendidos-recentes/2026-10-palio",
+    "lqip": "data:image/webp;base64,UklGRpAAAABXRUJQVlA4IIQAAADQAgCdASoQABwAA4BaJZQDG9YxZu1+/IVEz+65adMAAP7gNwS4XHKAiks4634Lbepfen+HFCriF2qiDASGzFyeZTycmhcOnIIpINtJs7bc6AB5zLx3mzKiTz5/98Nha/UMP5NlWIciNGv1U7gjThReH5UG9UMzoRWlU9AY3tqG9LPQAAA="
+   },
+   "video": null
+  },
+  {
+   "id": "2026-10-saveiro",
+   "month": "2026-10",
+   "brand": "Volkswagen",
+   "model": "Saveiro",
+   "year": null,
+   "color": null,
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1284,
+    "height": 1712,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-saveiro",
+    "lqip": "data:image/webp;base64,UklGRpYAAABXRUJQVlA4IIoAAABQBACdASoQABUAPu1iqU2ppaOiMAgBMB2JZQAOcC0QG+IhifspBtPxeTJAAP7qtgjOwCOWqgtbAASGIItJ7xuCq4Tv1MamMEDWZKF3V3OkR/lzwwq6puoV9aMYPHhEpEiKT4ensYXsIKNA0EXcREeZL0vKdIL9mot97Nro48+y4xgEbuQ1Oxh5AAA="
+   },
+   "video": null
+  },
+  {
+   "id": "2026-10-hatch-preto-modelo-a-confirmar",
+   "month": "2026-10",
+   "brand": "Volkswagen",
+   "model": null,
+   "year": null,
+   "color": "preto",
+   "city": null,
+   "art": false,
+   "photo": {
+    "width": 1200,
+    "height": 1600,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-hatch-preto-modelo-a-confirmar",
+    "lqip": "data:image/webp;base64,UklGRpIAAABXRUJQVlA4IIYAAADQAwCdASoQABUAPu1iqU2ppaOiMAgBMB2JYwCsABZunObTqDdjAWAA/tXgtq5ktkZr2LfflFJYHq5xUq+CvsFa1J7eP+tn8zrR4mJmGkuu1i/idIqfHnou8rxF8ysggS9MqGILfUrGstOcIvCI3sVguvPoi5CQ+oXHfKWOgPsGmYT5N0AAAA=="
+   },
+   "video": {
+    "file": "2026-10-hatch-preto-modelo-a-confirmar.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 38.5,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-hatch-preto-modelo-a-confirmar",
+     "lqip": "data:image/webp;base64,UklGRsAAAABXRUJQVlA4ILQAAABwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JQBbZO4FwiouzFZ+75CfNEFMkqAD+pnhFHQEhXLtLTbqsEC3qKFr7iKydyGcDV01/QFzD0l0xfu58+wyoJdZkhgL3C8uCxMAxY73F8/K2UvL8mEnsDHUTjZBeaYXxC4e7CmnZxG3WzRhurmCUQHPB710+InCaXhs5CbHh+vJd6eeSrNHKDt79LPTvXteBvLyeY+PQtZpsIkXEAAA="
+    }
+   }
+  },
+  {
+   "id": "2026-10-fox-branco",
+   "month": "2026-10",
+   "brand": "Volkswagen",
+   "model": "Fox",
+   "year": null,
+   "color": "branco",
+   "city": null,
+   "art": true,
+   "photo": {
+    "width": 1284,
+    "height": 1511,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-fox-branco",
+    "lqip": "data:image/webp;base64,UklGRqAAAABXRUJQVlA4IJQAAADwAwCdASoQABMAPu1iqU2ppaOiMAgBMB2JZgC7AYwI2IsdS2DzBbfAAPj8RlFFVxPrtr8gO2v4Y3T4S7KrqZ06t3HNrxPmq+ZFXyJxAoZlRw8QfHD8Eqcj2dUig8f+LTCKZilTnMbjMcXlUVkL/zoXSrRqx/0cn8DZunxN64G3jjqfoieGFK+j0bsIn3SevjLc8AAA"
+   },
+   "video": null
+  },
+  {
+   "id": "2026-10-pulse-preto",
+   "month": "2026-10",
+   "brand": "Fiat",
+   "model": "Pulse",
+   "year": null,
+   "color": "preto",
+   "city": null,
+   "art": true,
+   "photo": {
+    "width": 1284,
+    "height": 1587,
+    "widths": [
+     400,
+     800,
+     1200
+    ],
+    "base": "/vendidos-recentes/2026-10-pulse-preto",
+    "lqip": "data:image/webp;base64,UklGRqgAAABXRUJQVlA4IJwAAABQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JQAB8rjBJIhuzMCZs1CldRCmAAP691vq7TGTgl00dZs64fe5T9v4JrmNNyZJt79ChSbb2RqJn44JDWzFOhncDiAEssyLxRivz2h7fTJPUwokwE5dD0sB8//mWid9ac2mJy18OWpw3u9a9fySzZ5nP90N6lIAFwPbbd+spajVBheIAAAA="
+   },
+   "video": {
+    "file": "2026-10-pulse-preto.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 26.8,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-pulse-preto",
+     "lqip": "data:image/webp;base64,UklGRr4AAABXRUJQVlA4ILIAAADQBACdASoQABwAPu1iqk4ppaQiMAgBMB2JYwC7AdwLgYb4+leWWzS40ixHTrMhgAD+8NZkxZ48PmG7ikXY3uiyk5DOcXU8yxJA0grKP2rH6cEuWIaYoWmpQ78BHrwgIjB+pt7PkAG/ABm0tVI+wnNPnl4u7lpSPyuYmhiqr35eLzUlFE5nv4C/8sMfm8fCBk6wbXsdb8ihc081wSHiT9t0tsivG0FaIUfDay6rJ8M7QAAA"
+    }
+   }
+  },
+  {
+   "id": "2026-10-corolla-2018",
+   "month": "2026-10",
+   "brand": "Toyota",
+   "model": "Corolla",
+   "year": "2018",
+   "color": null,
+   "city": null,
+   "art": false,
+   "photo": null,
+   "video": {
+    "file": "2026-10-corolla-2018.mp4",
+    "width": 720,
+    "height": 1280,
+    "durationSec": 36.4,
+    "poster": {
+     "width": 720,
+     "height": 1280,
+     "widths": [
+      400,
+      720
+     ],
+     "base": "/vendidos-recentes/posters/2026-10-corolla-2018",
+     "lqip": "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYwCdBaglABCUSyLrswg6XHPwAPzTHhmypvv1hOTJDs4Y/pgjoO/wDWCsp5y0Icxo0e91jDMdzNmTYq7Fbt0oDf96BR3OnPNlp9QDVtTz/VDpegjlSOpF0K3+Z08nC4jmOnki631ap9FyAXOMTzedVI/GJpyi/h4GHRmW5a7RuGn/gZDO13mWGI5IIoy3obJwAA=="
+    }
+   }
+  }
+ ]
+}

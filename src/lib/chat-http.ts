@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import type { ChatTurn } from "@/lib/chat-gemini";
 import { logChatTurn } from "@/lib/chat-metrics";
 import { CHAT_FALLBACK_REPLY, CHAT_WHATSAPP_URL } from "@/lib/chat-prompt";
@@ -118,6 +119,13 @@ export async function handleChatPost(
   request: Request,
   deps: ChatPostDeps = defaultChatPostDeps,
 ) {
+  if (!hasTrustedMutationOrigin(request)) {
+    return NextResponse.json(
+      { error: "Origem inválida." },
+      { status: 403, headers: { "Cache-Control": "private, no-store" } },
+    );
+  }
+
   let session = { id: "anon", fresh: false };
   try {
     session = await deps.getSession();

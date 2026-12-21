@@ -17,7 +17,7 @@ import {
   buildPageMetadata,
   itemListJsonLd,
 } from "@/lib/seo";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getFeaturedVehicles } from "@/lib/vehicles";
 import { MAX_HOME_FEATURED } from "@/lib/featured";
@@ -32,7 +32,10 @@ export const metadata: Metadata = buildPageMetadata({
 });
 
 export default async function SeminovosHubPage() {
-  const featured = await enrichVehiclesWithLqip(await getFeaturedVehicles(MAX_HOME_FEATURED));
+  const featured = await enrichFirstPaintVehiclesWithLqip(
+    await getFeaturedVehicles(MAX_HOME_FEATURED),
+    HOME_PRIORITY_COUNT,
+  );
   const path = "/seminovos";
 
   return (

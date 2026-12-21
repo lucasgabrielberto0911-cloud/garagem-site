@@ -207,7 +207,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "foto de capa",
       field: "photos",
       section: "fotos",
-      step: 1,
+      step: 2,
     });
   }
 
@@ -217,7 +217,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "marca",
       field: "brand",
       section: "identificacao",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -227,7 +227,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "modelo",
       field: "model",
       section: "identificacao",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -248,7 +248,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "ano",
       field: "year",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   } else if (input.yearModel !== undefined && !hasValidYear(input.yearModel)) {
     items.push({
@@ -256,7 +256,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "ano",
       field: "yearModel",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -266,7 +266,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "km",
       field: "kmDisplay",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -280,7 +280,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "câmbio",
       field: "transmission",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   } else if (conflict) {
     items.push({
@@ -288,7 +288,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "câmbio da versão",
       field: "transmission",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -298,7 +298,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "combustível",
       field: "fuel",
       section: "ficha",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -308,7 +308,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "cor",
       field: "color",
       section: "identificacao",
-      step: 2,
+      step: 1,
     });
   }
 
@@ -336,7 +336,7 @@ export function publishMissingItems(input: PublishGapInput): PublishGapItem[] {
       label: "cidade",
       field: "locationCity",
       section: "essencial",
-      step: 4,
+      step: 3,
     });
   }
 

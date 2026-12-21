@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import {
   readStoredConsent,
   writeStoredConsent,
@@ -11,6 +11,7 @@ import {
 
 export function CookieConsent() {
   const pathname = usePathname();
+  const descriptionId = useId();
   const [choice, setChoice] = useState<ConsentChoice | null | "pending">(
     "pending",
   );
@@ -37,11 +38,13 @@ export function CookieConsent() {
 
   return (
     <div
-      role="dialog"
+      role="region"
       aria-label="Consentimento de cookies"
+      aria-describedby={descriptionId}
       className={`site-consent pointer-events-auto flex flex-col gap-1 border border-white/20 bg-ink/95 px-2.5 py-1 shadow-[0_16px_40px_rgba(0,0,0,0.45)] backdrop-blur sm:gap-2 sm:px-3.5 sm:py-3 ${desktopLayoutClass}`}
     >
       <p
+        id={descriptionId}
         className={`text-xs leading-tight text-cream sm:text-[13px] sm:leading-snug${
           isFicha ? "" : " lg:whitespace-nowrap"
         }`}

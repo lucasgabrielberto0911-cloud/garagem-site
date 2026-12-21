@@ -112,16 +112,33 @@ export function VehicleDraftToolbar({
           </span>
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className={`inline-flex min-h-[44px] items-center py-2 touch-manipulation underline-offset-2 hover:underline ${
-            failed ? "text-red-400" : "text-muted"
+          className={`inline-flex min-h-[44px] items-center gap-2 py-2 text-left touch-manipulation underline-offset-2 hover:underline ${
+            failed ? "font-medium text-red-400" : "text-cream/90"
           }`}
         >
-          {text}
+          <span
+            aria-hidden="true"
+            className={`h-2 w-2 shrink-0 rounded-full ${
+              failed
+                ? "bg-red-400"
+                : status === "saved"
+                  ? "bg-emerald-400"
+                  : pending
+                    ? "bg-brand"
+                    : "bg-white/35"
+            }`}
+          />
+          <span>
+            {text}
+            {!published ? (
+              <span className="text-muted"> · não publica no site</span>
+            ) : null}
+          </span>
         </button>
         {open ? (
           <>
@@ -150,13 +167,13 @@ export function VehicleDraftToolbar({
         <p
           role="alert"
           data-testid="draft-discard-error"
-          className="text-xs text-red-400"
+          className="text-sm text-red-400"
         >
           {discardError}
         </p>
       ) : null}
       {failed && note ? (
-        <p role="status" className="text-xs text-red-400">
+        <p role="status" className="text-sm text-red-400">
           {note}
         </p>
       ) : null}

@@ -1,6 +1,6 @@
-import sharp from "sharp";
 import { e2ePhotoFixture } from "./e2e-photo-fixture";
 import { isPublicPhotoBlob, publicPhotoUpstream, VEHICLE_PHOTO_VARIANT } from "./public-photo-url";
+import { prepareVehiclePhotoVariant } from "./vehicle-photo-variant";
 
 const noCache = { "Cache-Control": "no-store" };
 
@@ -49,9 +49,11 @@ export async function servePublicPhoto(
     const response = fixture
       ? new Response(request.method === "HEAD" ? null : new Uint8Array(fixture), { headers: { "Content-Type": "image/png" } })
       : await fetcher(upstream, options);
-    // Cards legados podem ser regravados pelo backfill no mesmo caminho.
+    // Cards podem ser regravados no mesmo caminho: 30 dias, sem immutable.
+    // Depois do TTL a CDN responde com a cópia antiga enquanto revalida,
+    // em vez de prender a capa numa função fria (stale-while-revalidate).
     const cacheControl = /-card(?:[.-]|$)/i.test(parts.at(-1) ?? "")
-      ? "public, max-age=2592000, s-maxage=2592000"
+      ? "public, max-age=2592000, s-maxage=2592000, stale-while-revalidate=604800"
       : "public, max-age=31536000, s-maxage=31536000, immutable";
     const headers = new Headers({
       "Cache-Control": cacheControl,
@@ -90,9 +92,7 @@ export async function servePublicPhoto(
         }
         chunks.push(value);
       }
-      const bytes = await sharp(Buffer.concat(chunks), { limitInputPixels: 40_000_000 })
-        .rotate().resize({ width: 1280, height: 1280, fit: "inside", withoutEnlargement: true })
-        .webp({ quality: 78 }).toBuffer();
+      const bytes = await prepareVehiclePhotoVariant(Buffer.concat(chunks));
       return new Response(new Uint8Array(bytes), { headers });
     }
     headers.set("Content-Type", type);

@@ -54,15 +54,22 @@ export function Section({
   size = "content",
   spacing = "default",
   id,
+  belowFold,
 }: {
   children: ReactNode;
   className?: string;
   size?: ContainerSize;
   spacing?: keyof typeof SPACING;
   id?: string;
+  /** Marca blocos longos abaixo da 1ª dobra para `content-visibility: auto`. */
+  belowFold?: boolean | "compact" | "tall";
 }) {
   return (
-    <section id={id} className={`${SPACING[spacing]} ${className}`}>
+    <section
+      id={id}
+      data-below-fold={belowFold === true ? "" : belowFold || undefined}
+      className={`${SPACING[spacing]} ${className}`}
+    >
       <Container size={size}>{children}</Container>
     </section>
   );

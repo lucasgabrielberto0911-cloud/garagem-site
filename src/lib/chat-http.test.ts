@@ -38,13 +38,20 @@ function deps(overrides: Partial<ChatPostDeps> = {}): ChatPostDeps {
   };
 }
 
-async function post(body: unknown, extra: Partial<ChatPostDeps> = {}) {
-  const request = new Request("http://localhost/api/chat", {
+function chatRequest(body: unknown, headers: Record<string, string> = {}) {
+  return new Request("http://localhost/api/chat", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: {
+      "Content-Type": "application/json",
+      origin: "http://localhost",
+      ...headers,
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
   });
-  return handleChatPost(request, deps(extra));
+}
+
+async function post(body: unknown, extra: Partial<ChatPostDeps> = {}) {
+  return handleChatPost(chatRequest(body), deps(extra));
 }
 
 test("GET do chat é só health, sem flag de modelo", async () => {
@@ -161,14 +168,10 @@ test("histórico inválido é ignorado", () => {
 });
 
 test("POST com stream devolve SSE e o JSON final no done", async () => {
-  const request = new Request("http://localhost/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
-    },
-    body: JSON.stringify({ mensagem: "Carros até 70 mil?", stream: true }),
-  });
+  const request = chatRequest(
+    { mensagem: "Carros até 70 mil?", stream: true },
+    { Accept: "text/event-stream" },
+  );
   const tokens: string[] = [];
   const response = await handleChatPost(
     request,
@@ -200,14 +203,10 @@ test("POST com stream devolve SSE e o JSON final no done", async () => {
 test("POST stream:true completa o done.reply mesmo se o token veio truncado", async () => {
   const full =
     "Para o Fox 1.6 flex, a faixa típica de catálogo fica 9–12 km/l na cidade na gasolina e 6–8 km/l no álcool. Este usado não foi medido na loja.";
-  const request = new Request("http://localhost/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
-    },
-    body: JSON.stringify({ mensagem: "Qual consumo do fox", stream: true }),
-  });
+  const request = chatRequest(
+    { mensagem: "Qual consumo do fox", stream: true },
+    { Accept: "text/event-stream" },
+  );
   const response = await handleChatPost(
     request,
     deps({
@@ -230,14 +229,10 @@ test("POST stream:true completa o done.reply mesmo se o token veio truncado", as
 test("POST stream: corte em limite de R$ não fica no done.reply", async () => {
   const full =
     "Olha só: automáticos até o limite de R$ 70.000 no estoque agora.";
-  const request = new Request("http://localhost/api/chat", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "text/event-stream",
-    },
-    body: JSON.stringify({ mensagem: "Automático até 70 mil?", stream: true }),
-  });
+  const request = chatRequest(
+    { mensagem: "Automático até 70 mil?", stream: true },
+    { Accept: "text/event-stream" },
+  );
   const response = await handleChatPost(
     request,
     deps({
@@ -356,14 +351,10 @@ test("falha interna devolve 503 em vez de parecer uma consulta concluída", asyn
 test("limite por IP vale mesmo com cookie novo e não roda sem IP", async () => {
   const seen: string[] = [];
   const blocked = await handleChatPost(
-    new Request("http://localhost/api/chat", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-forwarded-for": "203.0.113.9, 10.0.0.1",
-      },
-      body: JSON.stringify({ mensagem: "Carros até 70 mil?" }),
-    }),
+    chatRequest(
+      { mensagem: "Carros até 70 mil?" },
+      { "x-forwarded-for": "203.0.113.9, 10.0.0.1" },
+    ),
     deps({
       getSession: async () => ({ id: "cookie-novo", fresh: true }),
       checkIpLimit: async (ip) => {
@@ -404,11 +395,40 @@ test("chat retorna 503 e não consulta estoque se limitador compartilhado falha"
 
 test("chat também retorna 503 se o contador por IP falha", async (t) => {
   t.mock.method(console, "error", () => {});
-  const response = await handleChatPost(new Request("http://localhost/api/chat", {
-    method: "POST", headers: { "x-forwarded-for": "127.0.0.1" }, body: "{}",
+  const response = await handleChatPost(chatRequest("{}", {
+    "x-forwarded-for": "127.0.0.1",
   }), deps({
     checkIpLimit: async () => ({ ok: false, unavailable: true, retryAfterSec: 30 }),
     loadStock: async () => { assert.fail("Não deve consultar estoque"); },
   }));
   assert.equal(response.status, 503);
+});
+
+test("POST do chat rejeita origem ausente ou cruzada antes do turno", async () => {
+  let ran = false;
+  const extra = deps({
+    runTurn: async () => {
+      ran = true;
+      return emptyResult();
+    },
+  });
+
+  const missing = await handleChatPost(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mensagem: "Tem Civic?" }),
+    }),
+    extra,
+  );
+  assert.equal(missing.status, 403);
+  assert.equal(missing.headers.get("Cache-Control"), "private, no-store");
+  assert.deepEqual(await missing.json(), { error: "Origem inválida." });
+
+  const cross = await handleChatPost(
+    chatRequest({ mensagem: "Tem Civic?" }, { origin: "https://atacante.test" }),
+    extra,
+  );
+  assert.equal(cross.status, 403);
+  assert.equal(ran, false);
 });

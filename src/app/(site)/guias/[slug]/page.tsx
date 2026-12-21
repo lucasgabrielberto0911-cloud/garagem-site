@@ -4,9 +4,11 @@ import { JsonLd } from "@/components/JsonLd";
 import { Container, PageHeader, ButtonLink, WhatsAppButton } from "@/components/site/ui";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { BUYING_GUIDES } from "@/lib/buying-guides";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
+import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { getCityShowcaseVehicles } from "@/lib/vehicles";
 import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
+import { articleJsonLd } from "@/lib/seo-article";
 export const revalidate = 3600;
 type Props = { params: Promise<{ slug: string }> };
 export function generateStaticParams() { return BUYING_GUIDES.map(guide => ({ slug: guide.slug })); }
@@ -20,9 +22,13 @@ export default async function Page({ params }: Props) {
   const { slug } = await params;
   const guide = BUYING_GUIDES.find(item => item.slug === slug);
   if (!guide) notFound();
-  const vehicles = await enrichVehiclesWithLqip((await getCityShowcaseVehicles()).slice(0, 3));
+  const vehicles = await enrichFirstPaintVehiclesWithLqip(
+    (await getCityShowcaseVehicles()).slice(0, 3),
+    HOME_PRIORITY_COUNT,
+  );
   return <Container className="py-12">
     <JsonLd data={breadcrumbJsonLd([{ name: "Início", path: "/" }, { name: "Guias de compra", path: "/guias" }, { name: guide.title, path: `/guias/${slug}` }])} />
+    <JsonLd data={articleJsonLd({ headline: guide.title, description: guide.description, path: `/guias/${guide.slug}` })} />
     <PageHeader eyebrow="Garagem · Espírito Santo" title={guide.title} description={guide.description} />
     <article className="mt-8 max-w-3xl space-y-8">{guide.sections.map(([title, text]) => <section key={title}><h2 className="font-display text-xl">{title}</h2><p className="mt-3 leading-relaxed text-cream/80">{text}</p></section>)}
       <section><h2 className="font-display text-lg">Fontes e próximos passos</h2><ul className="mt-3 grid gap-2">{guide.sources.map(source => <li key={source.url}><a className="flex min-h-11 items-center justify-between gap-3 border border-white/20 bg-ink px-4 text-sm text-cream/85 transition hover:border-brand hover:text-cream focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand" href={source.url} target="_blank" rel="noopener noreferrer"><span>{source.label}</span><span aria-hidden="true" className="text-brand-light">↗</span></a></li>)}</ul></section>

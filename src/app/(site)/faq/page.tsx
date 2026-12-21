@@ -40,7 +40,10 @@ export default async function FaqPage() {
           <FaqExplorer items={items} />
         </div>
 
-        <div className="mt-10 border border-brand/40 bg-ink p-6 text-center sm:p-8">
+        <div
+          data-below-fold="compact"
+          className="mt-10 border border-brand/40 bg-ink p-6 text-center sm:p-8"
+        >
           <h2 className="font-display text-lg font-semibold text-cream sm:text-xl">
             Ficou com outra dúvida?
           </h2>
@@ -62,7 +65,7 @@ export default async function FaqPage() {
           </div>
         </div>
 
-        <div className="mt-10">
+        <div data-below-fold="compact" className="mt-10">
           <WantedVehicleCta />
         </div>
       </Container>

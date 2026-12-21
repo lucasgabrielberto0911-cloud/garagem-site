@@ -4,6 +4,7 @@ import { IconWhatsApp } from "@/components/site/icons";
 import { usePageWhatsAppTarget } from "@/components/site/usePageWhatsAppHref";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import { trackCatalogWhatsAppClick, trackWhatsAppClick } from "@/lib/meta-pixel";
+import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 /**
  * Float só no desktop — no mobile o WhatsApp já está na bottom nav.
@@ -18,6 +19,7 @@ export function WhatsAppFloat() {
       target="_blank"
       rel="noopener noreferrer"
       aria-label="Falar no WhatsApp"
+      {...whatsappPreconnectHandlers(whatsapp.href)}
       onClick={() => {
         trackWhatsAppClick("float", {
           vehicleId: whatsapp.vehicleId,

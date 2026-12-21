@@ -4,6 +4,25 @@ export function stockLandingSlug(value: string) {
   return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
+/** Atalhos de marca para `/estoque`: landings ISR, sem query string. */
+export function stockBrandShortcutLinks(
+  brands: Iterable<string | null | undefined>,
+): { href: string; label: string }[] {
+  const seen = new Set<string>();
+  const links: { href: string; label: string }[] = [];
+  for (const raw of brands) {
+    const label = formatBrandName((raw ?? "").trim());
+    if (!label) continue;
+    const slug = stockLandingSlug(label);
+    if (!slug) continue;
+    const href = `/marca/${slug}`;
+    if (seen.has(href)) continue;
+    seen.add(href);
+    links.push({ href, label });
+  }
+  return links.sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
+}
+
 export function vehicleModelLandingPath(vehicle: {
   brand?: string | null;
   model?: string | null;

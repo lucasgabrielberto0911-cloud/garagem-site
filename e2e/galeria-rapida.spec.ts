@@ -6,10 +6,15 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
   const id = `ce2egaleria${Date.now().toString(36).padStart(10, "0")}${Math.random().toString(36).slice(2, 6)}`;
   const photoUrl = (order: number) =>
     `https://pub-e2e-galeria.r2.dev/173117000000${order}-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee-g800.webp`;
+  const previewUrl = (order: number) =>
+    `https://pub-e2e-galeria.r2.dev/173117000000${order}-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee-g800-preview.webp`;
   const thumbUrl = (order: number) =>
     `https://pub-e2e-galeria.r2.dev/173117000000${order}-aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee-g800-card.webp`;
+  const isGalleryPhotoUrl = (url: string) => /-g800(?:-preview)?\.webp(?:$|\?)/.test(url);
   const requestCounts = new Map<string, number>();
-  const fulfilledLargeUrls = new Set<string>();
+  const fulfilledGalleryUrls = new Set<string>();
+  const hasFulfilledGalleryPhoto = (order: number) =>
+    fulfilledGalleryUrls.has(previewUrl(order)) || fulfilledGalleryUrls.has(photoUrl(order));
 
   try {
     await db.vehicle.deleteMany({ where: { id } });
@@ -38,10 +43,9 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
     await page.route("https://pub-e2e-galeria.r2.dev/**", async (route) => {
       const url = route.request().url();
       requestCounts.set(url, (requestCounts.get(url) ?? 0) + 1);
-      const isLarge = /-g800\.webp(?:$|\?)/.test(url);
-      if (isLarge) {
+      if (isGalleryPhotoUrl(url)) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
-        fulfilledLargeUrls.add(url);
+        fulfilledGalleryUrls.add(url);
       }
       await route.fulfill({
         status: 200,
@@ -78,7 +82,7 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
       await expect(slides.nth(idx).locator("img")).toHaveCount(0);
     }
 
-    // Avança rápido até um slide distante (slide 4) enquanto o -g800.webp ainda está pendente.
+    // Avança rápido até um slide distante (slide 4) enquanto a foto do slide ainda está pendente.
     const nextBtn = page.getByRole("button", { name: "Próxima foto", exact: true });
     for (let step = 0; step < 4; step++) {
       await nextBtn.click();
@@ -92,8 +96,9 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
       await expect(img).not.toHaveAttribute("loading", "lazy");
     }
 
-    // Enquanto o -g800.webp do slide 4 ainda não terminou, há uma <img> visível (prévia) no visor.
-    expect(fulfilledLargeUrls.has(photoUrl(4))).toBe(false);
+    // Enquanto a foto do slide 4 (-g800-preview.webp ou -g800.webp) ainda não terminou,
+    // há uma <img> visível (prévia -card.webp) no visor.
+    expect(hasFulfilledGalleryPhoto(4)).toBe(false);
     await expect
       .poll(
         () =>
@@ -108,10 +113,10 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
         { timeout: 1200 },
       )
       .toBe(true);
-    expect(fulfilledLargeUrls.has(photoUrl(4))).toBe(false);
+    expect(hasFulfilledGalleryPhoto(4)).toBe(false);
 
-    // Após o -g800.webp decodificar, a foto principal aparece com opacity 1.
-    await expect.poll(() => fulfilledLargeUrls.has(photoUrl(4))).toBe(true);
+    // Após a foto principal (-g800-preview.webp ou -g800.webp) decodificar, ela aparece com opacity 1.
+    await expect.poll(() => hasFulfilledGalleryPhoto(4)).toBe(true);
     await expect
       .poll(() =>
         slides.nth(4).locator('img:not([alt=""])').evaluate((img) => {
@@ -122,12 +127,12 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
       )
       .toBe(true);
 
-    // Nenhuma foto grande (-g800.webp) foi baixada 2 vezes (blur reutiliza cache sem dobrar download).
+    // Nenhuma foto principal (-g800-preview.webp ou -g800.webp) foi baixada 2 vezes
+    // (blur reutiliza cache sem dobrar download, e o slide não baixa 800px e 1280px juntos).
     // No celular (sem faixa de miniaturas), nem mesmo as miniaturas (-g800-card.webp) repetem pedido.
     const isMobileViewport = (page.viewportSize()?.width ?? 0) < 1024;
     for (const [url, count] of requestCounts.entries()) {
-      const isLarge = /-g800\.webp(?:$|\?)/.test(url);
-      if (isLarge || isMobileViewport) {
+      if (isGalleryPhotoUrl(url) || isMobileViewport) {
         expect(count, `download duplicado para ${url}`).toBe(1);
       } else {
         // Com page.route ativo, o Chromium desativa o cache de disco (Network.setCacheDisabled);
@@ -135,6 +140,18 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
         expect(count, `download excessivo para ${url}`).toBeLessThanOrEqual(2);
       }
     }
+    for (let order = 0; order < 7; order++) {
+      const variantsDownloaded =
+        (requestCounts.get(previewUrl(order)) ?? 0) + (requestCounts.get(photoUrl(order)) ?? 0);
+      expect(
+        variantsDownloaded,
+        `slide ${order} baixou mais de uma variante da foto principal`,
+      ).toBeLessThanOrEqual(1);
+    }
+    expect(
+      (requestCounts.get(previewUrl(4)) ?? 0) + (requestCounts.get(photoUrl(4)) ?? 0),
+      "slide 4 deve baixar exatamente uma variante da foto principal",
+    ).toBe(1);
 
     // Lightbox: ao trocar para foto ainda não baixada (foto 7), mantém foto anterior visível durante a espera.
     await page.getByRole("button", { name: /Ver as \d+ fotos/ }).click();
@@ -151,7 +168,7 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
       )
       .toBe(true);
     await dialog.getByRole("button", { name: "Ver foto 7", exact: true }).click();
-    expect(fulfilledLargeUrls.has(photoUrl(6))).toBe(false);
+    expect(hasFulfilledGalleryPhoto(6)).toBe(false);
     const hasVisibleLightboxImg = await lightboxViewport.evaluate((root) =>
       Array.from(root.querySelectorAll("img")).some((img) => {
         const style = getComputedStyle(img);
@@ -161,7 +178,7 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
       }),
     );
     expect(hasVisibleLightboxImg).toBe(true);
-    expect(fulfilledLargeUrls.has(photoUrl(6))).toBe(false);
+    expect(hasFulfilledGalleryPhoto(6)).toBe(false);
   } finally {
     await db.vehicle.deleteMany({ where: { id } });
     await db.$disconnect();

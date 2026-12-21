@@ -5,8 +5,8 @@ import { stockLandingLinks } from "@/lib/stock-landings";
 import { BUYING_GUIDES } from "@/lib/buying-guides";
 import { SEO_GUIDES } from "@/lib/seo-guides";
 import type { MetadataRoute } from "next";
-import { publicVehiclePhotoSrc } from "@/lib/public-photo-url";
 import { prisma } from "@/lib/prisma";
+import { sitemapVehicleImages } from "@/lib/sitemap-images";
 import { isMissingColumnError } from "@/lib/prisma-errors";
 import {
   CITIES_DIRECTORY_PATH,
@@ -96,19 +96,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.7,
     })),
     ...vehicles.map((vehicle) => {
-      const images = [
-        ...new Set(
-          vehicle.photos
-            .map((photo) => (photo.url ? absoluteUrl(publicVehiclePhotoSrc(photo.url)) : ""))
-            .filter(Boolean),
-        ),
-      ];
+      const images = sitemapVehicleImages(vehicle.photos);
       return {
         url: absoluteUrl(vehiclePath(vehicle)),
         lastModified: new Date(vehicle.updatedAt),
         changeFrequency: "weekly" as const,
         priority: 0.7,
-        images,
+        ...(images.length > 0 ? { images } : {}),
       };
     }),
   ];

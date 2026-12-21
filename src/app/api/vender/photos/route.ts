@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { hasTrustedMutationOrigin } from "@/lib/admin-request-origin";
 import { SNIFFED_EXTENSION, sniffImageType } from "@/lib/image-sniff";
 import { checkVenderPhotoRateLimit } from "@/lib/rate-limit";
 import {
@@ -18,14 +19,29 @@ function clientKey(request: Request) {
   return forwarded || request.headers.get("x-real-ip") || "unknown";
 }
 
+const PRIVATE_NO_STORE = { "Cache-Control": "private, no-store" };
+
 export async function POST(request: Request) {
+  if (!hasTrustedMutationOrigin(request)) {
+    return NextResponse.json(
+      { error: "Origem inválida." },
+      { status: 403, headers: PRIVATE_NO_STORE },
+    );
+  }
+
   const limited = await checkVenderPhotoRateLimit(clientKey(request));
   if (!limited.ok) {
     return NextResponse.json(
       {
         error: `Muitos envios. Tente de novo em ${limited.retryAfterSec}s.`,
       },
-      { status: 429 },
+      {
+        status: 429,
+        headers: {
+          ...PRIVATE_NO_STORE,
+          "Retry-After": String(Math.max(1, limited.retryAfterSec ?? 60)),
+        },
+      },
     );
   }
 
