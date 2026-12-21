@@ -1,22 +1,27 @@
 /**
- * Seções do cadastro de veículo no painel. Ordem mobile-first: o que muda no
- * dia a dia (preço, status, fotos) fica no topo; ficha e itens vêm depois.
+ * Seções e etapas do formulário de anúncio no painel (cadastro e edição).
+ * Os dois fluxos seguem o mesmo mapa de 4 etapas:
+ * 1. Dados do veículo (identificação + ficha técnica)
+ * 2. Fotos e vídeo
+ * 3. Preço e anúncio (preço/status/cidade/destaque/consignado + legenda + uso interno no cadastro)
+ * 4. Revisar e publicar
  */
 
 export type VehicleFormSectionId =
   | "identificacao"
-  | "essencial"
-  | "fotos"
   | "ficha"
-  | "descricao"
+  | "fotos"
+  | "essencial"
   | "itens"
   | "operacao";
 
 export type VehicleWizardStep = 1 | 2 | 3 | 4;
 
+export type VehicleStepParam = "dados" | "fotos" | "preco" | "revisar";
+
 export const SECTIONS_BY_STEP: Record<VehicleWizardStep, VehicleFormSectionId[]> = {
-  1: ["fotos"],
-  2: ["identificacao", "ficha"],
+  1: ["identificacao", "ficha"],
+  2: ["fotos"],
   3: ["essencial", "itens", "operacao"],
   4: [],
 };
@@ -30,17 +35,36 @@ export const VEHICLE_FORM_SECTIONS: ReadonlyArray<{
   createOnly?: boolean;
 }> = [
   { id: "identificacao", label: "Identificação", nav: "Veículo" },
-  { id: "essencial", label: "Preço e status", nav: "Preço" },
-  { id: "fotos", label: "Fotos e vídeo", nav: "Fotos" },
   { id: "ficha", label: "Ficha técnica", nav: "Ficha" },
+  { id: "fotos", label: "Fotos e vídeo", nav: "Fotos" },
+  { id: "essencial", label: "Preço e anúncio", nav: "Preço e anúncio" },
   { id: "itens", label: "Legenda do anúncio", nav: "Legenda" },
   {
     id: "operacao",
-    label: "Operação interna",
-    nav: "Operação",
+    label: "Uso interno",
+    nav: "Uso interno",
     createOnly: true,
   },
 ];
+
+/**
+ * Resolve a etapa inicial do formulário conforme o modo e os parâmetros de URL.
+ * - Cadastro novo sempre começa em Dados do veículo (etapa 1).
+ * - Edição abre por padrão em Preço e anúncio (etapa 3, mais usada no dia a dia).
+ * - `?etapa=fotos` (ou o legado `?view=fotos`) abre direto em Fotos e vídeo (etapa 2).
+ */
+export function resolveInitialVehicleStep(
+  mode: VehicleFormMode,
+  params?: { etapa?: string | null; view?: string | null },
+): VehicleWizardStep {
+  const etapa = params?.etapa?.trim().toLowerCase();
+  if (etapa === "dados" || etapa === "1") return 1;
+  if (etapa === "fotos" || etapa === "2") return 2;
+  if (etapa === "preco" || etapa === "3") return 3;
+  if (etapa === "revisar" || etapa === "4") return 4;
+  if (params?.view?.trim().toLowerCase() === "fotos") return 2;
+  return mode === "edit" ? 3 : 1;
+}
 
 export function vehicleFormSections(mode: VehicleFormMode) {
   return VEHICLE_FORM_SECTIONS.filter(
@@ -92,28 +116,6 @@ export function sectionsWithErrors(
   return VEHICLE_FORM_SECTIONS.map((section) => section.id).filter((id) =>
     hit.has(id),
   );
-}
-
-/**
- * Cadastro novo abre identificação e avança por etapas. Edição abre o que costuma
- * mudar — preço/status e fotos — e o que precisa de atenção.
- */
-export function initialOpenSections(
-  mode: VehicleFormMode,
-  options: {
-    descriptionNeedsAttention?: boolean;
-    photoCount?: number;
-    quickMode?: boolean;
-  } = {},
-): VehicleFormSectionId[] {
-  if (mode === "create") {
-    return options.quickMode
-      ? ["identificacao", "essencial", "fotos", "ficha"]
-      : ["identificacao"];
-  }
-  const open: VehicleFormSectionId[] = ["essencial", "fotos"];
-  if (options.descriptionNeedsAttention) open.push("itens");
-  return open;
 }
 
 function compact(parts: Array<string | null | undefined | false>) {

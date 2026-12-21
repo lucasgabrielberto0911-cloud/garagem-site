@@ -26,15 +26,28 @@ test("prévia usa a foto local e mostra o preço", () => {
   assert.match(out, /2020/);
 });
 
-test("prévia de carro vendido não mostra preço", () => {
-  const out = html({ status: "vendido" });
-  assert.doesNotMatch(out, /120\.000|R\$/);
-  assert.match(out, /Vendido/);
+test("prévia usa moldura 4:3 com fundo desfocado e foto inteira", () => {
+  const out = html();
+  assert.match(out, /aspect-\[4\/3\]/);
+  assert.match(out, /data-testid="listing-preview-blur"[^>]*blur-2xl/);
+  assert.match(out, /data-testid="listing-preview-photo"[^>]*object-contain/);
 });
 
-test("prévia nunca mostra cidade e avisa quando falta foto", () => {
+test("prévia sem foto não renderiza fundo desfocado", () => {
+  assert.doesNotMatch(html({ coverUrl: "" }), /listing-preview-blur/);
+});
+
+test("prévia de carro vendido ou aguardando entrega não mostra preço", () => {
+  const sold = html({ status: "vendido" });
+  assert.doesNotMatch(sold, /120\.000|R\$/);
+  assert.match(sold, /Vendido/);
+  const awaiting = html({ status: "aguardando_entrega" });
+  assert.doesNotMatch(awaiting, /120\.000|R\$/);
+});
+
+test("prévia nunca mostra cidade, placa, parcela ou consignado e avisa quando falta foto", () => {
   const out = html({ coverUrl: "", locationCity: "Linhares" });
-  assert.doesNotMatch(out, /Linhares/);
+  assert.doesNotMatch(out, /Linhares|parcela|consignado/i);
   assert.match(out, /Sem foto de capa/);
 });
 

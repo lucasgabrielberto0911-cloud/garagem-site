@@ -18,18 +18,25 @@ test("EditLayout mantém as 4 etapas com botões de acesso direto, Salvar altera
     "utf8",
   );
 
-  // EditLayout tem navegação de etapas com botões clicáveis para qualquer etapa
+  const wizardNav = readFileSync(
+    new URL("src/components/admin/VehicleWizardNav.tsx", root),
+    "utf8",
+  );
+
+  // EditLayout tem navegação de etapas com botões clicáveis para qualquer etapa, fonte >= 14px e rótulos unificados
   assert.match(editLayout, /<VehicleFormFooter>/);
   assert.match(editLayout, /onClick=\{\(\) => changeStep\(current\)\}/);
-  // Rótulo curto da etapa 3 destaca Preço no celular
-  assert.match(editLayout, /"Preço"/);
+  assert.match(editLayout, /WIZARD_STEP_SHORT_LABELS/);
+  assert.match(editLayout, /step === 1 \? <QuickLegendShortcut\b/);
+  assert.doesNotMatch(editLayout, /\btext-xs\b/);
+  assert.doesNotMatch(wizardNav, /\btext-xs\b/);
+  assert.match(wizardNav, /"Preço e anúncio"/);
   // Botão Salvar alterações sempre visível no rodapé da edição (fora de condicional step === 4)
   assert.match(editLayout, /Salvar alterações/);
   assert.doesNotMatch(editLayout, /step === 4 \?/);
-  // PriceStatusSection ("essencial") aparece no topo da etapa 3 na edição (order: 0)
-  assert.match(
-    editLayout,
-    /!visible\.includes\("essencial"\)\}\s*style=\{\{\s*order:\s*0\s*\}\}/,
+  // PriceStatusSection ("essencial") aparece antes da Legenda ("itens") na etapa 3
+  assert.ok(
+    editLayout.indexOf("<PriceStatusSection") < editLayout.indexOf("<LegendSection"),
   );
 
   // VehicleForm só intercepta submit antes da etapa 4 no modo create; em edit salva direto

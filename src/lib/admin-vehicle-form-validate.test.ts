@@ -64,8 +64,8 @@ test("fotos são obrigatórias e envio pendente prevalece sobre ausência", () =
 test("validar uma etapa não antecipa nem apaga erros de outras etapas", () => {
   const form = data({ brand: "", priceDisplay: "", locationCity: "" });
   for (const [onlyStep, fields] of [
-    [1, ["photos"]],
-    [2, ["brand"]],
+    [1, ["brand"]],
+    [2, ["photos"]],
     [3, ["price", "locationCity"]],
     [4, []],
   ] as const) {
@@ -83,7 +83,7 @@ test("validar uma etapa não antecipa nem apaga erros de outras etapas", () => {
   }
 });
 
-test("campos vazios da ficha podem avançar na etapa 2, mas impedem publicar", () => {
+test("etapa 1 (Dados do veículo) bloqueia obrigatórios vazios e mantém opcionais livres", () => {
   const form = data({
     color: "",
     year: "",
@@ -93,7 +93,7 @@ test("campos vazios da ficha podem avançar na etapa 2, mas impedem publicar", (
     transmission: "",
   });
   const empty = { ...options, color: "", fuel: "", transmission: "" };
-  assert.deepEqual(validateVehicleForm(form, { ...empty, onlyStep: 2 }), {});
+  const step1Errors = validateVehicleForm(form, { ...empty, onlyStep: 1 });
   const all = validateVehicleForm(form, empty);
   for (const field of [
     "color",
@@ -102,8 +102,14 @@ test("campos vazios da ficha podem avançar na etapa 2, mas impedem publicar", (
     "km",
     "fuel",
     "transmission",
-  ])
+  ]) {
+    assert.ok(step1Errors[field], field);
     assert.ok(all[field], field);
+  }
+  assert.deepEqual(
+    validateVehicleForm(data({ doors: "" }), { ...options, onlyStep: 1 }),
+    {},
+  );
 });
 
 test("dados malformados não são tratados como campos vazios ao avançar", () => {
@@ -115,7 +121,7 @@ test("dados malformados não são tratados como campos vazios ao avançar", () =
     }),
     {
       ...options,
-      onlyStep: 2,
+      onlyStep: 1,
     },
   );
   for (const field of ["year", "km", "doors"]) assert.ok(errors[field], field);
@@ -169,24 +175,28 @@ test("mantém erros nativos reconhecidos sem sobrescrever validação dos dados"
   });
 });
 
-test("mapeia fotos, identificação, legenda, preço e opções internas às etapas originais", () => {
-  for (const [field, step] of Object.entries({
-    photos: 1,
-    brand: 2,
-    year: 2,
-    km: 2,
-    description: 3,
-    accessories: 3,
-    price: 3,
-    status: 3,
-    locationCity: 3,
-    featured: 3,
-    purchasePrice: 3,
-  })) {
-    assert.equal(stepForField(field), step, field);
+test("mapeia dados, fotos, preço/cidade/legenda e uso interno nas mesmas etapas para criação e edição", () => {
+  for (const mode of ["create", "edit"] as const) {
+    for (const [field, step] of Object.entries({
+      brand: 1,
+      model: 1,
+      color: 1,
+      year: 1,
+      yearModel: 1,
+      km: 1,
+      fuel: 1,
+      transmission: 1,
+      photos: 2,
+      price: 3,
+      status: 3,
+      locationCity: 3,
+      featured: 3,
+      description: 3,
+      accessories: 3,
+      purchasePrice: 3,
+    })) {
+      assert.equal(stepForField(field, mode), step, `${mode}:${field}`);
+    }
   }
-  // Na edição, cidade e destaque continuam na revisão.
-  assert.equal(stepForField("locationCity", "edit"), 4);
-  assert.equal(stepForField("featured", "edit"), 4);
   assert.equal(stepForField("inexistente"), undefined);
 });
