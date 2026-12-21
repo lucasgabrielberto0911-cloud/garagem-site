@@ -64,7 +64,10 @@ export default async function EstoquePage() {
         />
 
         <div className="mt-3 lg:mt-4">
-          <EstoqueBrowse initialStock={initialStock} />
+          <EstoqueBrowse
+            initialStock={initialStock}
+            brands={listed.map((vehicle) => vehicle.brand)}
+          />
         </div>
 
         <RecentlyViewedVehicles />

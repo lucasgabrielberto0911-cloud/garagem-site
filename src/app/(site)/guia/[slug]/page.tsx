@@ -4,8 +4,10 @@ import { JsonLd } from "@/components/JsonLd";
 import { ButtonLink, Container, PageHeader, WhatsAppButton } from "@/components/site/ui";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { SEO_GUIDES, getSeoGuide, pickGuideVehicles } from "@/lib/seo-guides";
-import { enrichVehiclesWithLqip } from "@/lib/photo-lqip";
+import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
+import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
 import { breadcrumbJsonLd, buildPageMetadata, faqJsonLd } from "@/lib/seo";
+import { articleJsonLd } from "@/lib/seo-article";
 import { getCityShowcaseVehicles } from "@/lib/vehicles";
 
 export const revalidate = 3600;
@@ -30,8 +32,9 @@ export default async function GuiaPage({ params }: Props) {
   const guide = getSeoGuide(slug);
   if (!guide) notFound();
   const path = `/guia/${guide.slug}`;
-  const vehicles = await enrichVehiclesWithLqip(
+  const vehicles = await enrichFirstPaintVehiclesWithLqip(
     pickGuideVehicles(await getCityShowcaseVehicles(), guide.models),
+    HOME_PRIORITY_COUNT,
   );
 
   return (
@@ -41,6 +44,13 @@ export default async function GuiaPage({ params }: Props) {
           { name: "Início", path: "/" },
           { name: guide.h1, path },
         ])}
+      />
+      <JsonLd
+        data={articleJsonLd({
+          headline: guide.h1,
+          description: guide.description,
+          path,
+        })}
       />
       <JsonLd data={faqJsonLd(guide.faqs.map((f) => ({ question: f.question, answer: f.answer })))} />
       <PageHeader eyebrow="Guia · Garagem" title={guide.h1} description={guide.intro} />

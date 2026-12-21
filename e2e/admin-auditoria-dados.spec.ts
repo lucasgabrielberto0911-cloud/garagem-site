@@ -114,7 +114,7 @@ test("salvar preserva IDs, ordem, foto transformada e retira apenas vínculos ex
   }
 });
 
-test("as cinco abas carregam e preservam os controles de cada painel", async ({ page }) => {
+test("as quatro abas carregam e preservam os controles de cada painel", async ({ page }) => {
   for (let round = 0; round < 3; round++) {
     await page.goto(`/admin/veiculos/${vehicleId}?view=verificado`);
     await expect(page.getByText("Revisões e manutenção", { exact: true }).first()).toBeVisible();
@@ -125,7 +125,7 @@ test("as cinco abas carregam e preservam os controles de cada painel", async ({ 
     await page.goto(`/admin/veiculos/${vehicleId}?view=venda`);
     await expect(page).toHaveURL(new RegExp(`/admin/vendas/nova\\?veiculo=${vehicleId}`));
     await expect(page.getByRole("heading", { name: "Iniciar venda" })).toBeVisible();
-    await page.goto(`/admin/veiculos/${vehicleId}?view=fotos`);
+    await page.goto(`/admin/veiculos/${vehicleId}?etapa=fotos`);
     await expect(page.locator("#vehicle-form")).toBeVisible();
     await expect(page.locator('[name="consigned"]')).toHaveCount(1);
     await page.goto(`/admin/veiculos/${vehicleId}`);

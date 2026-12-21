@@ -460,7 +460,7 @@ for (const vp of [
     );
     await expect(
       card68.getByRole("link", { name: "Trocar capa" }),
-    ).toHaveAttribute("href", `/admin/veiculos/${seed.parked68Id}?view=fotos`);
+    ).toHaveAttribute("href", `/admin/veiculos/${seed.parked68Id}?etapa=fotos`);
 
     const card48 = page.locator("li", { hasText: `${seed.tag} Parado48` });
     await expect(card48).not.toContainText("FIPE");

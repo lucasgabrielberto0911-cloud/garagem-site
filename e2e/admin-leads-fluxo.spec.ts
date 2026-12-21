@@ -58,8 +58,8 @@ async function login(page: import("@playwright/test").Page, email: string) {
 
 async function avancarEtapa(page: import("@playwright/test").Page, etapa: number) {
   const nav = page.getByRole("navigation", { name: "Etapas do anúncio" });
-  await expect(page.locator('#secao-fotos input[type="file"]')).toBeEnabled();
   const titulo = page.locator("#wizard-title");
+  await expect(titulo).toBeVisible();
   const atual = Number((await titulo.innerText()).match(/Etapa (\d) de 4/)![1]);
   for (let proxima = atual + 1; proxima <= etapa; proxima++) {
     await nav.getByRole("button", { name: "Próximo", exact: true }).click();
@@ -68,10 +68,8 @@ async function avancarEtapa(page: import("@playwright/test").Page, etapa: number
 }
 
 async function escolherCidade(page: import("@playwright/test").Page) {
-  // Na criação, a cidade fica em "Mais detalhes" (recolhido) na etapa 3.
-  const detalhes = page.locator("#vehicle-more-details");
-  if ((await detalhes.getAttribute("open")) === null) await detalhes.locator(":scope > summary").click();
-  await detalhes.getByRole("button", { name: "Linhares ES", exact: true }).click();
+  // A cidade fica sempre visível na etapa 3 (Preço e anúncio).
+  await page.locator("#vehicle-form").getByRole("button", { name: "Linhares ES", exact: true }).click();
 }
 
 async function adicionarFotos(page: import("@playwright/test").Page) {
@@ -171,14 +169,19 @@ test("veículo: legenda inteira do Fastback publica 15 opcionais agrupados e per
   await login(page, conta.email);
   await page.goto("/admin/veiculos/novo");
   const form = page.locator("#vehicle-form");
-  await adicionarFotos(page);
-  await expect(form.getByRole("button", { name: "Baixar todas as fotos em ordem (ZIP)", exact: true })).toBeVisible();
-  await conferirZip(page);
-  await avancarEtapa(page, 2);
   await form.locator('[name="brand"]').fill("Honda");
   await form.locator('[name="model"]').fill(conta.prefixo);
   await form.locator('[name="color"]').fill("Branco");
-  // Dados vazios podem ser completados automaticamente pela legenda na etapa 3.
+  // Etapa 1 exige os dados obrigatórios; a legenda na etapa 3 sinaliza divergências.
+  await form.locator('[name="year"]').fill("2023");
+  await form.locator('[name="yearModel"]').fill("2024");
+  await form.locator('[name="kmDisplay"]').fill("24.000");
+  await form.locator('[name="fuel"]').selectOption({ label: "Flex" });
+  await form.locator('[name="transmission"]').selectOption({ label: "Automático" });
+  await avancarEtapa(page, 2);
+  await adicionarFotos(page);
+  await expect(form.getByRole("button", { name: "Baixar todas as fotos em ordem (ZIP)", exact: true })).toBeVisible();
+  await conferirZip(page);
   await avancarEtapa(page, 3);
   await form.getByLabel("Colar legenda", { exact: true }).fill(fastbackLegend);
   const parsed = parseLegend(fastbackLegend);
@@ -211,7 +214,7 @@ test("veículo: legenda inteira do Fastback publica 15 opcionais agrupados e per
   expect(vehicle.status).toBe("disponivel");
   expect(vehicle.accessories).toEqual(aplicados);
   await expect(page).toHaveURL(`/admin/veiculos/${vehicle.id}`);
-  await page.getByRole("navigation", { name: "Abas da ficha do veículo" }).getByRole("link", { name: "Fotos", exact: true }).click();
+  await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^2\./ }).click();
   await expect(form.getByRole("button", { name: "Baixar todas as fotos em ordem (ZIP)", exact: true })).toBeVisible();
   await conferirZip(page);
   await page.goto(vehiclePath(vehicle));
@@ -221,7 +224,7 @@ test("veículo: legenda inteira do Fastback publica 15 opcionais agrupados e per
   expect(vehicle.year).toBe(2023);
   expect(vehicle.yearModel).toBe(2024);
   expect(vehicle.engine).toBe("1.0 Turbo 200, até 130 cv");
-  expect(vehicle.transmission).toBe("Automático CVT com 7 marchas simuladas");
+  expect(vehicle.transmission).toBe("Automático");
   await expandirOpcionais(page);
   const equipamentos = page.locator("[data-accessory-chips]:visible");
   await expect(equipamentos.locator("[data-accessory-chip]")).toHaveCount(15);
@@ -232,10 +235,9 @@ test("veículo: legenda inteira do Fastback publica 15 opcionais agrupados e per
   }
   for (const item of aplicados) await expect(equipamentos.getByText(accessoryGroup(item).text, { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  // Edição usa o mesmo campo e salva exatamente a prévia após remover um item.
+  // Edição abre direto na etapa 3 (Preço e anúncio) com a legenda à vista.
   await page.goto(`/admin/veiculos/${vehicle.id}`);
-  await page.getByRole("navigation", { name: "Abas da ficha do veículo" }).getByRole("link", { name: "Anúncio", exact: true }).click();
-  await avancarEtapa(page, 3);
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 3 de 4");
   await form.getByLabel("Colar legenda", { exact: true }).fill(fastbackLegend);
   await form.getByRole("button", { name: "Remover ISOFIX", exact: true }).click();
   await expect(form.getByLabel("Colar legenda", { exact: true })).not.toHaveValue(/✅ ISOFIX/);
@@ -257,8 +259,6 @@ test("veículo: cadastrar, editar, marcar vendido e manter ficha sem preço", as
   await login(page, conta.email);
   await page.goto("/admin/veiculos/novo");
   const form = page.locator("#vehicle-form");
-  const fotosEnviadas = await adicionarFotos(page);
-  await avancarEtapa(page, 2);
   await form.locator('[name="brand"]').fill("Honda");
   await form.locator('[name="model"]').fill(conta.prefixo);
   await form.locator('[name="color"]').fill("Prata");
@@ -272,15 +272,18 @@ test("veículo: cadastrar, editar, marcar vendido e manter ficha sem preço", as
   await form.locator('[name="kmDisplay"]').fill("42.000 km");
   await expect(form.getByText("Informe KM inteiro entre 0 e 999.999.", { exact: true })).toHaveCount(0);
   await form.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 2 de 4");
+  const fotosEnviadas = await adicionarFotos(page);
+  await form.getByRole("button", { name: "Próximo", exact: true }).click();
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 3 de 4");
   await form.locator('[name="priceDisplay"]').fill(" R$ 87.654,00 ");
   await form.getByLabel("Colar legenda", { exact: true }).fill("Veículo revisado e bem cuidado.");
-  await avancarEtapa(page, 3);
   await escolherCidade(page);
   await avancarEtapa(page, 4);
   await form.getByRole("button", { name: "Voltar", exact: true }).click();
   await expect(page.locator("#wizard-title")).toContainText("Etapa 3 de 4");
-  await form.getByRole("button", { name: "Voltar", exact: true }).click();
-  await expect(page.locator("#wizard-title")).toContainText("Etapa 2 de 4");
+  await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^1\./ }).click();
+  await expect(page.locator("#wizard-title")).toContainText("Etapa 1 de 4");
   await form.locator('[name="plate"]').fill("abc-1234");
   await expect(form.locator('[name="plate"]')).toHaveAttribute("autocorrect", "off");
   await avancarEtapa(page, 4);
@@ -301,19 +304,20 @@ test("veículo: cadastrar, editar, marcar vendido e manter ficha sem preço", as
   expect(fotosSalvas.map(({ url, thumbnailUrl }) => ({ url, thumbnailUrl })))
     .toEqual(expect.arrayContaining(fotosEnviadas));
   const tabsNav = page.getByRole("navigation", { name: "Abas da ficha do veículo" });
-  for (const label of ["Anúncio", "Fotos", "Iniciar venda", "Custos e docs", "Verificado"]) {
+  for (const label of ["Anúncio", "Iniciar venda", "Custos e docs", "Verificado"]) {
     await expect(tabsNav.getByRole("link", { name: new RegExp(`^${label}`) })).toBeVisible();
   }
-  await avancarEtapa(page, 3);
+  await expect(tabsNav.locator('a[data-vehicle-tab="fotos"]')).toHaveCount(0);
+  // Edição abre na etapa 3 (Preço e anúncio).
+  await expect(page.locator("#wizard-title")).toHaveText("Etapa 3 de 4: Preço e anúncio");
   await expect(form.locator('[name="photoUrls"]')).toHaveValue(JSON.stringify(fotosSalvas));
   await form.locator('[name="priceDisplay"]').fill("86543.50");
-  await tabsNav.getByRole("link", { name: "Fotos", exact: true }).click();
-  await expect(page.locator("#wizard-title")).toHaveText("Etapa 1 de 4: Fotos");
+  await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^2\./ }).click();
+  await expect(page.locator("#wizard-title")).toHaveText("Etapa 2 de 4: Fotos e vídeo");
   await expect(form.getByText("Já temos vídeo deste veículo", { exact: true })).toBeVisible();
   await expect(form.locator('[name="priceDisplay"]')).toHaveValue("86.543,50");
   await expect(form.locator('[name="photoUrls"]')).toHaveValue(JSON.stringify(fotosSalvas));
-  await tabsNav.getByRole("link", { name: "Anúncio", exact: true }).click();
-  await avancarEtapa(page, 3);
+  await page.getByRole("navigation", { name: "Etapas do anúncio" }).getByRole("button", { name: /^3\./ }).click();
   await expect(form.locator('[name="priceDisplay"]')).toBeVisible();
   await expect(form.locator('[name="photoUrls"]')).toHaveValue(JSON.stringify(fotosSalvas));
   await avancarEtapa(page, 4);

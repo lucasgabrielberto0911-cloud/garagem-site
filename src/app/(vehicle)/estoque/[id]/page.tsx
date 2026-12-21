@@ -10,6 +10,7 @@ import { DeferredSimilarVehicles } from "@/components/site/DeferredSimilarVehicl
 import { VehicleModelDeliveries } from "@/components/site/RecentDeliveries";
 import { VehicleGallery } from "@/components/site/VehicleGallery";
 import { VehicleMobileBar } from "@/components/site/VehicleMobileBar";
+import { WhatsAppServiceHoursStatus } from "@/components/site/WhatsAppServiceHoursStatus";
 import {
   hasMobileFichaSpecs,
   sheetSpecs,
@@ -53,6 +54,7 @@ import { VehicleKeyFacts } from "@/components/site/VehicleKeyFacts";
 import { absoluteUrl, breadcrumbJsonLd, vehicleJsonLd } from "@/lib/seo";
 import { fichaWhatsAppTracking, site } from "@/lib/site";
 import { getPublicSite } from "@/lib/site-settings";
+import { pickServiceHoursConfig } from "@/lib/service-hours";
 import { priceBandHref } from "@/lib/related-vehicles";
 import { vehicleCategoryLabel } from "@/lib/vehicle-accessories";
 import {
@@ -223,6 +225,7 @@ export default async function VehicleDetailPage({
   const verified = soldOrAwaiting ? [] : publicVerifiedItems(verifiedItems, vehicle.photos, isMoto);
   const seals = soldOrAwaiting ? [] : publicVehicleSeals({ verified, accessories });
   const dossierChips = soldOrAwaiting ? [] : publicDossierChips(vehicle);
+  const serviceHours = pickServiceHoursConfig(publicSite);
 
   const specs = buildVehiclePublicSpecs({
     category: vehicle.category,
@@ -635,7 +638,11 @@ export default async function VehicleDetailPage({
                         Falar no WhatsApp
                       </WhatsAppButton>
                     </VehicleLeadHit>
-                    <p className="mt-2 text-center text-sm leading-relaxed text-muted">
+                    <WhatsAppServiceHoursStatus
+                      hours={serviceHours}
+                      className="mt-2 justify-center"
+                    />
+                    <p className="mt-1 text-center text-sm leading-relaxed text-muted">
                       Abre o WhatsApp com este anúncio — modelo, ano e preço.
                     </p>
                   </div>
@@ -835,39 +842,44 @@ export default async function VehicleDetailPage({
           displayLabel={title}
         />
 
-        <Suspense
-          fallback={
-            <div id="mesma-faixa" className="mt-10 min-h-64" aria-busy="true">
-              <p className="text-cream/80">Buscando veículos parecidos...</p>
-            </div>
-          }
-        >
-          <DeferredSimilarVehicles
-            query={[vehicle.id, vehicle.brand, 3, vehicle.category, vehicle.price, display.transmission]}
-            title={sameBandTitle}
-            description={
-              soldOrAwaiting
-                ? "Este já foi. Estas opções estão no estoque agora — abra a ficha."
-                : "Se este não fechar, estes estão na mesma faixa. Abra a ficha."
+        <div data-below-fold="tall" className="-mx-2 px-2 pb-2 -mb-2">
+          <Suspense
+            fallback={
+              <div id="mesma-faixa" className="mt-10 min-h-64" aria-busy="true">
+                <p className="text-cream/80">Buscando veículos parecidos...</p>
+              </div>
             }
-            stockHref={sameBandHref}
-            whatsapp={
-              awaitingDelivery
-                ? undefined
-                : {
-                    message: whatsapp.sameBand,
-                    trackingLabel: "ficha-mesma-faixa",
-                    content: fichaTrack.content,
-                    vehicleId: vehicle.id,
-                    slug: canonicalSlug,
-                  }
-            }
-          />
-        </Suspense>
+          >
+            <DeferredSimilarVehicles
+              query={[vehicle.id, vehicle.brand, 3, vehicle.category, vehicle.price, display.transmission]}
+              title={sameBandTitle}
+              description={
+                soldOrAwaiting
+                  ? "Este já foi. Estas opções estão no estoque agora — abra a ficha."
+                  : "Se este não fechar, estes estão na mesma faixa. Abra a ficha."
+              }
+              stockHref={sameBandHref}
+              whatsapp={
+                awaitingDelivery
+                  ? undefined
+                  : {
+                      message: whatsapp.sameBand,
+                      trackingLabel: "ficha-mesma-faixa",
+                      content: fichaTrack.content,
+                      vehicleId: vehicle.id,
+                      slug: canonicalSlug,
+                    }
+              }
+            />
+          </Suspense>
+        </div>
 
         {/* O formulário também serve a /pedido: o mínimo de 14px vale só na ficha. */}
         {!awaitingDelivery ? (
-          <div className="[&_.text-xs]:text-sm">
+          <div
+            data-below-fold="compact"
+            className="-mx-2 px-2 pb-2 -mb-2 [&_.text-xs]:text-sm"
+          >
             <MissingModelDisclosure>
               <MissingModelForm
                 idPrefix="ficha"
@@ -912,6 +924,7 @@ export default async function VehicleDetailPage({
         soldHref={awaitingDelivery ? modelLandingPath : "#mesma-faixa"}
         soldLabel={awaitingDelivery ? "Quero um parecido" : "Ver opções"}
         soldVariant={awaitingDelivery ? "subtle" : "cta"}
+        serviceHours={serviceHours}
       />
     </div>
   );

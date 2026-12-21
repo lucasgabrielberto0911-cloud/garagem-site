@@ -220,7 +220,7 @@ export default async function HomePage() {
           </Link>
         </div>
 
-        <div className="mt-5 max-sm:order-5">
+        <div data-below-fold="compact" className="mt-5 max-sm:order-5">
           <WantedVehicleCta />
         </div>
         </div>
@@ -229,7 +229,7 @@ export default async function HomePage() {
       <Container><RecentlyViewedVehicles /></Container>
 
       {/* 3. POR QUE ESCOLHER A GARAGEM */}
-      <Section spacing="snug" className="border-t border-white/5 bg-ink/40">
+      <Section belowFold="compact" spacing="snug" className="border-t border-white/5 bg-ink/40">
         <SectionHeading
           eyebrow="Diferenciais"
           title={`Por que a ${site.name}`}
@@ -256,7 +256,7 @@ export default async function HomePage() {
       </Section>
 
       {/* 5. DEPOIMENTOS */}
-      <Section spacing="snug" className="border-t border-white/5">
+      <Section belowFold="tall" spacing="snug" className="border-t border-white/5">
         <SectionHeading
           eyebrow="Depoimentos"
           title="Quem compra, indica"
@@ -286,7 +286,7 @@ export default async function HomePage() {
       </Section>
 
       {/* 6. ATENDIMENTO — um número, horário e modalidade reais */}
-      <Section spacing="snug" className="border-t border-white/5 bg-ink/40">
+      <Section belowFold="compact" spacing="snug" className="border-t border-white/5 bg-ink/40">
         <SectionHeading
           eyebrow="Atendimento"
           title="Atendemos Linhares, Aracruz e Grande Vitória"
@@ -340,7 +340,7 @@ export default async function HomePage() {
       </Section>
 
       {/* 7. VENDER OU TROCAR */}
-      <Section spacing="snug" className="border-t border-white/5">
+      <Section belowFold="compact" spacing="snug" className="border-t border-white/5">
         <div className="relative overflow-hidden bg-ink">
           <div
             className="absolute inset-x-0 top-0 h-0.5 bg-brand"
@@ -376,7 +376,7 @@ export default async function HomePage() {
       </Section>
 
       {/* 8. DÚVIDAS */}
-      <Section spacing="snug" className="border-t border-white/5 bg-ink/40">
+      <Section belowFold="tall" spacing="snug" className="border-t border-white/5 bg-ink/40">
         <SectionHeading
           eyebrow="Dúvidas frequentes"
           title="Antes de fechar negócio"
@@ -406,7 +406,7 @@ export default async function HomePage() {
       </Section>
 
       {/* 9. CTA FINAL — mesmo número, chat só em contorno */}
-      <Section spacing="snug" className="border-t border-white/5">
+      <Section belowFold="compact" spacing="snug" className="border-t border-white/5">
         <h2 className="max-w-xl font-display text-xl font-semibold tracking-tight text-cream sm:text-2xl">
           Ainda em dúvida sobre o próximo passo?
         </h2>

@@ -10,6 +10,7 @@ import { notFound, redirect } from "next/navigation";
 import { AdminPageHeader, Badge } from "@/components/admin/ui";
 import { daysInStock } from "@/lib/admin-stats";
 import type { ContractPaymentItem } from "@/lib/admin-commercial";
+import { resolveInitialVehicleStep } from "@/lib/admin-form-sections";
 import { editListingGapLine } from "@/lib/stock-quality";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -36,24 +37,23 @@ const STATUS_LABEL: Record<
   vendido: { label: "Vendido", tone: "neutral" },
 };
 
-type EditView = "anuncio" | "fotos" | "venda" | "operacao" | "verificado";
+type EditView = "anuncio" | "venda" | "operacao" | "verificado";
 
 export default async function EditVehiclePage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ view?: string }>;
+  searchParams: Promise<{ view?: string; etapa?: string }>;
 }) {
   const session = await getSession();
   if (!session) redirect("/admin/login");
 
-  const [{ id }, { view: viewParam }] = await Promise.all([
+  const [{ id }, { view: viewParam, etapa: etapaParam }] = await Promise.all([
     params,
     searchParams,
   ]);
   const view: EditView =
-    viewParam === "fotos" ||
     viewParam === "venda" ||
     viewParam === "operacao" ||
     viewParam === "verificado"
@@ -61,6 +61,10 @@ export default async function EditVehiclePage({
       : viewParam === "custos"
         ? "operacao"
         : "anuncio";
+  const initialStep = resolveInitialVehicleStep("edit", {
+    etapa: etapaParam,
+    view: viewParam,
+  });
 
   // Custos e documentos só nas abas de Custos e docs / Venda — e em paralelo
   // com o veículo, sem esperar a primeira consulta.
@@ -109,7 +113,7 @@ export default async function EditVehiclePage({
       ? getAdminVerifiedState(id)
       : Promise.resolve(null),
     // Nota gravada no último Salvar com alteração. Abrir o admin não chama o Jev.
-    view === "anuncio" || view === "fotos"
+    view === "anuncio"
       ? getStoredListingScore(id)
       : Promise.resolve(null),
   ]);
@@ -261,7 +265,7 @@ export default async function EditVehiclePage({
         subtitle={
           <>
             {`No estoque há ${days} dia(s) · ${vehicle.photos.length} foto(s)`}
-            {view === "anuncio" || view === "fotos" ? <span className="mt-1 block">Revise o anúncio em quatro etapas.</span> : null}
+            {view === "anuncio" ? <span className="mt-1 block">Edite o anúncio em quatro etapas.</span> : null}
             {gapLine ? <span className="mt-1 block">{gapLine}</span> : null}
           </>
         }
@@ -284,7 +288,7 @@ export default async function EditVehiclePage({
 
       <nav
         aria-label="Abas da ficha do veículo"
-        className="-mx-3 flex overflow-x-auto border-b border-white/10 px-3 [-ms-overflow-style:none] [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-5 sm:px-0 [&::-webkit-scrollbar]:hidden"
+        className="-mx-3 flex overflow-x-auto border-b border-white/10 px-3 [-ms-overflow-style:none] [scrollbar-width:none] sm:mx-0 sm:grid sm:grid-cols-4 sm:px-0 [&::-webkit-scrollbar]:hidden"
       >
         <TabLink
           href={`/admin/veiculos/${vehicle.id}`}
@@ -292,13 +296,6 @@ export default async function EditVehiclePage({
           tab="anuncio"
         >
           Anúncio
-        </TabLink>
-        <TabLink
-          href={`/admin/veiculos/${vehicle.id}?view=fotos`}
-          active={view === "fotos"}
-          tab="fotos"
-        >
-          Fotos
         </TabLink>
         <TabLink
           href={`/admin/vendas/nova?veiculo=${vehicle.id}`}
@@ -357,7 +354,7 @@ export default async function EditVehiclePage({
           vehicle,
           adminId: session.adminId,
           listingScore,
-          initialTab: view === "fotos" ? "fotos" : "anuncio",
+          initialStep,
         }} />
       )}
       <BrandModelOptions />
