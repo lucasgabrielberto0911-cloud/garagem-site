@@ -51,7 +51,7 @@ export async function SiteFooter() {
   const emailCopy = emailChannelCopy(site.email);
 
   return (
-    <footer className="border-t border-white/10 bg-ink">
+    <footer data-below-fold="tall" className="border-t border-white/10 bg-ink">
       <Container className="py-12 lg:py-16">
         <div className="grid gap-10 lg:grid-cols-[1.15fr_1.35fr_0.85fr_1.15fr] lg:items-start lg:gap-8 lg:text-left">
           <div className="flex flex-col items-center text-center lg:items-start lg:text-left">

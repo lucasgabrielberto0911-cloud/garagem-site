@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { StockBrandShortcuts } from "@/components/site/StockBrandShortcuts";
 import { StockEmptyState } from "@/components/site/StockEmptyState";
 import { StockInfiniteList } from "@/components/site/StockInfiniteList";
 import { stockEmptyWhatsAppCta } from "@/lib/stock-waitlist";
@@ -13,12 +14,19 @@ import {
  * ou modelo são redirecionados no proxy para `/marca/[slug]` ou `/modelo/[slug]`; os demais
  * parâmetros são ignorados e a página mostra o estoque todo, na ordem padrão.
  */
-export function EstoqueBrowse({ initialStock }: { initialStock: StockPageResult }) {
+export function EstoqueBrowse({
+  initialStock,
+  brands = [],
+}: {
+  initialStock: StockPageResult;
+  brands?: Iterable<string | null | undefined>;
+}) {
   const { vehicles, total } = initialStock;
   const failed = Boolean(initialStock.error);
 
   return (
     <>
+      <StockBrandShortcuts brands={brands} />
       <p
         role="status"
         aria-atomic="true"
