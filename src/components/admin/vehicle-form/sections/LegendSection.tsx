@@ -55,6 +55,11 @@ export function LegendSection({
   } = form;
   return (
     <WizardSection {...sectionProps("itens")} title="Legenda do anúncio">
+      <p className="mb-3 text-sm text-muted">
+        Aqui você edita a descrição final, remove opcionais e pode revisar o texto
+        com IA. Se já colou a legenda no atalho da etapa Dados, ela já aparece
+        sincronizada abaixo.
+      </p>
       {errors.accessories || legendAccessoriesError(accessories) ? (
         <p role="alert" className="mb-3 text-sm text-red-400">
           {errors.accessories || legendAccessoriesError(accessories)}

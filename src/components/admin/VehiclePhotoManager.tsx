@@ -762,11 +762,11 @@ export function VehiclePhotoManager({
             className="mb-4"
           />
           <CoverPhotoGuide photos={photos} disabled={inFlight || blurring || rotating || framing} onCover={makeCover} onFrame={() => setFramingOpen(true)} />
-          <details className="mt-4 text-xs text-muted">
+          <details className="mt-4 text-sm text-muted">
             <summary className="cursor-pointer py-1 touch-manipulation">
               A 1ª foto é a capa.{" "}
               <span className="lg:hidden">
-                Arraste pela alça ⠿ para reorganizar. Toque em ⋯ para baixar ou remover.
+                Use as setas, Definir como capa ou a alça ⠿ para organizar. Toque em ⋯ para girar, baixar ou remover.
               </span>
               <span className="hidden lg:inline">
                 Arraste pela alça ⠿ para reorganizar.
@@ -830,7 +830,62 @@ export function VehiclePhotoManager({
                   ) : null}
                   </div>
 
-                  <div className="flex items-stretch bg-asphalt lg:hidden">
+                  {index > 0 ? (
+                    <button
+                      type="button"
+                      disabled={inFlight || blurring || rotating || framing}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        makeCover(index);
+                      }}
+                      className="flex min-h-11 w-full items-center justify-center gap-1.5 border-t border-white/10 bg-asphalt px-2 font-display text-xs font-semibold uppercase tracking-wider text-cream transition hover:bg-white/10 touch-manipulation disabled:opacity-40 lg:hidden"
+                    >
+                      <IconStar className="h-4 w-4 text-brand" />
+                      Definir como capa
+                    </button>
+                  ) : null}
+
+                  <div className="grid grid-cols-2 border-t border-white/10 bg-asphalt lg:hidden">
+                    <button
+                      type="button"
+                      aria-label="Mover para trás"
+                      title="Mover para trás"
+                      disabled={
+                        index === 0 || inFlight || blurring || rotating || framing
+                      }
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        movePhoto(index, -1);
+                      }}
+                      className="inline-flex min-h-11 items-center justify-center border-r border-white/10 text-cream transition hover:bg-white/10 touch-manipulation disabled:opacity-30"
+                    >
+                      <IconArrowUp className="h-4 w-4 -rotate-90" />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Mover para frente"
+                      title="Mover para frente"
+                      disabled={
+                        index === photos.length - 1 ||
+                        inFlight ||
+                        blurring ||
+                        rotating ||
+                        framing
+                      }
+                      onClick={(event) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        movePhoto(index, 1);
+                      }}
+                      className="inline-flex min-h-11 items-center justify-center text-cream transition hover:bg-white/10 touch-manipulation disabled:opacity-30"
+                    >
+                      <IconArrowDown className="h-4 w-4 -rotate-90" />
+                    </button>
+                  </div>
+
+                  <div className="flex items-stretch border-t border-white/10 bg-asphalt lg:hidden">
                     <button
                       type="button"
                       disabled={blurring || inFlight || rotating}

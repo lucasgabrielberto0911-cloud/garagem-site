@@ -3,6 +3,14 @@ import type { VehicleFormModel } from "../useVehicleFormState";
 import type { VehicleFormProps } from "../types";
 import { VehiclePhotoManager } from "@/components/admin/VehiclePhotoManager";
 
+const PHOTO_ANGLE_GUIDE = [
+  "1. Capa 3/4 dianteira",
+  "2. Laterais",
+  "3. Traseira",
+  "4. Interior",
+  "5. Painel / km",
+] as const;
+
 export function PhotosSection({
   form,
   vehicle,
@@ -39,12 +47,33 @@ export function PhotosSection({
 
       action={
         photos.length > 0 ? (
-          <span className="text-xs text-muted">
-            Arraste para reordenar · 1ª = capa
+          <span className="text-sm text-muted">
+            1ª = capa · setas ou alça ⠿ para reordenar
           </span>
         ) : null
       }
     >
+      <div
+        data-testid="photo-angles-guide"
+        className="mb-4 border border-white/10 bg-asphalt/60 p-3"
+      >
+        <p className="font-display text-sm font-semibold uppercase tracking-wider text-cream">
+          Roteiro sugerido de fotos (opcional)
+        </p>
+        <ol className="mt-2 flex flex-wrap gap-1.5 text-sm text-cream/90">
+          {PHOTO_ANGLE_GUIDE.map((angle) => (
+            <li
+              key={angle}
+              className="border border-white/10 bg-ink/80 px-2.5 py-1"
+            >
+              {angle}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          Guia rápido para deixar a galeria completa. Não bloqueia publicar — basta ter pelo menos 1 foto.
+        </p>
+      </div>
       <VehiclePhotoManager
         queueKey={`${adminId}:${draftScope}`}
         photos={photos}
@@ -65,7 +94,7 @@ export function PhotosSection({
         />
         Já temos vídeo deste veículo
       </label>
-      <p className="mt-2 text-xs leading-relaxed text-muted">
+      <p className="mt-2 text-sm leading-relaxed text-muted">
         Não publica o vídeo no site. O visitante continua pedindo pelo WhatsApp.
         A marcação fica só neste cadastro.
       </p>
