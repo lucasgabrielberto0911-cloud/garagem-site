@@ -93,8 +93,41 @@ const nextConfig = {
       { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
       { key: "Service-Worker-Allowed", value: "/" },
     ];
+    const agentDiscoveryHeaders = [
+      {
+        key: "Link",
+        value:
+          '</llms.txt>; rel="describedby"; type="text/markdown", </llms-full.txt>; rel="alternate"; type="text/markdown", </sitemap.xml>; rel="sitemap"; type="application/xml"',
+      },
+    ];
+    const agentDiscoverySources = [
+      "/",
+      "/estoque",
+      "/estoque/:path*",
+      "/seminovos",
+      "/seminovos/:path*",
+      "/modelos",
+      "/marca/:path*",
+      "/modelo/:path*",
+      "/guias",
+      "/guias/:path*",
+      "/guia/:path*",
+      "/financiamento",
+      "/troca",
+      "/vender",
+      "/como-funciona",
+      "/faq",
+      "/sobre",
+      "/contato",
+      "/cidades",
+      "/vendidos",
+    ];
     return [
       { source: "/(.*)", headers: security },
+      ...agentDiscoverySources.map((source) => ({
+        source,
+        headers: agentDiscoveryHeaders,
+      })),
       { source: "/api/admin/compra/:path*", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       { source: "/api/admin/fipe-historico", headers: [{ key: "Cache-Control", value: "private, no-store" }] },
       {

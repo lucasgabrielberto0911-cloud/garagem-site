@@ -8,7 +8,6 @@ import { IconWhatsApp } from "@/components/site/icons";
 import { formatCurrencyBRL } from "@/lib/format";
 import { withHotLeadAlsoViewed } from "@/lib/hot-lead";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
-import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import type { ServiceHoursConfig } from "@/lib/service-hours";
 import {
   fichaWhatsAppTracking,
@@ -27,11 +26,14 @@ function openWhatsApp(
   trackWhatsAppClick(label, { vehicleId, slug, pageOrigin: "barra fixa" });
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     event.preventDefault();
-    void queueWhatsAppIfOffline({
-      url: event.currentTarget.href || href,
-      label,
-      vehicleId,
-    });
+    const url = event.currentTarget.href || href;
+    void import("@/lib/offline-whatsapp").then(({ queueWhatsAppIfOffline }) =>
+      queueWhatsAppIfOffline({
+        url,
+        label,
+        vehicleId,
+      }),
+    );
   }
 }
 

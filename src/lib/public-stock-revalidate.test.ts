@@ -30,12 +30,17 @@ test("páginas públicas de estoque usam TTL de 1 h (a invalidação vem do pain
   assert.doesNotMatch(readSrc("lib/stock-landing-data.ts"), /catch\s*\(/);
   assert.match(readSrc("app/sitemap.ts"), /export const revalidate = 3600;/);
   assert.match(readSrc("app/sitemap.ts"), /unstable_cache\(loadPublicSitemapVehicles[^]*?revalidate: 3600,\s*tags:\s*\[VEHICLES_PUBLIC_CACHE_TAG\]/);
+  assert.match(readSrc("app/llms.txt/route.ts"), /export const revalidate = 3600;/);
+  assert.match(readSrc("app/llms-full.txt/route.ts"), /export const revalidate = 3600;/);
+  assert.match(readSrc("lib/llms-data.ts"), /unstable_cache\(loadLlmsAvailableVehicles[^]*?revalidate: 3600,\s*tags:\s*\[VEHICLES_PUBLIC_CACHE_TAG\]/);
 });
 
 test("revalidatePublicStock expira a tag na hora e só a ficha daquele veículo", () => {
   const source = readSrc("lib/public-stock-revalidate.ts");
   assert.match(source, /updateTag\(VEHICLES_PUBLIC_CACHE_TAG\)/);
   assert.match(source, /revalidateTag\(VEHICLES_PUBLIC_CACHE_TAG, \{ expire: 0 \}\)/);
+  assert.match(source, /revalidatePath\("\/llms\.txt"\)/);
+  assert.match(source, /revalidatePath\("\/llms-full\.txt"\)/);
   // O único revalidatePath de ficha em lote fica em revalidateAllPublicFichas.
   assert.equal(source.match(/^\s+revalidatePath\("\/estoque\/\[id\]"/gm)?.length, 1);
   assert.match(source, /function revalidateAllPublicFichas[^]*revalidatePath\("\/estoque\/\[id\]", "page"\)/);

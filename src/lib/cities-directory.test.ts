@@ -39,7 +39,7 @@ test("rodapé troca a lista de cidades por um único link Ver cidades", () => {
   assert.match(footer, /Combinamos o atendimento pelo WhatsApp/);
 });
 
-test("SeoInternalLinks conecta Linhares, Aracruz, Grande Vitória, Vitória e financiamento", () => {
+test("SeoInternalLinks conecta Linhares, Aracruz, Grande Vitória, Vitória, financiamento, troca e guias", () => {
   const html = renderToStaticMarkup(createElement(SeoInternalLinks));
   for (const href of [
     "/seminovos/linhares",
@@ -50,6 +50,10 @@ test("SeoInternalLinks conecta Linhares, Aracruz, Grande Vitória, Vitória e fi
     "/seminovos/vila-velha",
     "/seminovos/colatina",
     "/financiamento",
+    "/troca",
+    "/guias",
+    "/guias/documentos-comprar-seminovo-es",
+    "/guias/transferencia-veiculo-es",
   ]) {
     assert.match(html, new RegExp(`href="${href}"`), href);
   }

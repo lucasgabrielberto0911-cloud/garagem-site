@@ -11,9 +11,14 @@ const AI_USER_AGENTS = [
   "OAI-SearchBot",
   "ChatGPT-User",
   "PerplexityBot",
+  "Perplexity-User",
   "ClaudeBot",
+  "Claude-SearchBot",
+  "Claude-User",
   "Google-Extended",
   "Applebot-Extended",
+  "DuckAssistBot",
+  "Meta-ExternalFetcher",
 ] as const;
 
 const META_USER_AGENTS = [

@@ -36,6 +36,8 @@ test("regra mais específica libera só o feed exato e as fotos para Meta", () =
     const blocks = [rule.disallow ?? []].flat();
     for (const [path, expected] of [
       ["/estoque/exemplo", true],
+      ["/llms.txt", true],
+      ["/llms-full.txt", true],
       ["/api/meta/catalog.csv", meta],
       ["/api/catalog-jpg/veiculo/foto.jpg", meta],
       ["/api/meta/catalog.csv/privado", false],
@@ -52,5 +54,24 @@ test("regra mais específica libera só o feed exato e as fotos para Meta", () =
         .sort((a, b) => b.value.length - a.value.length || Number(b.allow) - Number(a.allow));
       assert.equal(matches[0]?.allow ?? true, expected, `${rule.userAgent}: ${path}`);
     }
+  }
+});
+
+test("robots.txt inclui agentes recentes de busca por IA com as mesmas restrições públicas", () => {
+  const rawRules = robots().rules;
+  const rules = Array.isArray(rawRules) ? rawRules : [rawRules];
+  for (const agent of [
+    "Claude-SearchBot",
+    "Claude-User",
+    "Perplexity-User",
+    "DuckAssistBot",
+    "Meta-ExternalFetcher",
+  ]) {
+    const rule = rules.find((r) => r.userAgent === agent);
+    assert.ok(rule, `Falta regra para ${agent}`);
+    assert.equal(rule.allow, "/");
+    const disallow = Array.isArray(rule.disallow) ? rule.disallow : [rule.disallow];
+    assert.ok(disallow.includes("/admin"));
+    assert.ok(disallow.includes("/api"));
   }
 });
