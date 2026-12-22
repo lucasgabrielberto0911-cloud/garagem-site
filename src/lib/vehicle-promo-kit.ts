@@ -1,6 +1,23 @@
 import { formatCurrencyBRL, formatNumberBR } from "@/lib/format";
+import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
 import { site } from "@/lib/site";
 import { inferGearFromText, resolveTransmission } from "@/lib/vehicle-display";
+import {
+  PROMO_BADGE_OPTIONS,
+  PROMO_HOOK_OPTIONS,
+  PROMO_WHATSAPP_UTM,
+  appendPromoUtm,
+  resolveDefaultPromoHook,
+  resolvePromoBadgeText,
+  resolveVehicleEmoji,
+  shouldHidePromoPrice,
+  type PromoBadgePreset,
+  type PromoHookPreset,
+} from "@/lib/vehicle-promo-options";
+import {
+  drawStorySpecIcon,
+  type StoryIconDrawContext,
+} from "@/lib/vehicle-promo-story-icons";
 import {
   renderStoryV2Art,
   STORY_V2_SAFE_BOTTOM,
@@ -14,6 +31,19 @@ import {
   vehicleSlug,
   type VehiclePathInput,
 } from "@/lib/vehicle-slug";
+
+export {
+  PROMO_BADGE_OPTIONS,
+  PROMO_HOOK_OPTIONS,
+  PROMO_WHATSAPP_UTM,
+  appendPromoUtm,
+  resolveDefaultPromoHook,
+  resolvePromoBadgeText,
+  resolveVehicleEmoji,
+  shouldHidePromoPrice,
+  type PromoBadgePreset,
+  type PromoHookPreset,
+};
 
 /** Vermelho oficial extraído do logo real da Garagem (nunca dourado). */
 export const PROMO_BRAND_RED = "#F80000";
@@ -141,6 +171,7 @@ export const PROMO_ART_ORDER: readonly PromoArtKind[] = [
 ] as const;
 
 export type PromoVehicle = VehiclePathInput & {
+  category?: string | null;
   year: number;
   km: number;
   transmission?: string | null;
@@ -402,9 +433,10 @@ export function shouldFetchPromoVehiclePhotos(
 }
 
 /**
- * URL leve same-origin usada apenas para inspecionar candidatas à foto interna
- * no navegador: prefere `thumbnailUrl` same-origin (card WebP leve em cache),
- * caindo no proxy `/api/fotos/story/...` quando a miniatura não for local.
+ * URL leve same-origin usada para miniaturas clicáveis e para inspecionar
+ * candidatas à foto interna no navegador: prefere `thumbnailUrl` same-origin
+ * (card WebP leve em cache), caindo no proxy `/api/fotos/story/...&probe=1`
+ * quando a miniatura não for local.
  */
 export function resolvePromoDetailProbeSrc(
   vehicle: Pick<PromoVehicle, "id" | "photos">,
@@ -415,8 +447,15 @@ export function resolvePromoDetailProbeSrc(
   if (thumb && thumb.startsWith("/") && !thumb.startsWith("//")) {
     return thumb;
   }
-  return resolvePromoPhotoSrc(vehicle, photoIndex);
+  const baseSrc = resolvePromoPhotoSrc(vehicle, photoIndex);
+  if (baseSrc.startsWith("/api/fotos/story/")) {
+    const separator = baseSrc.includes("?") ? "&" : "?";
+    return `${baseSrc}${separator}probe=1`;
+  }
+  return baseSrc;
 }
+
+export const resolvePromoThumbnailSrc = resolvePromoDetailProbeSrc;
 
 export const resolveStoryPhotoSrc = resolvePromoPhotoSrc;
 
@@ -557,9 +596,57 @@ export function buildPromoZipFileName(vehicle: VehiclePathInput): string {
 
 const MAX_INSTAGRAM_HASHTAGS = 5;
 
+export type PromoTextOptions = {
+  siteOrigin?: string;
+  hook?: PromoHookPreset | null;
+};
+
+function normalizePromoTextOptions(
+  siteOriginOrOptions?: string | PromoTextOptions,
+): { siteOrigin: string; hook: PromoHookPreset | null } {
+  if (typeof siteOriginOrOptions === "string") {
+    return { siteOrigin: siteOriginOrOptions, hook: null };
+  }
+  return {
+    siteOrigin: siteOriginOrOptions?.siteOrigin ?? site.url,
+    hook: siteOriginOrOptions?.hook ?? null,
+  };
+}
+
+function sanitizeMarketplaceText(raw?: string | null): string {
+  return sanitizePromoText(raw)
+    .replace(/\b(?:tabela\s+)?fipe\b/gi, " ")
+    .replace(/\bparcelas?\b/gi, " ")
+    .replace(/\bentrada\s*\+/gi, " ")
+    .replace(/\bsimula(?:r|ção|cao)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s·•,-]+|[\s·•,-]+$/g, "")
+    .trim();
+}
+
+function resolvePromoHookLine(
+  hook: PromoHookPreset,
+  hidePrice: boolean,
+  forWhatsApp: boolean,
+): string {
+  if (hidePrice) {
+    return forWhatsApp
+      ? "🤝 *Mais um entregue pela Garagem!*"
+      : "🤝 Mais um entregue pela Garagem!";
+  }
+  if (hook === "oportunidade") {
+    return forWhatsApp
+      ? "🔥 *Oportunidade na Garagem!*"
+      : "🔥 Oportunidade na Garagem!";
+  }
+  return forWhatsApp
+    ? "✨ *Acabou de chegar na Garagem!*"
+    : "✨ Acabou de chegar na Garagem!";
+}
+
 function buildPromoVehicleUrl(
   vehicle: VehiclePathInput,
-  siteOrigin = site.url,
+  siteOrigin: string = site.url,
 ): string {
   const origin =
     (siteOrigin || site.url).trim().replace(/\/+$/, "") || site.url;
@@ -568,9 +655,16 @@ function buildPromoVehicleUrl(
 
 export function buildWhatsAppPromo(
   vehicle: PromoVehicle,
-  siteOrigin = site.url,
+  siteOriginOrOptions: string | PromoTextOptions = site.url,
 ): string {
-  const isSold = vehicle.status === "vendido";
+  const { siteOrigin, hook: requestedHook } =
+    normalizePromoTextOptions(siteOriginOrOptions);
+  const isSold = isSoldOrAwaitingDelivery(vehicle.status);
+  const hook = isSold
+    ? "entregue"
+    : (requestedHook ?? resolveDefaultPromoHook(isSold));
+  const hidePrice = shouldHidePromoPrice(vehicle.status, hook);
+  const emoji = resolveVehicleEmoji(vehicle.category);
   const cleanBrand = sanitizePromoText(vehicle.brand);
   const cleanModel = sanitizePromoText(vehicle.model);
   const cleanVersion = sanitizePromoText(vehicle.version);
@@ -583,18 +677,29 @@ export function buildWhatsAppPromo(
     vehicle.version,
     vehicle.transmission,
   );
-  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
+  const url = appendPromoUtm(buildPromoVehicleUrl(vehicle, siteOrigin));
+  const hasPrice = Number.isFinite(vehicle.price) && vehicle.price > 0;
 
   const lines = [
-    `🚗 *${title}*`,
+    resolvePromoHookLine(hook, hidePrice, true),
+    `${emoji} *${title}*`,
     `📅 Ano: ${yearText}`,
     `🛣️ KM: ${kmText}`,
     ...(transmission ? [`⚙️ Câmbio: ${transmission}`] : []),
-    ...(!isSold
-      ? [`💰 À vista: *${formatCurrencyBRL(vehicle.price)}*`]
+    ...(!hidePrice
+      ? [
+          hasPrice
+            ? `💰 À vista: *${formatCurrencyBRL(vehicle.price)}*`
+            : `💰 Valor: *Consulte*`,
+        ]
       : [`🏷️ *Veículo vendido*`]),
     "",
-    `✅ Aceitamos troca · Financiamos em até 60x`,
+    ...(!hidePrice
+      ? [
+          `✅ Garantia de 3 meses (motor e câmbio)`,
+          `✅ Aceitamos troca · Financiamos em até 60x · Cartão em até 18x`,
+        ]
+      : [`🔎 Procurando um assim? Fale com a gente no WhatsApp!`]),
     `📍 ${PROMO_SERVICE_AREAS_TEXT}`,
     `📲 ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}`,
     `📸 Instagram: ${site.instagram}`,
@@ -606,9 +711,15 @@ export function buildWhatsAppPromo(
 
 export function buildInstagramPromo(
   vehicle: PromoVehicle,
-  siteOrigin = site.url,
+  siteOriginOrOptions: string | PromoTextOptions = site.url,
 ): string {
-  const isSold = vehicle.status === "vendido";
+  const { hook: requestedHook } =
+    normalizePromoTextOptions(siteOriginOrOptions);
+  const isSold = isSoldOrAwaitingDelivery(vehicle.status);
+  const hook = isSold
+    ? "entregue"
+    : (requestedHook ?? resolveDefaultPromoHook(isSold));
+  const hidePrice = shouldHidePromoPrice(vehicle.status, hook);
   const cleanBrand = sanitizePromoText(vehicle.brand);
   const cleanModel = sanitizePromoText(vehicle.model);
   const cleanVersion = sanitizePromoText(vehicle.version);
@@ -622,7 +733,7 @@ export function buildInstagramPromo(
     vehicle.transmission,
   );
   const accessories = parseAccessories(vehicle.accessories).slice(0, 4);
-  const url = buildPromoVehicleUrl(vehicle, siteOrigin);
+  const hasPrice = Number.isFinite(vehicle.price) && vehicle.price > 0;
 
   const modelTag = formatPromoTag(vehicle.model);
   const brandTag = formatPromoTag(vehicle.brand);
@@ -640,22 +751,114 @@ export function buildInstagramPromo(
     .join(" ");
 
   const lines = [
+    resolvePromoHookLine(hook, hidePrice, false),
     `${title} — ${yearText}`,
     "",
-    ...(!isSold
-      ? [`💰 ${formatCurrencyBRL(vehicle.price)} à vista`]
+    ...(!hidePrice
+      ? [
+          hasPrice
+            ? `💰 ${formatCurrencyBRL(vehicle.price)} à vista`
+            : "💰 Consulte condições no WhatsApp",
+        ]
       : ["🏷️ Veículo vendido"]),
     `• Ano: ${yearText}`,
     `• KM: ${kmText}`,
     ...(transmission ? [`• Câmbio: ${transmission}`] : []),
-    ...accessories.map((item) => `• ${item}`),
+    ...(!hidePrice ? accessories.map((item) => `• ${item}`) : []),
     "",
-    "Aceitamos troca e financiamos em até 60x.",
+    ...(!hidePrice
+      ? [
+          "Garantia de 3 meses (motor e câmbio).",
+          "Aceitamos troca e financiamos em até 60x (cartão em até 18x).",
+        ]
+      : ["Procurando um seminovo assim? Chama no WhatsApp ou confira o estoque no link da bio."]),
     `${PROMO_SERVICE_AREAS_TEXT}. ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}.`,
     `Instagram: ${site.instagram}`,
-    `Confira no site: ${url}`,
+    `Link na bio: ${PROMO_DOMAIN_TEXT}`,
     "",
     hashtags,
+  ];
+
+  return lines.join("\n");
+}
+
+/**
+ * Texto pronto para OLX e Facebook Marketplace: título objetivo, ficha limpa e
+ * opcionais sanitizados. Nunca inclui placa, chassi, RENAVAM, CPF, FIPE,
+ * parcela, entrada +, consignado, potência/marchas nem cidade do veículo.
+ */
+export function buildMarketplacePromo(
+  vehicle: PromoVehicle,
+  siteOriginOrOptions?: string | PromoTextOptions,
+): string {
+  const { hook: requestedHook } =
+    normalizePromoTextOptions(siteOriginOrOptions);
+  const isSold = isSoldOrAwaitingDelivery(vehicle.status);
+  const hook = isSold
+    ? "entregue"
+    : (requestedHook ?? resolveDefaultPromoHook(isSold));
+  const hidePrice = shouldHidePromoPrice(vehicle.status, hook);
+  const cleanBrand = sanitizeMarketplaceText(vehicle.brand);
+  const cleanModel = sanitizeMarketplaceText(vehicle.model);
+  const cleanVersion = sanitizeMarketplaceText(vehicle.version);
+  const cleanFuel = sanitizeMarketplaceText(vehicle.fuel);
+  const cleanColor = sanitizeMarketplaceText(vehicle.color);
+  const yearText = formatPromoYear(vehicle);
+  const kmText = formatPromoKm(vehicle.km);
+  const transmission = resolvePromoTransmission(
+    vehicle.version,
+    vehicle.transmission,
+  );
+  const title = [cleanBrand, cleanModel, cleanVersion, yearText]
+    .filter(Boolean)
+    .join(" ");
+  const hasPrice = Number.isFinite(vehicle.price) && vehicle.price > 0;
+
+  const accessories = Array.from(
+    new Set(
+      parseAccessories(vehicle.accessories)
+        .map((item) => sanitizeMarketplaceText(item))
+        .filter(Boolean),
+    ),
+  ).slice(0, 12);
+
+  const specLines = [
+    `Ano: ${yearText}`,
+    `KM: ${kmText}`,
+    ...(transmission ? [`Câmbio: ${transmission}`] : []),
+    ...(cleanFuel ? [`Combustível: ${cleanFuel}`] : []),
+    ...(cleanColor ? [`Cor: ${cleanColor}`] : []),
+    ...(!hidePrice
+      ? [
+          hasPrice
+            ? `Valor à vista: ${formatCurrencyBRL(vehicle.price)}`
+            : "Valor: Consulte",
+        ]
+      : ["Status: Veículo vendido"]),
+  ];
+
+  const lines = [
+    title,
+    "",
+    "Ficha do veículo:",
+    ...specLines.map((line) => `- ${line}`),
+    ...(accessories.length > 0 && !hidePrice
+      ? ["", "Principais opcionais:", ...accessories.map((item) => `- ${item}`)]
+      : []),
+    "",
+    ...(!hidePrice
+      ? [
+          "Condições:",
+          "- Garantia de 3 meses (motor e câmbio).",
+          "- Aceitamos troca.",
+          "- Financiamento em até 60x e cartão em até 18x.",
+        ]
+      : [
+          "Mais um entregue pela Garagem! Procurando um modelo parecido? Fale com a gente.",
+        ]),
+    "",
+    `${PROMO_SERVICE_AREAS_TEXT}. ${PROMO_APPOINTMENT_TEXT}: ${site.whatsappLabel}.`,
+    `Site: ${PROMO_DOMAIN_TEXT} · Instagram: ${site.instagram}`,
   ];
 
   return lines.join("\n");
@@ -670,8 +873,12 @@ export type PromoRenderOptions = {
   detailFocus?: readonly [number, number];
   /** Caixa normalizada (0..1) [x, y, w, h] do carro na foto principal (opcional). */
   carBox?: NormalizedCarBox | null;
-  /** Selo "ACABOU DE CHEGAR" no Story V2 (boolean ou texto customizado). */
+  /** Selo "ACABOU DE CHEGAR" legado no Story V2 (boolean ou texto customizado). */
   arrivalTag?: boolean | string | null;
+  /** Selo configurável compartilhado entre Feed V2, Capa V2 e Story V2. */
+  badge?: PromoBadgePreset | null;
+  /** Gancho selecionado (Novidade, Oportunidade, Mais um entregue). */
+  hook?: PromoHookPreset | null;
   /** Família Archivo (normal + italic) carregada via next/font para o Story V2. */
   storyFontFamily?: string;
   /** Sobrescrita opcional da família display itálica (ExtraCondensed) do Story V2. */
@@ -811,17 +1018,86 @@ function drawBrandLogo(
   }
 }
 
-function drawPhotoFrame4x3(
+export function drawRoundedRectPath(
+  ctx: PromoCanvasContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, w, h, radius);
+    return;
+  }
+  if (ctx.moveTo && ctx.arcTo && ctx.closePath) {
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+    return;
+  }
+  ctx.rect(x, y, w, h);
+}
+
+function tracePromoTicketPath(
+  ctx: PromoCanvasContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  bodyWidth: number,
+  radius: number,
+  notchRadius: number,
+): void {
+  const seamX = x + bodyWidth;
+  ctx.beginPath();
+  if (ctx.moveTo && ctx.lineTo && ctx.arcTo && ctx.arc && ctx.closePath) {
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(seamX - notchRadius, y);
+    ctx.arc(seamX, y, notchRadius, Math.PI, 0, true);
+    ctx.lineTo(x + w - radius, y);
+    ctx.arcTo(x + w, y, x + w, y + radius, radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+    ctx.lineTo(seamX + notchRadius, y + h);
+    ctx.arc(seamX, y + h, notchRadius, 0, Math.PI, true);
+    ctx.lineTo(x + radius, y + h);
+    ctx.arcTo(x, y + h, x, y + h - radius, radius);
+    ctx.lineTo(x, y + radius);
+    ctx.arcTo(x, y, x + radius, y, radius);
+    ctx.closePath();
+    return;
+  }
+  ctx.rect(x, y, w, h);
+}
+
+export function drawPromoPhotoFrame(
   ctx: PromoCanvasContext2D,
   photoBox: PhotoPlacement,
   photoImg: PromoImageSource | null | undefined,
   bodyFamily: string,
-) {
+  radius = 20,
+): void {
   const { x: photoX, y: photoY, width: photoW, height: photoH } = photoBox;
 
-  // Base escura do quadro 4:3
+  // Base escura com sombra sutil
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.45)";
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
   ctx.fillStyle = PROMO_SURFACE_DARK;
-  ctx.fillRect(photoX, photoY, photoW, photoH);
+  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, radius);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(photoX, photoY, photoW, photoH);
+  }
+  ctx.restore();
 
   if (
     photoImg &&
@@ -836,8 +1112,7 @@ function drawPhotoFrame4x3(
     );
 
     ctx.save();
-    ctx.beginPath();
-    ctx.rect(photoX, photoY, photoW, photoH);
+    drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, radius);
     ctx.clip();
 
     if (layout.needsBlurredBackdrop) {
@@ -852,12 +1127,13 @@ function drawPhotoFrame4x3(
       );
       ctx.restore();
 
-      ctx.fillStyle = "rgba(13, 13, 15, 0.20)";
+      ctx.fillStyle = "rgba(13, 13, 15, 0.22)";
       ctx.fillRect(photoX, photoY, photoW, photoH);
     }
 
-    // Foto principal sem filtro: preserva 100% as cores originais e a placa
+    // Foto principal sem filtro: preserva 100% as cores originais
     ctx.filter = "none";
+    ctx.imageSmoothingQuality = "high";
     ctx.drawImage(
       photoImg as HTMLImageElement,
       layout.foreground.x,
@@ -873,152 +1149,374 @@ function drawPhotoFrame4x3(
     ctx.fillText("Foto do veículo", photoX + photoW / 2, photoY + photoH / 2);
   }
 
-  // Moldura externa discreta + filete vermelho inferior fora da área da foto
-  if (ctx.strokeRect) {
-    ctx.strokeStyle = PROMO_BORDER_DARK;
-    ctx.lineWidth = 2;
+  // Moldura fina translúcida + filete vermelho inferior discreto
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,0.22)";
+  ctx.lineWidth = 2;
+  drawRoundedRectPath(ctx, photoX, photoY, photoW, photoH, radius);
+  if (typeof ctx.stroke === "function") {
+    ctx.stroke();
+  } else if (ctx.strokeRect) {
     ctx.strokeRect(photoX, photoY, photoW, photoH);
   }
+  ctx.restore();
+
   ctx.fillStyle = PROMO_BRAND_RED;
-  ctx.fillRect(photoX, photoY + photoH, photoW, 6);
+  ctx.fillRect(photoX + 24, photoY + photoH + 2, photoW - 48, 5);
 }
 
-function drawSpecsRow(
+function drawPromoBadgePill(
   ctx: PromoCanvasContext2D,
-  specs: Array<{ label: string; value: string }>,
-  rowBox: PhotoPlacement,
+  text: string,
+  rightEdgeX: number,
+  y: number,
+  height: number,
+  maxWidth: number,
+  titleFamily: string,
+): void {
+  const padX = Math.round(height * 0.85);
+  const availTextW = Math.max(100, maxWidth - padX);
+  fitFontSize(
+    ctx,
+    text,
+    availTextW,
+    Math.round(height * 0.56),
+    18,
+    (px) => `italic 800 ${px}px ${titleFamily}`,
+  );
+  const measuredW = ctx.measureText
+    ? ctx.measureText(text).width
+    : Math.min(availTextW, text.length * height * 0.34);
+  const pillW = Math.min(maxWidth, Math.max(120, measuredW + padX));
+  const pillX = rightEdgeX - pillW;
+
+  ctx.save();
+  ctx.fillStyle = PROMO_BRAND_RED;
+  drawRoundedRectPath(ctx, pillX, y, pillW, height, 6);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(pillX, y, pillW, height);
+  }
+  ctx.textAlign = "center";
+  ctx.fillStyle = "#FFFFFF";
+  ctx.fillText(text, pillX + pillW / 2, y + height * 0.68, pillW - 18);
+  ctx.restore();
+}
+
+function drawPromoSpecsBar(
+  ctx: PromoCanvasContext2D,
+  specs: Array<{ icon: "cal" | "gauge" | "gear"; label: string; value: string }>,
+  box: PhotoPlacement,
   displayFamily: string,
   bodyFamily: string,
-) {
+): void {
+  ctx.save();
+  ctx.fillStyle = PROMO_SURFACE_DARK;
+  drawRoundedRectPath(ctx, box.x, box.y, box.width, box.height, 12);
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+  }
+  ctx.strokeStyle = PROMO_BORDER_DARK;
+  ctx.lineWidth = 2;
+  drawRoundedRectPath(ctx, box.x, box.y, box.width, box.height, 12);
+  if (typeof ctx.stroke === "function") {
+    ctx.stroke();
+  } else if (ctx.strokeRect) {
+    ctx.strokeRect(box.x, box.y, box.width, box.height);
+  }
+  ctx.fillStyle = PROMO_BRAND_RED;
+  ctx.fillRect(box.x, box.y + 10, 6, box.height - 20);
+  ctx.restore();
+
   const count = Math.max(1, specs.length);
-  const gap = 18;
-  const cardWidth = (rowBox.width - gap * (count - 1)) / count;
+  const segW = (box.width - 12) / count;
+  const iconSize = Math.round(box.height * 0.44);
+  const valueFontPx = box.height >= 64 ? 26 : 22;
 
   specs.forEach((spec, idx) => {
-    const cx = rowBox.x + idx * (cardWidth + gap);
-    ctx.fillStyle = PROMO_SURFACE_DARK;
-    ctx.fillRect(cx, rowBox.y, cardWidth, rowBox.height);
-    if (ctx.strokeRect) {
-      ctx.strokeStyle = PROMO_BORDER_DARK;
-      ctx.lineWidth = 2;
-      ctx.strokeRect(cx, rowBox.y, cardWidth, rowBox.height);
+    const segX = box.x + 12 + idx * segW;
+    if (idx > 0) {
+      ctx.fillStyle = "rgba(255,255,255,0.18)";
+      ctx.fillRect(segX, box.y + 14, 2, box.height - 28);
     }
-    // Detalhe lateral vermelho sólido
-    ctx.fillStyle = PROMO_BRAND_RED;
-    ctx.fillRect(cx, rowBox.y, 6, rowBox.height);
 
+    const iconX = segX + 20;
+    const iconY = box.y + (box.height - iconSize) / 2;
+    drawStorySpecIcon(
+      ctx as StoryIconDrawContext,
+      spec.icon,
+      iconX,
+      iconY,
+      iconSize,
+      "#FF5A5A",
+      spec.icon === "gear" ? spec.value.slice(0, 1) : "",
+      displayFamily,
+    );
+
+    const textX = iconX + iconSize + 12;
+    const availW = segW - iconSize - 42;
     ctx.textAlign = "left";
-    ctx.fillStyle = "#A1A1AA";
-    ctx.font = `600 18px ${bodyFamily}`;
-    ctx.fillText(spec.label, cx + 22, rowBox.y + 34, cardWidth - 36);
-
     ctx.fillStyle = "#FFFFFF";
     fitFontSize(
       ctx,
       spec.value,
-      cardWidth - 36,
-      30,
-      20,
+      availW,
+      valueFontPx,
+      16,
       (px) => `700 ${px}px ${displayFamily}`,
     );
-    ctx.fillText(
-      spec.value,
-      cx + 22,
-      rowBox.y + rowBox.height - 20,
-      cardWidth - 36,
-    );
+    ctx.fillText(spec.value, textX, box.y + box.height * 0.63, availW);
+
+    // Mantém também rótulo acessível discreto de fonte Inter no contexto
+    ctx.fillStyle = "#A1A1AA";
+    ctx.font = `600 12px ${bodyFamily}`;
   });
 }
 
-function drawPriceBlock(
+function drawPromoTicketBlock(
   ctx: PromoCanvasContext2D,
   vehicle: PromoVehicle,
   box: PhotoPlacement,
   titleFamily: string,
   displayFamily: string,
   bodyFamily: string,
-  layout: "wide" | "compact" = "wide",
-) {
-  const isSold = vehicle.status === "vendido";
+  isSold: boolean,
+  stubWidth: number,
+  radius: number,
+  notchRadius: number,
+): void {
+  const bodyWidth = box.width - stubWidth;
+  const seamX = box.x + bodyWidth;
+
+  // Sombra externa suave do ingresso
+  ctx.save();
+  ctx.shadowColor = "rgba(0,0,0,0.48)";
+  ctx.shadowBlur = 26;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  tracePromoTicketPath(
+    ctx,
+    box.x,
+    box.y,
+    box.width,
+    box.height,
+    bodyWidth,
+    radius,
+    notchRadius,
+  );
+  if (typeof ctx.fill === "function") {
+    ctx.fill();
+  } else {
+    ctx.fillRect(box.x, box.y, box.width, box.height);
+  }
+  ctx.restore();
+
+  // Corpo + canhoto recortados no contorno do ingresso
+  ctx.save();
+  tracePromoTicketPath(
+    ctx,
+    box.x,
+    box.y,
+    box.width,
+    box.height,
+    bodyWidth,
+    radius,
+    notchRadius,
+  );
+  ctx.clip();
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const bodyGrad = ctx.createLinearGradient(0, box.y, 0, box.y + box.height);
+    if (isSold) {
+      bodyGrad.addColorStop(0, "#27272A");
+      bodyGrad.addColorStop(1, "#18181B");
+    } else {
+      bodyGrad.addColorStop(0, "#FFFFFF");
+      bodyGrad.addColorStop(1, "#E9E9EC");
+    }
+    ctx.fillStyle = bodyGrad;
+  } else {
+    ctx.fillStyle = isSold ? "#27272A" : "#FFFFFF";
+  }
+  ctx.fillRect(box.x, box.y, bodyWidth, box.height);
+
+  if (typeof ctx.createLinearGradient === "function") {
+    const stubGrad = ctx.createLinearGradient(0, box.y, 0, box.y + box.height);
+    stubGrad.addColorStop(0, "#FF1F1F");
+    stubGrad.addColorStop(1, "#C80000");
+    ctx.fillStyle = stubGrad;
+  } else {
+    ctx.fillStyle = PROMO_BRAND_RED;
+  }
+  ctx.fillRect(seamX, box.y, stubWidth, box.height);
+  ctx.restore();
+
+  // Picote tracejado vertical
+  ctx.save();
+  ctx.strokeStyle = isSold ? "rgba(255,255,255,0.28)" : "rgba(11,11,13,0.32)";
+  ctx.setLineDash?.([8, 8]);
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo?.(seamX, box.y + 18);
+  ctx.lineTo?.(seamX, box.y + box.height - 18);
+  ctx.stroke?.();
+  ctx.setLineDash?.([]);
+  ctx.restore();
+
+  // Conteúdo do corpo do ingresso (Preço à vista ou MAIS UM ENTREGUE / VENDIDO)
+  const padLeft = 32;
+  const innerBodyW = bodyWidth - padLeft * 2;
+  const isCompact = box.height < 130;
 
   if (isSold) {
-    ctx.fillStyle = "#27272A";
-    ctx.fillRect(box.x, box.y, box.width, box.height);
-    ctx.fillStyle = PROMO_BRAND_RED;
-    ctx.fillRect(box.x, box.y, 10, box.height);
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FF4D4D";
+    ctx.font = `700 ${isCompact ? 18 : 20}px ${bodyFamily}`;
+    ctx.fillText(
+      "MAIS UM ENTREGUE",
+      box.x + padLeft,
+      box.y + (isCompact ? 34 : 40),
+      innerBodyW,
+    );
 
-    ctx.textAlign = "center";
     ctx.fillStyle = "#F7F5F2";
-    ctx.font = `italic 800 ${layout === "wide" ? 56 : 50}px ${titleFamily}`;
+    fitFontSize(
+      ctx,
+      "VENDIDO",
+      innerBodyW,
+      isCompact ? 62 : 76,
+      44,
+      (px) => `italic 800 ${px}px ${titleFamily}`,
+    );
     ctx.fillText(
       "VENDIDO",
-      box.x + box.width / 2,
-      box.y + box.height / 2 + 19,
-      box.width - 40,
+      box.x + padLeft,
+      box.y + box.height - (isCompact ? 22 : 24),
+      innerBodyW,
+    );
+
+    // Canhoto comemorativo sem preço
+    ctx.textAlign = "center";
+    const stubCenterX = seamX + stubWidth / 2;
+    const isAwaiting = vehicle.status === "aguardando_entrega";
+    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.font = `700 ${isCompact ? 18 : 20}px ${displayFamily}`;
+    ctx.fillText(
+      isAwaiting ? "EM PREPARAÇÃO" : "OBRIGADO",
+      stubCenterX,
+      box.y + box.height * 0.44,
+      stubWidth - 32,
+    );
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `italic 800 ${isCompact ? 26 : 30}px ${titleFamily}`;
+    ctx.fillText(
+      isAwaiting ? "PARA ENTREGA" : "PELA CONFIANÇA",
+      stubCenterX,
+      box.y + box.height * 0.72,
+      stubWidth - 28,
     );
     return;
   }
 
-  ctx.fillStyle = PROMO_BRAND_RED;
-  ctx.fillRect(box.x, box.y, box.width, box.height);
-
-  // Detalhe geométrico automotivo no canto direito em vermelho escuro
-  drawDiagonalSlash(
-    ctx,
-    box.x + box.width - 96,
-    box.y,
-    56,
-    box.height,
-    24,
-    PROMO_BRAND_RED_DARK,
-  );
-
-  const priceStr = formatCurrencyBRL(vehicle.price);
-
-  if (layout === "wide") {
+  const hasPrice = Number.isFinite(vehicle.price) && vehicle.price > 0;
+  if (hasPrice) {
+    const priceLabel = formatCurrencyBRL(vehicle.price);
     ctx.textAlign = "left";
-    ctx.fillStyle = "#FFE4E4";
-    ctx.font = `700 20px ${bodyFamily}`;
-    ctx.fillText("PREÇO À VISTA", box.x + 34, box.y + box.height / 2 + 7);
+    ctx.fillStyle = PROMO_BRAND_RED;
+    ctx.font = `700 ${isCompact ? 18 : 20}px ${bodyFamily}`;
+    ctx.fillText(
+      "PREÇO À VISTA",
+      box.x + padLeft,
+      box.y + (isCompact ? 34 : 40),
+      innerBodyW,
+    );
 
-    ctx.textAlign = "right";
-    ctx.fillStyle = "#FFFFFF";
+    ctx.fillStyle = "#0B0B0D";
     fitFontSize(
       ctx,
-      priceStr,
-      box.width - 250,
-      56,
-      36,
-      (px) => `700 ${px}px ${displayFamily}`,
+      priceLabel,
+      innerBodyW,
+      isCompact ? 62 : 76,
+      40,
+      (px) => `italic 800 ${px}px ${titleFamily}`,
     );
     ctx.fillText(
-      priceStr,
-      box.x + box.width - 36,
-      box.y + box.height / 2 + 19,
-      box.width - 250,
+      priceLabel,
+      box.x + padLeft,
+      box.y + box.height - (isCompact ? 22 : 26),
+      innerBodyW,
     );
   } else {
     ctx.textAlign = "left";
-    ctx.fillStyle = "#FFE4E4";
-    ctx.font = `700 18px ${bodyFamily}`;
-    ctx.fillText("PREÇO À VISTA", box.x + 26, box.y + 38);
-
-    ctx.fillStyle = "#FFFFFF";
-    fitFontSize(
-      ctx,
-      priceStr,
-      box.width - 52,
-      48,
-      30,
-      (px) => `700 ${px}px ${displayFamily}`,
-    );
+    ctx.fillStyle = PROMO_BRAND_RED;
+    ctx.font = `700 ${isCompact ? 18 : 20}px ${bodyFamily}`;
     ctx.fillText(
-      priceStr,
-      box.x + 26,
-      box.y + box.height - 26,
-      box.width - 52,
+      "VALOR",
+      box.x + padLeft,
+      box.y + (isCompact ? 34 : 40),
+      innerBodyW,
+    );
+    ctx.fillStyle = "#0B0B0D";
+    ctx.font = `italic 800 ${isCompact ? 58 : 70}px ${titleFamily}`;
+    ctx.fillText(
+      "CONSULTE",
+      box.x + padLeft,
+      box.y + box.height - (isCompact ? 22 : 26),
+      innerBodyW,
     );
   }
+
+  // Conteúdo do canhoto vermelho (troca + até 60x, sem parcela)
+  const stubX = seamX + 24;
+  const stubInnerW = stubWidth - 48;
+  drawStorySpecIcon(
+    ctx as StoryIconDrawContext,
+    "swap",
+    stubX,
+    box.y + (isCompact ? 18 : 22),
+    24,
+    "#FFFFFF",
+  );
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#FFFFFF";
+  fitFontSize(
+    ctx,
+    "ACEITAMOS TROCA",
+    stubInnerW - 32,
+    isCompact ? 15 : 17,
+    13,
+    (px) => `700 ${px}px ${bodyFamily}`,
+  );
+  ctx.fillText(
+    "ACEITAMOS TROCA",
+    stubX + 32,
+    box.y + (isCompact ? 36 : 41),
+    stubInnerW - 32,
+  );
+
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.fillRect(stubX, box.y + (isCompact ? 52 : 58), stubInnerW, 2);
+
+  ctx.fillStyle = "#FFE4E4";
+  ctx.font = `700 ${isCompact ? 14 : 16}px ${bodyFamily}`;
+  ctx.fillText(
+    "FINANCIAMOS EM",
+    stubX,
+    box.y + (isCompact ? 76 : 86),
+    stubInnerW,
+  );
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.font = `italic 800 ${isCompact ? 34 : 42}px ${titleFamily}`;
+  ctx.fillText(
+    "ATÉ 60X",
+    stubX,
+    box.y + box.height - (isCompact ? 16 : 20),
+    stubInnerW,
+  );
 }
 
 export function renderPromoArt(
@@ -1031,11 +1529,18 @@ export function renderPromoArt(
   const W = spec.width;
   const H = spec.height;
   const { titleFamily, displayFamily, bodyFamily } = resolvePromoFonts(options);
+  const isSold = shouldHidePromoPrice(vehicle.status, options?.hook);
+  const badgeText = resolvePromoBadgeText(
+    options?.badge ?? options?.arrivalTag,
+    isSold,
+    sanitizePromoText,
+  );
 
   const cleanBrand = sanitizePromoText(vehicle.brand).toLocaleUpperCase("pt-BR");
   const cleanModel = sanitizePromoText(vehicle.model).toLocaleUpperCase("pt-BR");
-  const fullTitle = [cleanBrand, cleanModel].filter(Boolean).join(" ");
-  const cleanVersion = sanitizePromoText(vehicle.version);
+  const cleanVersion = sanitizePromoText(vehicle.version).toLocaleUpperCase("pt-BR");
+  const kickerText = [cleanBrand, cleanVersion].filter(Boolean).join("  ·  ");
+  const modelHeadline = cleanModel || cleanBrand;
   const yearText = formatPromoYear(vehicle);
   const kmText = formatPromoKm(vehicle.km);
   const transmission = resolvePromoTransmission(
@@ -1043,10 +1548,16 @@ export function renderPromoArt(
     vehicle.transmission,
   );
 
-  const specsList: Array<{ label: string; value: string }> = [
-    { label: "ANO", value: yearText },
-    { label: "KM", value: kmText },
-    ...(transmission ? [{ label: "CÂMBIO", value: transmission }] : []),
+  const specsList: Array<{
+    icon: "cal" | "gauge" | "gear";
+    label: string;
+    value: string;
+  }> = [
+    { icon: "cal", label: "ANO", value: yearText },
+    { icon: "gauge", label: "KM", value: kmText },
+    ...(transmission
+      ? [{ icon: "gear" as const, label: "CÂMBIO", value: transmission }]
+      : []),
   ];
 
   // Fundo principal preto asfalto
@@ -1055,7 +1566,7 @@ export function renderPromoArt(
   ctx.fillRect(0, 0, W, H);
 
   if (kind === "feed") {
-    // Topo: barra vermelha sólida + logo real centralizado
+    // Topo: barra vermelha sólida + slash + logo esquerda + selo configurável direita
     ctx.fillStyle = PROMO_BRAND_RED;
     ctx.fillRect(0, 0, W, 10);
     drawDiagonalSlash(ctx, W - 180, 10, 70, 8, 12, PROMO_BRAND_RED_DARK);
@@ -1063,73 +1574,99 @@ export function renderPromoArt(
     drawBrandLogo(
       ctx,
       options?.logoImg,
-      { x: W / 2 - 165, y: 28, width: 330, height: 64 },
-      "center",
+      { x: 60, y: 26, width: 300, height: 56 },
+      "left",
     );
 
-    // Quadro 4:3 (960×720)
-    drawPhotoFrame4x3(ctx, spec.photoBox, options?.photoImg, bodyFamily);
+    if (badgeText) {
+      drawPromoBadgePill(ctx, badgeText, W - 60, 32, 44, 520, titleFamily);
+    } else {
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#D4D4D8";
+      ctx.font = `600 20px ${bodyFamily}`;
+      ctx.fillText(
+        `${PROMO_DOMAIN_TEXT}  ·  WhatsApp ${site.whatsappLabel}`,
+        W - 60,
+        62,
+        600,
+      );
+    }
 
-    // Título em Barlow Condensed ExtraBold Italic
+    // Quadro 4:3 (960×720) com cantos arredondados e moldura limpa
+    drawPromoPhotoFrame(ctx, spec.photoBox, options?.photoImg, bodyFamily, 20);
+
     const contentX = 60;
     const contentW = 960;
+
+    // Hierarquia V2: kicker marca · versão + modelo grande em Barlow Condensed ExtraBold Italic
+    if (kickerText) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#FF4D4D";
+      fitFontSize(
+        ctx,
+        kickerText,
+        contentW,
+        22,
+        16,
+        (px) => `700 ${px}px ${bodyFamily}`,
+      );
+      ctx.fillText(kickerText, contentX, 878, contentW);
+    }
+
     ctx.textAlign = "left";
     ctx.fillStyle = "#FFFFFF";
     fitFontSize(
       ctx,
-      fullTitle,
+      modelHeadline,
       contentW,
-      68,
-      40,
+      74,
+      44,
       (px) => `italic 800 ${px}px ${titleFamily}`,
     );
-    ctx.fillText(fullTitle, contentX, 906, contentW);
+    ctx.fillText(modelHeadline, contentX, 946, contentW);
 
-    if (cleanVersion) {
-      ctx.fillStyle = "#D4D4D8";
-      fitFontSize(
-        ctx,
-        cleanVersion,
-        contentW,
-        27,
-        19,
-        (px) => `600 ${px}px ${bodyFamily}`,
-      );
-      ctx.fillText(cleanVersion, contentX, 948, contentW);
-    }
-
-    // Dados ANO / KM / CÂMBIO
-    drawSpecsRow(
+    // Barra de ficha técnica com ícones vetoriais (ano | km | câmbio)
+    drawPromoSpecsBar(
       ctx,
       specsList,
-      { x: contentX, y: 972, width: contentW, height: 96 },
+      { x: contentX, y: 968, width: contentW, height: 66 },
       displayFamily,
       bodyFamily,
     );
 
-    // Preço à vista
-    drawPriceBlock(
+    // Ingresso V2 (preço à vista ou MAIS UM ENTREGUE / VENDIDO)
+    drawPromoTicketBlock(
       ctx,
       vehicle,
-      { x: contentX, y: 1088, width: contentW, height: 104 },
+      { x: contentX, y: 1054, width: contentW, height: 144 },
       titleFamily,
       displayFamily,
       bodyFamily,
-      "wide",
+      isSold,
+      296,
+      16,
+      14,
     );
 
     // Rodapé institucional
     ctx.textAlign = "center";
     ctx.fillStyle = "#FFFFFF";
-    ctx.font = `700 24px ${displayFamily}`;
-    ctx.fillText(PROMO_TRADE_FINANCE_TEXT, W / 2, 1242, contentW);
+    ctx.font = `700 22px ${displayFamily}`;
+    ctx.fillText(
+      isSold
+        ? "OBRIGADO PELA CONFIANÇA · PROCURANDO UM ASSIM?"
+        : PROMO_TRADE_FINANCE_TEXT,
+      W / 2,
+      1244,
+      contentW,
+    );
 
     ctx.fillStyle = "#D4D4D8";
-    ctx.font = `600 21px ${bodyFamily}`;
+    ctx.font = `600 20px ${bodyFamily}`;
     ctx.fillText(PROMO_SERVICE_AREAS_TEXT, W / 2, 1280, contentW);
 
     ctx.fillStyle = "#A1A1AA";
-    ctx.font = `500 20px ${bodyFamily}`;
+    ctx.font = `500 19px ${bodyFamily}`;
     ctx.fillText(
       `${PROMO_DOMAIN_TEXT}  ·  WhatsApp ${site.whatsappLabel}`,
       W / 2,
@@ -1144,95 +1681,113 @@ export function renderPromoArt(
     return;
   }
 
-  // CAPA 1080×1080 (1:1 quadrada com quadro de foto 4:3 centralizado 760×570)
+  // CAPA V2 1080×1080 (1:1 com quadro de foto 4:3 centralizado 760×570)
   ctx.fillStyle = PROMO_BRAND_RED;
   ctx.fillRect(0, 0, W, 10);
   drawDiagonalSlash(ctx, W - 180, 10, 70, 8, 12, PROMO_BRAND_RED_DARK);
 
-  // Cabeçalho: logo à esquerda + contato à direita
+  // Cabeçalho: logo à esquerda + selo configurável ou contato à direita
   drawBrandLogo(
     ctx,
     options?.logoImg,
-    { x: 60, y: 24, width: 280, height: 54 },
+    { x: 60, y: 22, width: 260, height: 50 },
     "left",
   );
 
-  ctx.textAlign = "right";
-  ctx.fillStyle = "#D4D4D8";
-  ctx.font = `600 20px ${bodyFamily}`;
-  ctx.fillText(
-    `${PROMO_DOMAIN_TEXT}  ·  WhatsApp ${site.whatsappLabel}`,
-    W - 60,
-    58,
-    620,
-  );
+  if (badgeText) {
+    drawPromoBadgePill(ctx, badgeText, W - 60, 27, 40, 520, titleFamily);
+  } else {
+    ctx.textAlign = "right";
+    ctx.fillStyle = "#D4D4D8";
+    ctx.font = `600 19px ${bodyFamily}`;
+    ctx.fillText(
+      `${PROMO_DOMAIN_TEXT}  ·  WhatsApp ${site.whatsappLabel}`,
+      W - 60,
+      54,
+      620,
+    );
+  }
 
-  // Quadro 4:3 (760×570) em x = 160, y = 94 (100% livre de sobreposições)
-  drawPhotoFrame4x3(ctx, spec.photoBox, options?.photoImg, bodyFamily);
+  // Quadro 4:3 (760×570) em x = 160, y = 94
+  drawPromoPhotoFrame(ctx, spec.photoBox, options?.photoImg, bodyFamily, 18);
 
   const contentX = 60;
   const contentW = 960;
 
-  // Título em Barlow Condensed ExtraBold Italic
+  // Hierarquia V2: kicker marca · versão + modelo grande em Barlow Condensed ExtraBold Italic
+  if (kickerText) {
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FF4D4D";
+    fitFontSize(
+      ctx,
+      kickerText,
+      contentW,
+      20,
+      15,
+      (px) => `700 ${px}px ${bodyFamily}`,
+    );
+    ctx.fillText(kickerText, contentX, 704, contentW);
+  }
+
   ctx.textAlign = "left";
   ctx.fillStyle = "#FFFFFF";
   fitFontSize(
     ctx,
-    fullTitle,
+    modelHeadline,
     contentW,
-    62,
-    38,
+    66,
+    40,
     (px) => `italic 800 ${px}px ${titleFamily}`,
   );
-  ctx.fillText(fullTitle, contentX, 728, contentW);
+  ctx.fillText(modelHeadline, contentX, 762, contentW);
 
-  if (cleanVersion) {
-    ctx.fillStyle = "#D4D4D8";
-    fitFontSize(
-      ctx,
-      cleanVersion,
-      contentW,
-      24,
-      18,
-      (px) => `600 ${px}px ${bodyFamily}`,
-    );
-    ctx.fillText(cleanVersion, contentX, 764, contentW);
-  }
-
-  // Dados ANO / KM / CÂMBIO lado a lado
-  drawSpecsRow(
+  // Barra de ficha técnica com ícones vetoriais (ano | km | câmbio)
+  drawPromoSpecsBar(
     ctx,
     specsList,
-    { x: contentX, y: 782, width: contentW, height: 86 },
+    { x: contentX, y: 780, width: contentW, height: 56 },
     displayFamily,
     bodyFamily,
   );
 
-  // Preço à vista
-  drawPriceBlock(
+  // Ingresso V2 (preço à vista ou MAIS UM ENTREGUE / VENDIDO)
+  drawPromoTicketBlock(
     ctx,
     vehicle,
-    { x: contentX, y: 882, width: contentW, height: 92 },
+    { x: contentX, y: 854, width: contentW, height: 120 },
     titleFamily,
     displayFamily,
     bodyFamily,
-    "wide",
+    isSold,
+    284,
+    14,
+    12,
   );
 
   // Rodapé institucional
   ctx.textAlign = "center";
   ctx.fillStyle = "#FFFFFF";
-  ctx.font = `700 23px ${displayFamily}`;
-  ctx.fillText(PROMO_TRADE_FINANCE_TEXT, W / 2, 1012, contentW);
-
-  ctx.fillStyle = "#D4D4D8";
-  ctx.font = `600 20px ${bodyFamily}`;
+  ctx.font = `700 21px ${displayFamily}`;
   ctx.fillText(
-    `${PROMO_SERVICE_AREAS_TEXT}  ·  ${PROMO_DOMAIN_TEXT}`,
+    isSold
+      ? "OBRIGADO PELA CONFIANÇA · PROCURANDO UM ASSIM?"
+      : PROMO_TRADE_FINANCE_TEXT,
     W / 2,
-    1048,
+    1012,
     contentW,
   );
+
+  const coverFooter = `${PROMO_SERVICE_AREAS_TEXT}  ·  ${PROMO_DOMAIN_TEXT}  ·  ${site.whatsappLabel}`;
+  ctx.fillStyle = "#D4D4D8";
+  fitFontSize(
+    ctx,
+    coverFooter,
+    contentW,
+    19,
+    16,
+    (px) => `600 ${px}px ${bodyFamily}`,
+  );
+  ctx.fillText(coverFooter, W / 2, 1048, contentW);
 }
 
 export function renderFeedCard(
