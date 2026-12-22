@@ -37,7 +37,9 @@ const ITEMS = [
 ] as const;
 
 export function MobileBottomNav() {
-  const pathname = usePathname() || "/";
+  const currentPath = usePathname();
+  // A home pré-renderizada pode chegar como /index na Vercel. No navegador ela é /.
+  const pathname = !currentPath || currentPath === "/index" ? "/" : currentPath;
 
   // Na página de detalhe do veículo a sticky bar assume o rodapé.
   if (pathname.startsWith("/estoque/") && pathname !== "/estoque") {

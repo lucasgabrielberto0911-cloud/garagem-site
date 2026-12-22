@@ -4,7 +4,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { MobileBottomNav } from "@/components/site/MobileBottomNav";
+import { SiteSupportFloat } from "@/components/site/SiteSupportFloat";
 
 function readSrc(rel: string) {
   return readFileSync(join(process.cwd(), "src", rel), "utf8");
@@ -23,6 +25,26 @@ test("MobileBottomNav usa Sora nos rótulos, destaque verde do WhatsApp, vermelh
   assert.match(html, /WhatsApp/);
   assert.doesNotMatch(html, /-mt-5/);
   assert.match(html, /h-14/);
+});
+
+test("Barra e ajuda da home geram o mesmo HTML para /index na Vercel e / no navegador", () => {
+  const renderControls = (pathname: string) =>
+    renderToStaticMarkup(
+      createElement(
+        PathnameContext.Provider,
+        { value: pathname },
+        createElement(MobileBottomNav),
+        createElement(SiteSupportFloat, { onOpenAssistant: () => {} }),
+      ),
+    );
+
+  const home = renderControls("/");
+  assert.match(home, /<a(?=[^>]*href="\/")(?=[^>]*aria-current="page")/);
+  assert.doesNotMatch(home, /Tirar dúvida rápida/);
+  assert.equal(renderControls("/index"), home);
+  const stock = renderControls("/estoque");
+  assert.match(stock, /<a(?=[^>]*href="\/estoque")(?=[^>]*aria-current="page")/);
+  assert.match(stock, /Tirar dúvida rápida/);
 });
 
 test("PWA standalone, hero mobile e botões do assistente respeitam safe-area, dvh e reduced-motion", () => {

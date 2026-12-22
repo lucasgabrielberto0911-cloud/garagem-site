@@ -76,7 +76,8 @@ export function SiteSupportFloat({
   busy?: boolean;
 }) {
   const whatsapp = usePageWhatsAppTarget();
-  const onHome = usePathname() === "/";
+  const pathname = usePathname();
+  const onHome = pathname === "/" || pathname === "/index";
   return (
     <SiteSupportFloatContent
       whatsapp={whatsapp}
