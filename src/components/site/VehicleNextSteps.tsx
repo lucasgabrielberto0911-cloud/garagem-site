@@ -43,7 +43,7 @@ export function VehicleNextSteps({
           <li key={step} className="flex items-start gap-2.5">
             <span
               aria-hidden="true"
-              className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 font-display text-xs font-semibold tabular-nums text-brand-light ring-1 ring-brand/20"
+              className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-brand/10 font-display text-sm font-semibold leading-none tabular-nums text-brand-light ring-1 ring-brand/20"
             >
               {step}
             </span>

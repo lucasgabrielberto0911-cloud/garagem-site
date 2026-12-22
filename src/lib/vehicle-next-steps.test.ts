@@ -60,6 +60,7 @@ test("VehicleNextSteps não usa termos proibidos, hex solto nem sticky", () => {
   }
   assert.doesNotMatch(src, /#[0-9a-fA-F]{3,8}\b/);
   assert.doesNotMatch(src, /\bsticky\b/);
+  assert.doesNotMatch(src, /\btext-xs\b/);
 });
 
 test("ficha integra VehicleNextSteps sem sticky e somente fora de vendido/aguardando entrega", () => {

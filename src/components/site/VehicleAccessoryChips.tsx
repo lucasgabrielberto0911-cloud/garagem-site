@@ -352,12 +352,17 @@ export function VehicleAccessoryChips({ items }: { items: readonly string[] }) {
           className="mt-5 first:mt-3"
         >
           {group !== "Outros opcionais" ? (
-            <h3 className="flex items-baseline justify-between gap-2 border-l-2 border-brand/70 pl-2.5 font-display text-sm font-semibold tracking-tight text-cream">
-              <span>{group}</span>
-              <span className="text-xs font-medium tabular-nums text-muted">
+            <div className="flex items-baseline justify-between gap-2 border-l-2 border-brand/70 pl-2.5">
+              <h3 className="font-display text-sm font-semibold tracking-tight text-cream">
+                {group}
+              </h3>
+              <span
+                aria-hidden="true"
+                className="text-sm font-medium tabular-nums text-muted"
+              >
                 {groupItems.length}
               </span>
-            </h3>
+            </div>
           ) : null}
           <ul className="mt-3 grid grid-cols-2 gap-2 lg:grid-cols-3">
             {groupItems.map((item, index) => {

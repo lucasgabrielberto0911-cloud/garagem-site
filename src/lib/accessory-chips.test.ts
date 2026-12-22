@@ -157,3 +157,11 @@ test("chips renderizam todos os itens com container de ícone sutil e ícone dec
   assert.match(html, /lg:grid-cols-3/);
   assert.match(html, /col-span-2 lg:col-span-2/);
 });
+
+test("título dos grupos mantém apenas o nome e não usa fonte menor que 14px", () => {
+  const src = readFileSync("src/components/site/VehicleAccessoryChips.tsx", "utf8");
+  assert.doesNotMatch(src, /\btext-xs\b/);
+  assert.match(src, /<h3[^>]*>\s*\{group\}\s*<\/h3>/);
+  assert.doesNotMatch(src, /<h3[^>]*>[\s\S]*?groupItems\.length[\s\S]*?<\/h3>/);
+});
+
