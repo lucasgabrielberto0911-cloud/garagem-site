@@ -487,5 +487,12 @@ test("WhatsApp: clique interceptado conserva veículo, origem e eventos do catá
   expect(message).toContain(samples[0].model);
   expect(message).toContain("Vim pelo Instagram.");
   const events = await page.evaluate(() => (window as unknown as { eventosE2E: unknown[][] }).eventosE2E);
-  for (const name of ["AddToCart", "Lead"]) expect(events).toContainEqual(["track", name, expect.objectContaining({ content_ids: [samples[0].id], content_type: "vehicle" })]);
+  for (const name of ["AddToCart", "Lead"]) {
+    expect(events).toContainEqual([
+      "track",
+      name,
+      expect.objectContaining({ content_ids: [samples[0].id], content_type: "vehicle" }),
+      expect.objectContaining({ eventID: expect.stringMatching(/\S+/) }),
+    ]);
+  }
 });
