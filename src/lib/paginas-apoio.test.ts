@@ -16,8 +16,9 @@ test("links secundários trazem as páginas de apoio e o topo (desktop) não mud
     assert.ok(!DESKTOP_NAV_LINKS.some((l) => l.href === h), `${h} fora do topo`);
 });
 
-test("serviço Financiamento aponta para /financiamento", () => {
+test("serviço Financiamento aponta para /financiamento e Troca para /troca", () => {
   assert.equal(SERVICES.find((s) => s.label === "Financiamento")?.href, "/financiamento");
+  assert.equal(SERVICES.find((s) => s.label === "Troca")?.href, "/troca");
 });
 
 test("sitemap lista as três rotas novas", () => {

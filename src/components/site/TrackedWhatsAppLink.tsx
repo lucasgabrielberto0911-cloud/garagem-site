@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import { useHotLeadViewedCars } from "@/components/site/RememberHotLeadVehicle";
 import { applyHotLeadAlsoViewed } from "@/lib/hot-lead";
 import { trackWhatsAppClick, type VehicleFunnelRef } from "@/lib/meta-pixel";
-import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 
 export function TrackedWhatsAppLink({
@@ -45,11 +44,14 @@ export function TrackedWhatsAppLink({
         trackWhatsAppClick(trackingLabel, funnel);
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           event.preventDefault();
-          void queueWhatsAppIfOffline({
-            url: event.currentTarget.href,
-            label: trackingLabel,
-            vehicleId,
-          });
+          const url = event.currentTarget.href;
+          void import("@/lib/offline-whatsapp").then(({ queueWhatsAppIfOffline }) =>
+            queueWhatsAppIfOffline({
+              url,
+              label: trackingLabel,
+              vehicleId,
+            }),
+          );
         }
       }}
       className={className}

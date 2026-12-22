@@ -7,6 +7,7 @@ import {
   otherServiceCities,
   type ServiceCity,
 } from "./service-cities";
+import { SERVICE_CITY_NAMES, getServiceCityName } from "./service-city-names";
 
 const EXPECTED = [
   "aracruz",
@@ -165,3 +166,14 @@ test("Linhares explica o atendimento real, sem prometer loja física", () => {
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
+
+test("SERVICE_CITY_NAMES espelha 1:1 SERVICE_CITIES e normaliza o slug", () => {
+  assert.deepEqual(
+    Object.entries(SERVICE_CITY_NAMES),
+    SERVICE_CITIES.map((city) => [city.slug, city.name]),
+  );
+  assert.equal(getServiceCityName("  Linhares "), "Linhares");
+  assert.equal(getServiceCityName("GRANDE-VITORIA"), "Grande Vitória");
+  assert.equal(getServiceCityName("toString"), null);
+  assert.equal(getServiceCityName("inexistente"), null);
+});

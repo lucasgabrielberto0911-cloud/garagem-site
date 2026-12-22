@@ -1,5 +1,6 @@
 import { revalidatePath, revalidateTag, updateTag } from "next/cache";
 import { expireAdminData } from "@/lib/admin-revalidate";
+import { submitIndexNowUrls } from "@/lib/indexnow";
 import { prisma } from "@/lib/prisma";
 import { isRepasseVehicle } from "@/lib/repasse";
 import { vehiclePath, type VehiclePathInput } from "@/lib/vehicle-slug";
@@ -14,6 +15,14 @@ const SLUG_SELECT = {
   status: true,
   historical: true,
 } as const;
+
+const INDEXNOW_SHARED_PATHS = [
+  "/",
+  "/estoque",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/sitemap.xml",
+] as const;
 
 /**
  * Com TTL de 1 h, a alteração do painel precisa aparecer na hora. Server Actions
@@ -36,34 +45,52 @@ function revalidateSharedPublicStock(
   revalidatePath("/estoque");
   revalidatePath("/vendidos");
   revalidatePath("/sitemap.xml");
+  revalidatePath("/llms.txt");
+  revalidatePath("/llms-full.txt");
 }
 
 function revalidateSlug(vehicle: VehiclePathInput, seen: Set<string>) {
   const path = vehiclePath(vehicle);
-  if (seen.has(path)) return;
+  if (seen.has(path)) return null;
   seen.add(path);
   revalidatePath(path);
+  return path;
 }
+
+type PublicStockRevalidateInput = VehiclePathInput & {
+  status?: string | null;
+  historical?: boolean | null;
+};
 
 /**
  * Uma unidade (criar, editar, status, venda): tag pública, home, listagem,
- * sitemap e só o slug canônico daquela ficha.
+ * sitemap, llms e só o slug canônico daquela ficha.
  * O CSV da Meta fica no cache da CDN (s-maxage), sem revalidatePath.
  * Não chama `revalidatePath("/estoque/[id]", "page")` — isso regrava todas as fichas.
  * `previous` cobre a URL antiga quando marca/modelo/ano mudam o slug.
  */
 export async function revalidatePublicStock(
-  vehicle?: VehiclePathInput | string | null,
-  previous?: VehiclePathInput | null,
+  vehicle?: PublicStockRevalidateInput | string | null,
+  previous?: PublicStockRevalidateInput | null,
   context: RevalidationContext = "server-action",
 ) {
   revalidateSharedPublicStock(context);
   const seen = new Set<string>();
-  if (previous?.id) revalidateSlug(previous, seen);
+  const indexNowPaths: string[] = [];
+  if (previous?.id && !previous.historical && !isRepasseVehicle(previous)) {
+    const prevPath = revalidateSlug(previous, seen);
+    if (prevPath) indexNowPaths.push(prevPath);
+  }
 
   if (!vehicle) return;
   if (typeof vehicle !== "string") {
-    revalidateSlug(vehicle, seen);
+    const path = revalidateSlug(vehicle, seen);
+    if (path && !vehicle.historical && !isRepasseVehicle(vehicle)) {
+      indexNowPaths.push(path);
+    }
+    if (indexNowPaths.length > 0) {
+      void submitIndexNowUrls([...indexNowPaths, ...INDEXNOW_SHARED_PATHS]);
+    }
     return;
   }
 
@@ -71,7 +98,13 @@ export async function revalidatePublicStock(
     where: { id: vehicle },
     select: SLUG_SELECT,
   });
-  if (row && !row.historical && !isRepasseVehicle(row)) revalidateSlug(row, seen);
+  if (row && !row.historical && !isRepasseVehicle(row)) {
+    const path = revalidateSlug(row, seen);
+    if (path) indexNowPaths.push(path);
+  }
+  if (indexNowPaths.length > 0) {
+    void submitIndexNowUrls([...indexNowPaths, ...INDEXNOW_SHARED_PATHS]);
+  }
 }
 
 /** Vários ids conhecidos (status em lote): cada slug, sem derrubar as outras fichas. */
@@ -83,8 +116,15 @@ export async function revalidatePublicStockMany(ids: string[]) {
     select: SLUG_SELECT,
   });
   const seen = new Set<string>();
+  const indexNowPaths: string[] = [];
   for (const row of rows) {
-    if (!row.historical && !isRepasseVehicle(row)) revalidateSlug(row, seen);
+    if (!row.historical && !isRepasseVehicle(row)) {
+      const path = revalidateSlug(row, seen);
+      if (path) indexNowPaths.push(path);
+    }
+  }
+  if (indexNowPaths.length > 0) {
+    void submitIndexNowUrls([...indexNowPaths, ...INDEXNOW_SHARED_PATHS]);
   }
 }
 

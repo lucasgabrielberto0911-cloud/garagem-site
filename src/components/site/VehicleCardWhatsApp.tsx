@@ -4,7 +4,6 @@ import { useHideStockCardInterest } from "@/components/site/HideStockCardInteres
 import { VehicleLeadHit } from "@/lib/funnel-events";
 import { IconWhatsApp } from "@/components/site/icons";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
-import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import {
   whatsappCampaignFromLabel,
   whatsappContentFromVehicle,
@@ -109,11 +108,14 @@ export function VehicleCardWhatsApp({
           });
           if (typeof navigator !== "undefined" && !navigator.onLine) {
             event.preventDefault();
-            void queueWhatsAppIfOffline({
-              url: event.currentTarget.href,
-              label: trackingLabel,
-              vehicleId,
-            });
+            const url = event.currentTarget.href;
+            void import("@/lib/offline-whatsapp").then(({ queueWhatsAppIfOffline }) =>
+              queueWhatsAppIfOffline({
+                url,
+                label: trackingLabel,
+                vehicleId,
+              }),
+            );
           }
         }}
         aria-label={`Tenho interesse em ${label} pelo WhatsApp`}

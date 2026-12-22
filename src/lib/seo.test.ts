@@ -15,7 +15,9 @@ import {
   serviceCityJsonLd,
   vehicleAvailabilityUrl,
   vehicleJsonLd,
+  vehicleSchemaBodyType,
   vehicleSchemaTransmission,
+  vehicleSchemaWarranty,
 } from "./seo";
 
 const srcRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -628,4 +630,78 @@ test("itemListJsonLd trata lista vazia, ausência de foto e bloqueia dados sens�
   ]);
   assert.equal(dirtyNameList.itemListElement[0].name, "Hyundai HB20 Evolution 1.0 2022");
   assert.equal(dirtyNameList.itemListElement[0].item?.name, "Hyundai HB20 Evolution 1.0 2022");
+});
+
+test("vehicleSchemaBodyType classifica carros e omite motos ou modelos sem regra", () => {
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "HB20" }), "Hatch");
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "Civic" }), "Sedã");
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "HR-V" }), "SUV");
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "Strada" }), "Picape");
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "SpaceFox" }), "Perua");
+  assert.equal(vehicleSchemaBodyType({ category: "moto", model: "CG 160" }), undefined);
+  assert.equal(vehicleSchemaBodyType({ category: "carro", model: "Modelo Desconhecido" }), undefined);
+});
+
+test("vehicleSchemaWarranty usa garantia oficial ou própria, extrai duração explícita e omite em vendido/aguardando", () => {
+  const defaultWarranty = vehicleSchemaWarranty({ status: "disponivel" });
+  assert.deepEqual(defaultWarranty, {
+    "@type": "WarrantyPromise",
+    name: "Garantia de 3 meses (motor e câmbio)",
+    description: "Garantia comercial de 3 meses para motor e câmbio em todos os seminovos.",
+    durationOfWarranty: {
+      "@type": "QuantitativeValue",
+      value: 3,
+      unitCode: "MON",
+    },
+  });
+  assert.equal("warrantyScope" in defaultWarranty, false);
+
+  const yearWarranty = vehicleSchemaWarranty({
+    status: "disponivel",
+    warranty: "Garantia de 1 ano de fábrica",
+  });
+  assert.deepEqual(yearWarranty, {
+    "@type": "WarrantyPromise",
+    name: "Garantia de 1 ano de fábrica",
+    durationOfWarranty: {
+      "@type": "QuantitativeValue",
+      value: 1,
+      unitCode: "ANN",
+    },
+  });
+
+  const noDurationWarranty = vehicleSchemaWarranty({
+    status: "disponivel",
+    warranty: "Garantia de fábrica vigente",
+  });
+  assert.deepEqual(noDurationWarranty, {
+    "@type": "WarrantyPromise",
+    name: "Garantia de fábrica vigente",
+  });
+
+  const blockedWarranty = vehicleSchemaWarranty({
+    status: "disponivel",
+    warranty: "Parcela fixa com FIPE e placa ABC-1234",
+  });
+  assert.equal(blockedWarranty?.name, "Garantia de 3 meses (motor e câmbio)");
+
+  assert.equal(vehicleSchemaWarranty({ status: "vendido", warranty: "3 meses" }), undefined);
+  assert.equal(
+    vehicleSchemaWarranty({ status: "aguardando_entrega", warranty: "3 meses" }),
+    undefined,
+  );
+
+  const availableLd = vehicleJsonLd({ ...hb20, status: "disponivel", warranty: "6 meses motor e câmbio" }) as {
+    bodyType?: string;
+    offers: { warranty?: Record<string, unknown> };
+  };
+  assert.equal(availableLd.bodyType, "Hatch");
+  assert.equal(availableLd.offers.warranty?.["@type"], "WarrantyPromise");
+  assert.equal(availableLd.offers.warranty?.name, "6 meses motor e câmbio");
+  assert.equal("warrantyScope" in (availableLd.offers.warranty ?? {}), false);
+
+  const soldLd = vehicleJsonLd({ ...hb20, status: "vendido", warranty: "6 meses motor e câmbio" }) as {
+    offers: { warranty?: unknown };
+  };
+  assert.equal("warranty" in soldLd.offers, false);
 });

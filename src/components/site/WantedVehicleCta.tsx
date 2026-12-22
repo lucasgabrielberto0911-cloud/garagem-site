@@ -5,7 +5,6 @@ import { type FormEvent, useRef, useState } from "react";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import { IconWhatsApp } from "@/components/site/icons";
 import { trackWhatsAppClick } from "@/lib/meta-pixel";
-import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import { WHATSAPP_MESSAGES, whatsappUrl } from "@/lib/site";
 import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 import {
@@ -105,10 +104,13 @@ export function WantedVehicleCta({
                 trackWhatsAppClick("avise-me");
                 if (typeof navigator !== "undefined" && !navigator.onLine) {
                   event.preventDefault();
-                  void queueWhatsAppIfOffline({
-                    url: event.currentTarget.href || href,
-                    label: "avise-me",
-                  });
+                  const url = event.currentTarget.href || href;
+                  void import("@/lib/offline-whatsapp").then(({ queueWhatsAppIfOffline }) =>
+                    queueWhatsAppIfOffline({
+                      url,
+                      label: "avise-me",
+                    }),
+                  );
                 }
               }}
               className="whatsapp-btn inline-flex min-h-[52px] w-full items-center justify-center gap-2 px-6 font-display text-xs font-semibold uppercase tracking-wide text-asphalt touch-manipulation sm:w-auto"

@@ -27,10 +27,12 @@ import {
   vehicleLocationLabel,
 } from "@/lib/vehicle-location";
 import {
+  CATALOG_BODY_RULES,
   buildVehicleFullLabel,
   collapseWhitespace,
   formatVehicleDisplay,
 } from "@/lib/vehicle-display";
+import { STORE_WARRANTY } from "@/lib/vehicle-conditions";
 import { vehiclePath } from "@/lib/vehicle-slug";
 import {
   isPublicStockVehicle,
@@ -598,6 +600,80 @@ export function itemListJsonLd(
   };
 }
 
+export function sanitizePublicVehicleText(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return collapseWhitespace(
+    raw
+      .replace(BRAZIL_PLATE_TOKEN, "")
+      .replace(VIN_CHASSIS_TOKEN, "")
+      .replace(CPF_TOKEN, "")
+      .replace(PHONE_TOKEN, "")
+      .replace(RENAVAM_DIGITS_TOKEN, ""),
+  );
+}
+
+const SCHEMA_BODY_LABELS: Readonly<Record<string, string>> = {
+  WAGON: "Perua",
+  PICKUP: "Picape",
+  SUV: "SUV",
+  SEDAN: "Sedã",
+  HATCHBACK: "Hatch",
+};
+
+export function vehicleSchemaBodyType(input: {
+  category?: string | null;
+  brand?: string | null;
+  model?: string | null;
+  version?: string | null;
+}): string | undefined {
+  if (input.category === "moto") return undefined;
+  const text = `${input.model ?? ""} ${input.version ?? ""}`
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
+  for (const rule of CATALOG_BODY_RULES) {
+    if (rule.pattern.test(text)) return SCHEMA_BODY_LABELS[rule.style];
+  }
+  return undefined;
+}
+
+function parseWarrantyDuration(text: string) {
+  const months = text.match(/\b(\d{1,2})\s*mes(?:es)?\b/i);
+  if (months) {
+    const value = Number(months[1]);
+    if (Number.isFinite(value) && value > 0) {
+      return { "@type": "QuantitativeValue" as const, value, unitCode: "MON" as const };
+    }
+  }
+  const years = text.match(/\b(\d{1,2})\s*anos?\b/i);
+  if (years) {
+    const value = Number(years[1]);
+    if (Number.isFinite(value) && value > 0) {
+      return { "@type": "QuantitativeValue" as const, value, unitCode: "ANN" as const };
+    }
+  }
+  return undefined;
+}
+
+export function vehicleSchemaWarranty(input: {
+  status: string;
+  warranty?: string | null;
+}) {
+  if (isSoldOrAwaitingDelivery(input.status)) return undefined;
+  const ownRaw = input.warranty?.trim() ?? "";
+  const ownClean = ownRaw ? sanitizePublicVehicleText(ownRaw) : "";
+  const useOwn = ownClean.length > 0 && !JSONLD_FORBIDDEN_LINE.test(ownClean);
+  const name = useOwn ? ownClean : STORE_WARRANTY.title;
+  const description = useOwn ? undefined : STORE_WARRANTY.summary;
+  const durationOfWarranty = parseWarrantyDuration(name);
+  return {
+    "@type": "WarrantyPromise" as const,
+    name,
+    ...(description ? { description } : {}),
+    ...(durationOfWarranty ? { durationOfWarranty } : {}),
+  };
+}
+
 export function vehicleJsonLd(vehicle: {
   id: string;
   brand: string;
@@ -615,6 +691,7 @@ export function vehicleJsonLd(vehicle: {
   category?: string;
   engine?: string | null;
   doors?: number | null;
+  warranty?: string | null;
   photos: { url: string }[];
 }) {
   const brand = formatBrandName(vehicle.brand);
@@ -647,6 +724,8 @@ export function vehicleJsonLd(vehicle: {
     vehicle.transmission,
     vehicle.version,
   );
+  const bodyType = vehicleSchemaBodyType(vehicle);
+  const warranty = vehicleSchemaWarranty(vehicle);
   const cleanEngine = sanitizeEngineForJsonLd(vehicle.engine);
   const cleanVersion = vehicle.version?.trim()
     ? collapseWhitespace(
@@ -679,6 +758,7 @@ export function vehicleJsonLd(vehicle: {
     url: absoluteUrl(path),
     seller,
     itemCondition: "https://schema.org/UsedCondition",
+    ...(warranty ? { warranty } : {}),
   };
   if (priceOk) {
     offers.price = vehicle.price;
@@ -710,6 +790,7 @@ export function vehicleJsonLd(vehicle: {
     vehicleModelDate: String(vehicle.yearModel),
     productionDate: String(vehicle.year),
     ...(display.color ? { color: display.color } : {}),
+    ...(bodyType ? { bodyType } : {}),
     ...(description ? { description } : {}),
     ...(cleanVersion && !JSONLD_FORBIDDEN_LINE.test(cleanVersion)
       ? { vehicleConfiguration: cleanVersion }

@@ -880,6 +880,6 @@ export const SECONDARY_LINKS = [
 export const SERVICES = [
   { label: "Compra", href: "/estoque" },
   { label: "Venda", href: "/vender" },
-  { label: "Troca", href: "/vender" },
+  { label: "Troca", href: "/troca" },
   { label: "Financiamento", href: "/financiamento" },
 ] as const;
