@@ -1,24 +1,30 @@
 import type { Metadata } from "next";
 import { JsonLd } from "@/components/JsonLd";
+import { AeoDirectAnswer } from "@/components/site/AeoDirectAnswer";
 import { IconClock, IconMapPin } from "@/components/site/icons";
 import { TradeForm } from "@/components/site/TradeForm";
 import { Container } from "@/components/site/ui";
-import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
+import { breadcrumbJsonLd } from "@/lib/seo";
 import { site } from "@/lib/site";
 import { getPublicSite } from "@/lib/site-settings";
+import { buildStockPageMetadata } from "@/lib/stock-page-metadata";
 import {
   toTradeInterestVehicle,
   type TradeInterestVehicle,
 } from "@/lib/trade-whatsapp";
-import { getVehicleByParam } from "@/lib/vehicles";
+import { getStockPage, getVehicleByParam } from "@/lib/vehicles";
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = buildPageMetadata({
-  title: `Avaliação de troca pelo WhatsApp | ${site.name}`,
-  description: `Tem carro pra dar na troca? Responda passo a passo e mande pelo WhatsApp sem cadastro na ${site.name}. Atendemos Linhares, Aracruz e Grande Vitória.`,
-  path: "/troca",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const stock = await getStockPage({ page: 1 });
+  return buildStockPageMetadata({
+    title: `Troca de seminovo em Linhares/ES | ${site.name}`,
+    description: `Tem carro pra dar na troca? Responda passo a passo e mande pelo WhatsApp sem cadastro na ${site.name}. Atendemos Linhares, Aracruz e Grande Vitória.`,
+    path: "/troca",
+    vehicles: stock.vehicles,
+  });
+}
 
 const STEPS = [
   {
@@ -86,6 +92,12 @@ export default async function TrocaPage({
             cadastro, sem foto e sem compromisso.
           </p>
         </header>
+
+        <AeoDirectAnswer
+          size="large"
+          className="mt-6"
+          text="Na Garagem você avalia seu carro ou moto para usar na troca por um seminovo do estoque, direto pelo WhatsApp, sem cadastro e sem compromisso. Responda os dados principais do veículo em etapas rápidas e gere o resumo pronto para enviar. Atendemos Linhares, Aracruz e Grande Vitória e combinamos o atendimento pelo WhatsApp."
+        />
 
         <div className="mt-6 grid gap-6 lg:mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(280px,340px)] lg:items-start lg:gap-x-10 xl:gap-x-14">
           <section aria-label="Perguntas sobre o seu carro">

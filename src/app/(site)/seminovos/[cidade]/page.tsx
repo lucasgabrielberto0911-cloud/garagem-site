@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, permanentRedirect } from "next/navigation";
 import { JsonLd } from "@/components/JsonLd";
+import { AeoDirectAnswer } from "@/components/site/AeoDirectAnswer";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import {
@@ -124,6 +125,11 @@ export default async function SeminovosCidadePage({
           <span className="mx-2">/</span>
           <span className="text-cream">{city.name}</span>
         </nav>
+
+        <AeoDirectAnswer
+          className="mt-6"
+          text={`A Garagem atende ${city.slug === "grande-vitoria" ? "a Grande Vitória" : city.slug === "serra" ? "a Serra" : city.name} (${site.stateCode}) com estoque unificado de carros e motos seminovos no site. Cada ficha exibe fotos reais, quilometragem e preço dos veículos disponíveis, com vídeo sob pedido pelo WhatsApp. Combinamos visita, entrega ou retirada, além de avaliação de troca, pelo WhatsApp, todos os dias das 8h às 23h.`}
+        />
 
         <section className="mt-10">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

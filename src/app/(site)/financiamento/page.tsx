@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
+import { AeoDirectAnswer } from "@/components/site/AeoDirectAnswer";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import {
   IconArrowRight,
@@ -167,6 +168,11 @@ export default async function FinanciamentoPage() {
             eyebrow="Financiamento · Linhares, Aracruz e Grande Vitória"
             title="Financiamento de seminovos em Linhares, Aracruz e Grande Vitória"
             description="Atendemos Linhares, Aracruz e Grande Vitória. Combinamos o atendimento pelo WhatsApp, sem compromisso — condições, entrada e prazos finais dependem da análise de crédito."
+          />
+
+          <AeoDirectAnswer
+            className="mt-6"
+            text="A Garagem trabalha com financiamento em até 60x por bancos parceiros, cartão de crédito em até 18x e avaliação do seu usado na troca. Aprovação, entrada e prazos finais dependem da análise de crédito de cada perfil. Atendemos Linhares, Aracruz e Grande Vitória e combinamos o atendimento pelo WhatsApp."
           />
 
           <ul className="mx-auto mt-7 grid max-w-4xl gap-3 sm:grid-cols-3 sm:gap-4">

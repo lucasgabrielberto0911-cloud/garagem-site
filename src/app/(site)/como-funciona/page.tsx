@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { JsonLd } from "@/components/JsonLd";
+import { AeoDirectAnswer } from "@/components/site/AeoDirectAnswer";
 import { RealStockPreview } from "@/components/site/RealStockPreview";
 import {
   IconArrowRight,
@@ -126,6 +127,11 @@ export default async function ComoFuncionaPage() {
             eyebrow="Como funciona"
             title={COMO_FUNCIONA_HOWTO_NAME}
             description={COMO_FUNCIONA_HOWTO_DESCRIPTION}
+          />
+
+          <AeoDirectAnswer
+            className="mt-6"
+            text="Para comprar na Garagem, você escolhe o seminovo no site, pede vídeo detalhado e tira dúvidas pelo WhatsApp antes de avançar. Cada veículo anunciado passa por vistoria e preparação, com orientação de documentação para transferência. Atendemos Linhares, Aracruz e Grande Vitória e combinamos visita, retirada ou entrega pelo WhatsApp."
           />
 
           <div className="mx-auto mt-7 flex max-w-xl flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center">

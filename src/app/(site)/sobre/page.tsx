@@ -31,7 +31,7 @@ import { getSiteStats } from "@/lib/vehicles";
 export const revalidate = 3600;
 
 export const metadata: Metadata = buildPageMetadata({
-  title: `Sobre a ${site.name}`,
+  title: `Sobre a ${site.name} em Linhares/ES`,
   description: `Conheça a ${site.name}: mais de 20 anos de história e seminovos com procedência. Atendemos Linhares, Aracruz e Grande Vitória e combinamos o atendimento pelo WhatsApp.`,
   path: "/sobre",
 });
