@@ -177,6 +177,16 @@ test.describe("Garagem Vídeos (subdomínio isolado e upload resumable)", () => 
     expect(
       manifest.icons.some((icon) => icon.src.startsWith("/videos-icons/")),
     ).toBeTruthy();
+
+    // Manifest do site principal continua intacto e sem conflito
+    const mainManifestRes = await request.get(`${MAIN_ORIGIN}/manifest.webmanifest`);
+    expect(mainManifestRes.status()).toBe(200);
+    const mainManifest = (await mainManifestRes.json()) as {
+      name: string;
+      short_name: string;
+    };
+    expect(mainManifest.short_name).toBe("Garagem");
+    expect(mainManifest.name).not.toBe("Garagem Vídeos");
   });
 
   test("login, envio em pedaços de 2 vídeos com queda 503/offline, reload no meio, retomada e manifest/webhook", async ({

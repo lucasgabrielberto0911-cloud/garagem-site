@@ -4,7 +4,9 @@ import { getJwtSecret } from "@/lib/secrets";
 import { resolveStockLegacyRedirect } from "@/lib/stock-legacy-redirect";
 import {
   isInternalVideosPath,
+  isReservedLocalVideosHost,
   isVideosAppHost,
+  isVideosBeforeFilesHost,
   resolveRequestHost,
   resolveVideosHostAction,
 } from "@/lib/videos-host";
@@ -37,15 +39,19 @@ function videosNotFoundResponse(isApi: boolean) {
   });
 }
 
-async function handleVideosHost(request: NextRequest, pathname: string) {
+async function handleVideosHost(
+  request: NextRequest,
+  pathname: string,
+  host: string,
+) {
   const action = resolveVideosHostAction(pathname);
 
   if (action.type === "not-found") {
     return videosNotFoundResponse(action.isApi);
   }
 
-  // Usa request.url (mesma origem de initUrl no Next.js) para garantir rewrite/redirect
-  // interno sem virar proxy HTTP externo quando o Host difere do bind local (127.0.0.1).
+  // Usa request.url (mesma origem de initUrl no Next.js) para redirects e para o
+  // fallback de rewrite em hosts dinâmicos de runtime (fora de `beforeFiles`).
   const buildInternalUrl = (destPathname: string, keepSearch = false) => {
     const url = new URL(destPathname, request.url);
     if (keepSearch && request.nextUrl.search) {
@@ -60,9 +66,14 @@ async function handleVideosHost(request: NextRequest, pathname: string) {
 
     if (!token) {
       if (isApi) {
-        return NextResponse.json({ error: "Não autorizado." }, { status: 401 });
+        return NextResponse.json(
+          { error: "Não autorizado." },
+          { status: 401, headers: { "X-Robots-Tag": "noindex, nofollow" } },
+        );
       }
-      return NextResponse.redirect(buildInternalUrl("/login"));
+      const response = NextResponse.redirect(buildInternalUrl("/login"));
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
+      return response;
     }
 
     try {
@@ -79,7 +90,7 @@ async function handleVideosHost(request: NextRequest, pathname: string) {
       if (isApi) {
         const response = NextResponse.json(
           { error: "Não autorizado." },
-          { status: 401 },
+          { status: 401, headers: { "X-Robots-Tag": "noindex, nofollow" } },
         );
         response.cookies.set(VIDEOS_SESSION_COOKIE, "", {
           httpOnly: true,
@@ -89,6 +100,7 @@ async function handleVideosHost(request: NextRequest, pathname: string) {
         return response;
       }
       const response = NextResponse.redirect(buildInternalUrl("/login"));
+      response.headers.set("X-Robots-Tag", "noindex, nofollow");
       response.cookies.set(VIDEOS_SESSION_COOKIE, "", {
         httpOnly: true,
         path: "/",
@@ -99,10 +111,20 @@ async function handleVideosHost(request: NextRequest, pathname: string) {
   }
 
   if (action.type === "rewrite") {
-    return NextResponse.rewrite(buildInternalUrl(action.destination, true));
+    // Para hosts configurados em `beforeFiles` (`videos.suagaragem.net` e
+    // `videos.localhost`), deixa o Next.js aplicar o rewrite interno logo após
+    // o proxy. Isso evita o loopback HTTP do `next start --hostname 127.0.0.1`
+    // (onde NextURL normaliza 127.0.0.1 -> localhost e diverge de initUrl).
+    const response = isVideosBeforeFilesHost(host)
+      ? NextResponse.next()
+      : NextResponse.rewrite(buildInternalUrl(action.destination, true));
+    response.headers.set("X-Robots-Tag", "noindex, nofollow");
+    return response;
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  response.headers.set("X-Robots-Tag", "noindex, nofollow");
+  return response;
 }
 
 export async function proxy(request: NextRequest) {
@@ -110,7 +132,16 @@ export async function proxy(request: NextRequest) {
   const host = resolveRequestHost(request.headers, request.url);
 
   if (isVideosAppHost(host)) {
-    return handleVideosHost(request, pathname);
+    return handleVideosHost(request, pathname, host);
+  }
+
+  // Bloqueia `videos.localhost` quando não estiver habilitado em `VIDEOS_APP_HOSTS`,
+  // impedindo que chegue às regras `beforeFiles` em produção.
+  if (isReservedLocalVideosHost(host)) {
+    return NextResponse.json(
+      { error: "Não encontrado." },
+      { status: 404, headers: { "X-Robots-Tag": "noindex, nofollow" } },
+    );
   }
 
   // Host principal nunca expõe a área interna nem as APIs do subdomínio de vídeos.

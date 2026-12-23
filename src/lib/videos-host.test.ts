@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NextRequest } from "next/server";
+import nextConfig from "../../next.config.mjs";
 import { proxy } from "../proxy";
 import {
   getTrustedVideosOrigin,
@@ -11,8 +12,12 @@ import { signToken } from "./jwt";
 import { signVideosToken, VIDEOS_SESSION_COOKIE } from "./videos-auth";
 import {
   isInternalVideosPath,
+  isReservedLocalVideosHost,
   isVideosAppHost,
+  isVideosBeforeFilesHost,
   resolveVideosHostAction,
+  VIDEOS_BEFORE_FILES_HOSTS,
+  VIDEOS_BEFORE_FILES_REWRITES,
 } from "./videos-host";
 
 const SAVED_SECRET = process.env.JWT_SECRET;
@@ -132,15 +137,25 @@ test("proxy no host de vídeos exige sessão própria, redireciona / para /login
     "https://videos.suagaragem.net/login",
   );
 
-  // /login passa e reescreve para /videos-app/login
+  // /login passa no proxy e delega o rewrite interno para beforeFiles (sem proxy HTTP loopback)
   const loginRes = await proxy(
     new NextRequest("https://videos.suagaragem.net/login"),
   );
   assert.equal(loginRes.status, 200);
-  assert.equal(
-    loginRes.headers.get("x-middleware-rewrite"),
-    "https://videos.suagaragem.net/videos-app/login",
+  assert.equal(loginRes.headers.get("x-middleware-next"), "1");
+  assert.equal(loginRes.headers.get("x-middleware-rewrite"), null);
+  assert.equal(loginRes.headers.get("x-robots-tag"), "noindex, nofollow");
+
+  // Em host extra configurado só em runtime (fora de beforeFiles), usa fallback NextResponse.rewrite
+  const previewLoginRes = await proxy(
+    new NextRequest("https://preview-videos.test/login"),
   );
+  assert.equal(previewLoginRes.status, 200);
+  assert.equal(
+    previewLoginRes.headers.get("x-middleware-rewrite"),
+    "https://preview-videos.test/videos-app/login",
+  );
+  assert.equal(previewLoginRes.headers.get("x-robots-tag"), "noindex, nofollow");
 
   // /estoque no host de vídeos -> 404 simples sem site
   const estoqueOnVideos = await proxy(
@@ -156,7 +171,7 @@ test("proxy no host de vídeos exige sessão própria, redireciona / para /login
   const resWithAdmin = await proxy(withAdminToken);
   assert.equal(resWithAdmin.status, 401);
 
-  // Token de vídeos válido libera rewrite de / para /videos-app
+  // Token de vídeos válido libera / para o rewrite interno em beforeFiles
   const videosToken = await signVideosToken({
     adminId: "adm_1",
     email: "a@b.com",
@@ -168,10 +183,9 @@ test("proxy no host de vídeos exige sessão própria, redireciona / para /login
     }),
   );
   assert.equal(authedHome.status, 200);
-  assert.equal(
-    authedHome.headers.get("x-middleware-rewrite"),
-    "https://videos.suagaragem.net/videos-app",
-  );
+  assert.equal(authedHome.headers.get("x-middleware-next"), "1");
+  assert.equal(authedHome.headers.get("x-middleware-rewrite"), null);
+  assert.equal(authedHome.headers.get("x-robots-tag"), "noindex, nofollow");
 
   // Token de vídeos NÃO vale no painel /admin do host principal
   const videosOnAdmin = await proxy(
@@ -180,6 +194,65 @@ test("proxy no host de vídeos exige sessão própria, redireciona / para /login
     }),
   );
   assert.equal(videosOnAdmin.status, 401);
+});
+
+test("videos.localhost sem VIDEOS_APP_HOSTS é bloqueado no proxy antes de beforeFiles", async () => {
+  process.env.VIDEOS_APP_HOSTS = "";
+  assert.equal(isReservedLocalVideosHost("videos.localhost:3362"), true);
+  assert.equal(isReservedLocalVideosHost("www.suagaragem.net"), false);
+  assert.equal(isVideosAppHost("videos.localhost:3362"), false);
+
+  const resLogin = await proxy(
+    new NextRequest("http://127.0.0.1:3362/login", {
+      headers: { host: "videos.localhost:3362" },
+    }),
+  );
+  assert.equal(resLogin.status, 404);
+
+  const resManifest = await proxy(
+    new NextRequest("http://127.0.0.1:3362/manifest.webmanifest", {
+      headers: { host: "videos.localhost:3362" },
+    }),
+  );
+  assert.equal(resManifest.status, 404);
+});
+
+test("next.config.mjs registra beforeFiles rewrites apenas para hosts de vídeos e sincronizados com videos-host", async () => {
+  assert.equal(isVideosBeforeFilesHost("videos.suagaragem.net"), true);
+  assert.equal(isVideosBeforeFilesHost("videos.localhost:3362"), true);
+  assert.equal(isVideosBeforeFilesHost("preview-videos.test"), false);
+  assert.equal(isVideosBeforeFilesHost("www.suagaragem.net"), false);
+
+  const rewritesFn = nextConfig.rewrites;
+  assert.ok(typeof rewritesFn === "function");
+  const rewrites = await rewritesFn();
+  assert.ok(rewrites && !Array.isArray(rewrites));
+  const beforeFiles = rewrites.beforeFiles ?? [];
+
+  for (const host of VIDEOS_BEFORE_FILES_HOSTS) {
+    for (const expected of VIDEOS_BEFORE_FILES_REWRITES) {
+      const match = beforeFiles.find(
+        (rule) =>
+          rule.source === expected.source &&
+          rule.destination === expected.destination &&
+          rule.has?.some((h) => h.type === "host" && h.value === host),
+      );
+      assert.ok(
+        match,
+        `beforeFiles deveria mapear ${host}${expected.source} -> ${expected.destination}`,
+      );
+    }
+  }
+
+  // Garante que todas as regras em beforeFiles exigem host de vídeos (nunca afetam o site principal)
+  for (const rule of beforeFiles) {
+    assert.ok(
+      rule.has?.some(
+        (h) => h.type === "host" && VIDEOS_BEFORE_FILES_HOSTS.includes(h.value),
+      ),
+      `Regra beforeFiles sem filtro de host de vídeos: ${JSON.stringify(rule)}`,
+    );
+  }
 });
 
 test("hasTrustedVideosOrigin aceita somente origem do subdomínio sem afrouxar o admin", () => {

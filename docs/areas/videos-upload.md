@@ -4,10 +4,10 @@ Aplicativo PWA isolado no mesmo repositório e projeto Vercel para envio direto 
 
 ## Como funciona
 
-1. **Roteamento por host (`src/proxy.ts` + `src/lib/videos-host.ts`)**
-   - Quando o `Host` é `videos.suagaragem.net` (ou qualquer host listado em `VIDEOS_APP_HOSTS`), o proxy reescreve `/` → `/videos-app`, `/login` → `/videos-app/login`, `/manifest.webmanifest` → `/videos-app/manifest.webmanifest` e os ícones para `/videos-icons/*`.
-   - Nesse host, **apenas** `/`, `/login`, `/api/videos/*`, manifest, ícones, `/videos-sw.js`, wordmark e `/_next/*` respondem; qualquer outro caminho (`/estoque`, `/admin`, etc.) retorna `404` simples sem renderizar o site.
-   - No host principal (`www.suagaragem.net`), `/videos-app/*` e `/api/videos/*` retornam `404`.
+1. **Roteamento por host (`src/proxy.ts` + `next.config.mjs` `beforeFiles` + `src/lib/videos-host.ts`)**
+   - Quando o `Host` é `videos.suagaragem.net` (ou qualquer host listado em `VIDEOS_APP_HOSTS`), `src/proxy.ts` valida a allowlist, exige sessão JWT em `/` e `/api/videos/*`, aplica `X-Robots-Tag: noindex, nofollow` e delega o rewrite interno de `/` → `/videos-app`, `/login` → `/videos-app/login`, `/manifest.webmanifest` → `/videos-app/manifest.webmanifest` e os ícones para `/videos-icons/*` ao `rewrites().beforeFiles` de `next.config.mjs` (com fallback `NextResponse.rewrite` apenas para hosts extras adicionados só em runtime). Isso garante rewrite interno puro tanto na Vercel quanto em `next start --hostname 127.0.0.1` e evita conflito com `/manifest.webmanifest` do site principal.
+   - Nesse host, **apenas** `/`, `/login`, `/api/videos/*`, manifest, ícones, `/videos-sw.js`, wordmark e `/_next/*` respondem; qualquer outro caminho (`/estoque`, `/admin`, `/videos-app`, etc.) retorna `404` simples sem renderizar o site.
+   - No host principal (`www.suagaragem.net`), `/videos-app/*` e `/api/videos/*` retornam `404`. Se `videos.localhost` não estiver em `VIDEOS_APP_HOSTS`, o proxy também o bloqueia com `404` antes de `beforeFiles`.
    - O layout `src/app/videos-app/layout.tsx` não carrega GA4, Meta Pixel, chat, `PwaRegister` do site, header nem footer. Nenhum texto digitado no formulário é enviado a serviços de telemetria.
 
 2. **Sessão e segurança (`src/lib/videos-auth.ts`, `src/lib/admin-credentials.ts`)**

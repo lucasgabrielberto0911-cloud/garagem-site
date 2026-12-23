@@ -1,4 +1,53 @@
 export const DEFAULT_VIDEOS_APP_HOST = "videos.suagaragem.net";
+export const LOCAL_VIDEOS_APP_HOST = "videos.localhost";
+
+/**
+ * Hosts cujo rewrite interno (`/`, `/login`, `/manifest.webmanifest`, ícones)
+ * é executado em `beforeFiles` (`next.config.mjs`), após autenticação e bloqueio
+ * em `src/proxy.ts`. Evita que o Next.js transforme `NextResponse.rewrite` em
+ * proxy HTTP loopback quando o servidor faz bind em `127.0.0.1`/`0.0.0.0`/`::1`.
+ */
+export const VIDEOS_BEFORE_FILES_HOSTS: readonly string[] = [
+  DEFAULT_VIDEOS_APP_HOST,
+  LOCAL_VIDEOS_APP_HOST,
+];
+
+export const VIDEOS_BEFORE_FILES_REWRITES: ReadonlyArray<{
+  source: string;
+  destination: string;
+}> = [
+  { source: "/", destination: "/videos-app" },
+  { source: "/login", destination: "/videos-app/login" },
+  {
+    source: "/manifest.webmanifest",
+    destination: "/videos-app/manifest.webmanifest",
+  },
+  {
+    source: "/apple-touch-icon.png",
+    destination: "/videos-icons/apple-touch-icon.png",
+  },
+  { source: "/favicon.png", destination: "/videos-icons/icon-192.png" },
+  { source: "/favicon.ico", destination: "/videos-icons/icon-192.png" },
+];
+
+export function isVideosBeforeFilesHost(
+  hostHeader: string | null | undefined,
+): boolean {
+  const { hostname } = parseHostHeader(hostHeader);
+  return VIDEOS_BEFORE_FILES_HOSTS.includes(hostname);
+}
+
+/**
+ * Host local reservado para testes de subdomínio (`videos.localhost`).
+ * Quando não estiver habilitado em `VIDEOS_APP_HOSTS`, o proxy deve bloqueá-lo
+ * com 404 antes que qualquer regra `beforeFiles` de `next.config.mjs` seja avaliada.
+ */
+export function isReservedLocalVideosHost(
+  hostHeader: string | null | undefined,
+): boolean {
+  const { hostname } = parseHostHeader(hostHeader);
+  return hostname === LOCAL_VIDEOS_APP_HOST;
+}
 
 const ALLOWED_BRANDING_PATHS = new Set([
   "/branding/logo-wordmark.webp",
