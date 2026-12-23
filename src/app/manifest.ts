@@ -22,7 +22,7 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       {
         src: "/apple-touch-icon.png",
-        sizes: "180x180",
+        sizes: "512x512",
         type: "image/png",
         purpose: "any",
       },

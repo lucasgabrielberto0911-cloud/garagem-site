@@ -189,3 +189,48 @@ test("buildVehicleFichaMetadata define canonical, og:image e twitter:image HTTPS
   assert.doesNotMatch(String(soldMeta.title), /R\$|74\.900/);
   assert.doesNotMatch(String(soldMeta.description), /R\$|74\.900/);
 });
+
+test("buildVehicleFichaMetadata emite /og/veiculo/...jpg 1200x630 image/jpeg para foto pública R2 com id válido", () => {
+  const photoId = "cmtphotoog000000000000001";
+  const base = {
+    id: "cmtestficha00000000000001",
+    brand: "Honda",
+    model: "Civic",
+    version: "LXS 1.8",
+    yearModel: 2016,
+    price: 78900,
+    km: 98000,
+    transmission: "Automático",
+    color: "Prata",
+    photos: [
+      {
+        id: photoId,
+        url: "https://pub-92a1bcb633c0472bbd89ca0f450e5935.r2.dev/civic-g800.webp",
+      },
+    ],
+  };
+
+  for (const status of ["disponivel", "vendido", "aguardando_entrega"]) {
+    const meta = buildVehicleFichaMetadata({ ...base, status });
+    const ogImages = meta.openGraph?.images as Array<{
+      url: string;
+      width: number;
+      height: number;
+      type: string;
+    }>;
+    const expectedUrl = `https://www.suagaragem.net/og/veiculo/${base.id}/${photoId}.jpg`;
+    assert.equal(ogImages.length, 1, status);
+    assert.equal(ogImages[0].url, expectedUrl, status);
+    assert.equal(ogImages[0].width, 1200, status);
+    assert.equal(ogImages[0].height, 630, status);
+    assert.equal(ogImages[0].type, "image/jpeg", status);
+
+    const twitterImages = meta.twitter?.images as Array<{ url: string; alt: string }>;
+    assert.equal(twitterImages[0].url, expectedUrl, status);
+
+    if (status !== "disponivel") {
+      assert.doesNotMatch(String(meta.title), /R\$|78\.900/);
+      assert.doesNotMatch(String(meta.description), /R\$|78\.900/);
+    }
+  }
+});

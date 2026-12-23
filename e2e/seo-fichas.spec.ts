@@ -50,11 +50,20 @@ test("fichas têm metadados únicos, foto principal, Vehicle/Offer e navegação
     descriptions.add(description);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", origin + path);
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
-    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
-      await expect(page.locator(selector)).toHaveAttribute("content", origin + publicVehiclePhotoSrc(car.photos[0].url));
-    }
+    const ogImageUrl = (await page.locator('meta[property="og:image"]').getAttribute("content"))!;
+    expect(ogImageUrl).toMatch(new RegExp(`^https://www\\.suagaragem\\.net/og/veiculo/${car.id}/[a-z0-9]{16,40}\\.jpg$`));
+    await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute("content", ogImageUrl);
+    await expect(page.locator('meta[property="og:image:type"]')).toHaveAttribute("content", "image/jpeg");
     await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
-    await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "800");
+    await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
+    const ogRes = await request.get(new URL(ogImageUrl).pathname);
+    expect(ogRes.status()).toBe(200);
+    expect(ogRes.headers()["content-type"]).toBe("image/jpeg");
+    expect(ogRes.headers()["cache-control"]).toContain("s-maxage=2592000");
+    const ogBytes = await ogRes.body();
+    expect(ogBytes.byteLength).toBeGreaterThan(0);
+    expect(ogBytes.byteLength).toBeLessThanOrEqual(150 * 1024);
+    expect([ogBytes[0], ogBytes[1], ogBytes[2]]).toEqual([0xff, 0xd8, 0xff]);
     await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", origin + path);
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", title);
     await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute("content", title);

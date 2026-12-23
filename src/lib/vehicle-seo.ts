@@ -1,5 +1,13 @@
 import type { Metadata } from "next";
+import { isE2ePhotoFixtureEnabled } from "@/lib/e2e-photo-config";
 import { formatCurrencyBRL, formatVehicleLabel, vehicleSeoDescription } from "@/lib/format";
+import {
+  VEHICLE_OG_HEIGHT,
+  VEHICLE_OG_WIDTH,
+  isValidOgPhotoId,
+  vehicleOgPhotoPath,
+} from "@/lib/photo-archive";
+import { isPublicPhotoSource } from "@/lib/public-photo-source";
 import { publicVehiclePhotoSrc } from "@/lib/public-photo-url";
 import { absoluteHttpsUrl, absoluteUrl, pageCanonicalPath } from "@/lib/seo";
 import { SEO_LOCAL_LOCATION } from "@/lib/seo-local";
@@ -102,6 +110,14 @@ export function vehicleOpenGraphImage(input: {
   };
 }
 
+function isE2eOgFixtureEnabled() {
+  try {
+    return isE2ePhotoFixtureEnabled();
+  } catch {
+    return false;
+  }
+}
+
 export function buildVehicleFichaMetadata(vehicle: {
   id: string;
   brand: string;
@@ -114,7 +130,7 @@ export function buildVehicleFichaMetadata(vehicle: {
   color?: string | null;
   category?: string;
   status: string;
-  photos: Array<{ url: string }>;
+  photos: Array<{ id?: string; url: string }>;
 }): Metadata {
   const sold = isSoldOrAwaitingDelivery(vehicle.status);
   const display = formatVehicleDisplay(vehicle);
@@ -139,8 +155,27 @@ export function buildVehicleFichaMetadata(vehicle: {
     sold,
     siteName: site.name,
   });
-  const rawCover = vehicle.photos[0]?.url?.trim();
-  const cover = rawCover ? vehicleAbsolutePhotoUrl(rawCover) : null;
+  const firstPhoto = vehicle.photos[0];
+  const rawCover = firstPhoto?.url?.trim();
+  const useOgJpeg = Boolean(
+    rawCover &&
+      isValidOgPhotoId(firstPhoto?.id) &&
+      (isPublicPhotoSource(rawCover) || isE2eOgFixtureEnabled()),
+  );
+  const ogImage = useOgJpeg
+    ? vehicleOpenGraphImage({
+        url: absoluteHttpsUrl(vehicleOgPhotoPath(vehicle.id, firstPhoto!.id!)),
+        alt: label,
+        width: VEHICLE_OG_WIDTH,
+        height: VEHICLE_OG_HEIGHT,
+        type: "image/jpeg",
+      })
+    : rawCover
+      ? vehicleOpenGraphImage({
+          url: vehicleAbsolutePhotoUrl(rawCover),
+          alt: label,
+        })
+      : null;
   const fallbackOg = absoluteHttpsUrl("/og.png");
   const path = vehiclePath(vehicle);
 
@@ -156,8 +191,8 @@ export function buildVehicleFichaMetadata(vehicle: {
       title,
       description,
       url: absoluteUrl(path),
-      images: cover
-        ? [vehicleOpenGraphImage({ url: cover, alt: label })]
+      images: ogImage
+        ? [ogImage]
         : [
             {
               url: fallbackOg,
@@ -172,7 +207,7 @@ export function buildVehicleFichaMetadata(vehicle: {
       card: "summary_large_image",
       title,
       description,
-      images: [{ url: cover ?? fallbackOg, alt: label }],
+      images: [{ url: ogImage?.url ?? fallbackOg, alt: label }],
     },
   };
 }
