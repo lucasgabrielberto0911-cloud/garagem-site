@@ -72,6 +72,7 @@ import { catalogPixelAutoFields } from "@/lib/catalog-feed";
 import { vehiclePath, vehicleSlug } from "@/lib/vehicle-slug";
 import { soldFichaNavLinks } from "@/lib/sold-ficha-nav";
 import { getVehicleConditions } from "@/lib/site-content";
+import { isElectricVehicle } from "@/lib/vehicle-conditions";
 import { getVehicleVerifiedItems } from "@/lib/vehicle-verified-data";
 import { publicVerifiedItems, verifiedHeading } from "@/lib/vehicle-verified";
 import { publicDossierChips } from "@/lib/vehicle-dossier";
@@ -141,8 +142,10 @@ export default async function VehicleDetailPage({
   const modelLandingPath = vehicleModelLandingPath(vehicle) ?? "/estoque";
   const description = publicVehicleDescription(vehicle.description, soldOrAwaiting);
   const isMoto = vehicle.category === "moto";
+  const electric = isElectricVehicle(vehicle);
   const display = formatVehicleDisplay(vehicle);
   const title = display.title;
+  const headingTitle = buildVehicleShortName(vehicle);
   const fullLabel = display.fullLabel;
   const galleryAlt = [display.fullLabel, display.color].filter(Boolean).join(" · ") + " em Linhares/ES";
   const landingLinks = stockLandingLinks([vehicle]);
@@ -519,9 +522,9 @@ export default async function VehicleDetailPage({
                 ) : null}
               </div>
               <div data-ficha-title-block="">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 lg:gap-x-3">
-                  <h1 className="break-normal whitespace-normal font-display text-[1.125rem] font-bold leading-tight tracking-tight text-cream sm:text-[1.25rem] lg:text-[1.75rem] lg:leading-tight">
-                    {title}
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-y-1 lg:gap-x-3">
+                  <h1 className="break-normal whitespace-normal font-display text-[1.0625rem] font-bold leading-[1.15] tracking-tight text-cream sm:text-[1.25rem] sm:leading-tight lg:text-[1.75rem] lg:leading-tight">
+                    {headingTitle}
                   </h1>
                   {yearBadge !== SPEC_EMPTY ? (
                     <span className="inline-flex shrink-0 items-center border border-white/25 bg-ink px-2 py-0 font-display text-sm font-semibold leading-tight tabular-nums text-cream whitespace-nowrap sm:py-0.5 lg:bg-asphalt/80 lg:px-2.5">
@@ -529,7 +532,7 @@ export default async function VehicleDetailPage({
                     </span>
                   ) : null}
                 </div>
-                {vehicle.version?.trim() ? (
+                {!display.version && vehicle.version?.trim() ? (
                   <p className="mt-0 break-normal whitespace-normal text-sm leading-tight text-muted sm:mt-0.5 lg:mt-1 lg:text-[15px] lg:leading-snug">{collapseWhitespace(vehicle.version ?? "")}</p>
                 ) : null}
               </div>
@@ -712,7 +715,7 @@ export default async function VehicleDetailPage({
                   </div>
 
                   {/* No celular o CSS sobe este bloco para logo abaixo do preço (sem Linhares/ES). */}
-                  <VehicleTrustNotes warranty={vehicle.warranty} />
+                  <VehicleTrustNotes warranty={vehicle.warranty} electric={electric} />
                 </>
               )}
 
@@ -754,6 +757,7 @@ export default async function VehicleDetailPage({
                 <VehicleConditions
                   vehicleWarranty={vehicle.warranty}
                   conditions={conditions}
+                  electric={electric}
                 />
                 {/* Fecha a coluna: o botão do card já saiu da tela quando a pessoa chega aqui. */}
                 <div data-ficha-second-cta="" className="mt-6 border-t border-white/[0.12] pt-5">
@@ -825,6 +829,7 @@ export default async function VehicleDetailPage({
           }
           verified={verified}
           warranty={vehicle.warranty}
+          electric={electric}
           verifiedHeading={verifiedHeading(isMoto)}
           quickActions={
             soldOrAwaiting
