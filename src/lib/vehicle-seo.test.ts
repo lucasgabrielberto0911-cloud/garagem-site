@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { vehiclePhotoAlt, vehicleSeoDescription } from "./format";
 import {
@@ -188,4 +190,64 @@ test("buildVehicleFichaMetadata define canonical, og:image e twitter:image HTTPS
   assert.deepEqual(soldMeta.robots, { index: false, follow: true });
   assert.doesNotMatch(String(soldMeta.title), /R\$|74\.900/);
   assert.doesNotMatch(String(soldMeta.description), /R\$|74\.900/);
+});
+
+test("vehicleSeoTitle preserva versão antes de encurtar o sufixo regional", () => {
+  const cases = [
+    {
+      input: { brand: "Volkswagen", model: "Gol", version: "Track 1.0", yearModel: 2017, price: 49900 },
+      expected: /Volkswagen Gol Track\b.*2017/,
+    },
+    {
+      input: { brand: "Chevrolet", model: "Onix", version: "Premier II 1.0 Turbo Automático", yearModel: 2021, price: 69900 },
+      expected: /Chevrolet Onix Premier\b.*2021/,
+    },
+    {
+      input: { brand: "Hyundai", model: "HB20", version: "Evolution 1.0", yearModel: 2022, price: 64900 },
+      expected: /Hyundai HB20 Evolution\b.*2022/,
+    },
+    {
+      input: { brand: "Renault", model: "Duster", version: "Dynamique 2.0 16V Tech Road 2", yearModel: 2014, price: 54900 },
+      expected: /Renault Duster Dynamique\b.*2014/,
+    },
+  ];
+  for (const { input, expected } of cases) {
+    const title = vehicleSeoTitle(input);
+    assert.ok(title.length <= VEHICLE_SEO_TITLE_MAX, `${title} (${title.length})`);
+    assert.match(title, expected);
+    assert.match(title, /Garagem$/);
+  }
+});
+
+test("versão muito longa mantém ao menos o primeiro token da versão no título (disponível e vendido)", () => {
+  const available = vehicleSeoTitle({
+    brand: "Volkswagen",
+    model: "Gol",
+    version: "1.6 MSI Highline Total Flex Automatizado Plus",
+    yearModel: 2020,
+    price: 54900,
+  });
+  assert.ok(available.length <= VEHICLE_SEO_TITLE_MAX, `${available} (${available.length})`);
+  assert.match(available, /Volkswagen Gol 1\.6\b.*2020/);
+
+  const sold = vehicleSeoTitle({
+    brand: "Volkswagen",
+    model: "Gol",
+    version: "1.6 MSI Highline Total Flex Automatizado Plus",
+    yearModel: 2020,
+    sold: true,
+  });
+  assert.ok(sold.length <= VEHICLE_SEO_TITLE_MAX, `${sold} (${sold.length})`);
+  assert.match(sold, /Volkswagen Gol 1\.6\b.*2020 \(vendido\)/);
+  assert.doesNotMatch(sold, /R\$/);
+});
+
+test("ficha renderiza headingTitle (buildVehicleShortName) no H1 sem duplicar versão", () => {
+  const page = readFileSync(
+    join(process.cwd(), "src/app/(vehicle)/estoque/[id]/page.tsx"),
+    "utf8",
+  );
+  assert.match(page, /const headingTitle = buildVehicleShortName\(vehicle\);/);
+  assert.match(page, /<h1[^>]*>\s*\{headingTitle\}\s*<\/h1>/);
+  assert.match(page, /!display\.version && vehicle\.version\?\.trim\(\)/);
 });

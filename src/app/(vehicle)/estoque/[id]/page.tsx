@@ -143,6 +143,7 @@ export default async function VehicleDetailPage({
   const isMoto = vehicle.category === "moto";
   const display = formatVehicleDisplay(vehicle);
   const title = display.title;
+  const headingTitle = buildVehicleShortName(vehicle);
   const fullLabel = display.fullLabel;
   const galleryAlt = [display.fullLabel, display.color].filter(Boolean).join(" · ") + " em Linhares/ES";
   const landingLinks = stockLandingLinks([vehicle]);
@@ -521,7 +522,7 @@ export default async function VehicleDetailPage({
               <div data-ficha-title-block="">
                 <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 lg:gap-x-3">
                   <h1 className="break-normal whitespace-normal font-display text-[1.125rem] font-bold leading-tight tracking-tight text-cream sm:text-[1.25rem] lg:text-[1.75rem] lg:leading-tight">
-                    {title}
+                    {headingTitle}
                   </h1>
                   {yearBadge !== SPEC_EMPTY ? (
                     <span className="inline-flex shrink-0 items-center border border-white/25 bg-ink px-2 py-0 font-display text-sm font-semibold leading-tight tabular-nums text-cream whitespace-nowrap sm:py-0.5 lg:bg-asphalt/80 lg:px-2.5">
@@ -529,7 +530,7 @@ export default async function VehicleDetailPage({
                     </span>
                   ) : null}
                 </div>
-                {vehicle.version?.trim() ? (
+                {!display.version && vehicle.version?.trim() ? (
                   <p className="mt-0 break-normal whitespace-normal text-sm leading-tight text-muted sm:mt-0.5 lg:mt-1 lg:text-[15px] lg:leading-snug">{collapseWhitespace(vehicle.version ?? "")}</p>
                 ) : null}
               </div>

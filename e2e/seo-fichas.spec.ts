@@ -3,7 +3,7 @@ import samples from "./public-samples.json";
 import { vehiclePath } from "../src/lib/vehicle-slug";
 import { publicVehiclePhotoSrc } from "../src/lib/public-photo-url";
 import { formatCurrencyBRL } from "../src/lib/format";
-import { buildVehicleFullLabel } from "../src/lib/vehicle-display";
+import { buildVehicleFullLabel, shortVersion } from "../src/lib/vehicle-display";
 import { stockLandingLinks } from "../src/lib/stock-landings";
 
 const origin = "https://www.suagaragem.net";
@@ -35,15 +35,20 @@ test("fichas têm metadados únicos, foto principal, Vehicle/Offer e navegação
     await page.goto(`${path}?utm_source=teste-seo`);
     const title = await page.title();
     const description = (await page.locator('meta[name="description"]').getAttribute("content"))!;
+    const firstVersionToken = shortVersion(car.version, car.model).split(/\s+/).filter(Boolean)[0];
     expect(description).toContain(buildVehicleFullLabel(car));
     expect(title.length).toBeLessThanOrEqual(60);
     expect(title).toContain(car.brand);
     expect(title).toContain(car.model);
     expect(title).toContain(String(car.yearModel));
+    if (firstVersionToken) {
+      expect(title).toContain(firstVersionToken);
+      await expect(page.locator("[data-ficha-page] h1")).toContainText(firstVersionToken);
+    }
     for (const text of [title, description]) {
       expect(text.replace(/\s/g, " ")).toContain(formatCurrencyBRL(car.price).replace(/\s/g, " "));
-      expect(text).toContain("Linhares/ES");
     }
+    expect(description).toContain("Linhares/ES");
     expect(description).toContain("seminovo");
     expect(description).toContain("Combinamos o atendimento pelo WhatsApp.");
     titles.add(title);
