@@ -24,19 +24,19 @@ test("sem window não lê consentimento", () => {
   assert.equal(readStoredConsent(), null);
 });
 
-test("visita de anúncio lembrada na aba mantém o pixel sem fbclid na URL", () => {
-  assert.equal(shouldLoadMetaPixel("essential", "", true), true);
+test("visita de anúncio lembrada na aba não supera escolha só o essencial", () => {
+  assert.equal(shouldLoadMetaPixel("essential", "", true), false);
   assert.equal(shouldLoadMetaPixel(null, "", true), true);
   assert.equal(shouldLoadMetaPixel(null, "", false), false);
   assert.equal(rememberAdVisit("?fbclid=abc"), false, "sem window não grava");
 });
 
-test("pixel sobe no aceite e no anúncio, mesmo com só o essencial", () => {
+test("pixel sobe no aceite e em visita de anúncio pendente, nunca com só o essencial", () => {
   assert.equal(shouldLoadMetaPixel("accepted", ""), true);
-  assert.equal(shouldLoadMetaPixel("essential", "?fbclid=abc"), true);
-  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=facebook"), true);
-  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=Facebook"), true);
-  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=IG"), true);
+  assert.equal(shouldLoadMetaPixel("essential", "?fbclid=abc"), false);
+  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=facebook"), false);
+  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=Facebook"), false);
+  assert.equal(shouldLoadMetaPixel("essential", "?utm_source=IG"), false);
   assert.equal(shouldLoadMetaPixel("essential", ""), false);
   assert.equal(shouldLoadMetaPixel("essential", "?utm_source=google"), false);
   assert.equal(shouldLoadMetaPixel(null, ""), false);
