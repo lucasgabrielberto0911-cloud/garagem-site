@@ -309,3 +309,22 @@ test("contato público não publica o número que ficou só no Instagram", () =>
   }
   assert.deepEqual(hits, []);
 });
+
+test("contato público e textos não publicam telefones trocados ou de outra loja", () => {
+  const blocked = [
+    ["99623", "6706"].join("-"),
+    ["99623", "6706"].join(""),
+    ["99263", "8706"].join("-"),
+    ["99263", "8706"].join(""),
+  ];
+  const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
+  const hits: string[] = [];
+  for (const dir of ["src", "public", "docs"]) {
+    for (const file of listSourceFiles(join(root, dir))) {
+      const text = readFileSync(file, "utf8");
+      if (blocked.some((value) => text.includes(value))) hits.push(file);
+    }
+  }
+  assert.deepEqual(hits, []);
+});
+

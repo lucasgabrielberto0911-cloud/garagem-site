@@ -28,13 +28,14 @@ import {
   IconShieldCheck,
   IconSwap,
 } from "@/components/site/icons";
-import { buildPageMetadata, itemListJsonLd, localBusinessJsonLd, websiteJsonLd } from "@/lib/seo";
+import { SiteBusinessJsonLd } from "@/components/site/SiteBusinessJsonLd";
+import { buildPageMetadata, itemListJsonLd, websiteJsonLd } from "@/lib/seo";
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
-import { getGoogleReviews, getPublishedFaq } from "@/lib/site-content";
+import { getPublishedFaq } from "@/lib/site-content";
 import { getPublicSite } from "@/lib/site-settings";
 import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
-import { getFeaturedVehicles, getPublicStockBrands, getTestimonials } from "@/lib/vehicles";
+import { getFeaturedVehicles, getTestimonials } from "@/lib/vehicles";
 import { MAX_HOME_FEATURED } from "@/lib/featured";
 import { HOME_SEO_DESCRIPTION, HOME_SEO_TITLE } from "@/lib/seo-local";
 
@@ -81,6 +82,7 @@ export default async function HomePage() {
   return (
     <>
       <JsonLd data={websiteJsonLd()} />
+      <SiteBusinessJsonLd includeReviews />
       {featured.length > 0 ? (
         <JsonLd
           data={itemListJsonLd(featured, {
@@ -270,7 +272,7 @@ export default async function HomePage() {
             ))}
           </div>
         }>
-          <HomeTestimonials publicSite={publicSite} />
+          <HomeTestimonials />
         </Suspense>
         <HomeRecentDeliveriesStrip />
         <div className="mt-5">
@@ -445,27 +447,13 @@ export default async function HomePage() {
 }
 
 // Dados abaixo da dobra não bloqueiam a busca e as capas do estoque.
-async function HomeTestimonials({ publicSite }: { publicSite: Awaited<ReturnType<typeof getPublicSite>> }) {
-  const data = await Promise.all([
-    getTestimonials(6),
-    getGoogleReviews(),
-    getPublicStockBrands(),
-  ]).catch(error => {
+async function HomeTestimonials() {
+  const testimonials = await getTestimonials(6).catch(error => {
     console.error("[home] falha ao carregar depoimentos:", error);
     return null;
   });
-  if (!data) return null;
-  const [testimonials, google, offeredBrands] = data;
-  const reviews = testimonials.filter(item => !String(item.id).startsWith("seed-"));
-  return <>
-    {reviews.length > 0 ? <JsonLd data={localBusinessJsonLd(publicSite, reviews.map(item => ({
-      name: item.name,
-      city: item.city,
-      message: item.message,
-      rating: item.rating,
-    })), google, offeredBrands)} /> : null}
-    <div className="mt-4"><Testimonials items={testimonials} /></div>
-  </>;
+  if (!testimonials) return null;
+  return <div className="mt-4"><Testimonials items={testimonials} /></div>;
 }
 
 async function HomeFaq() {
