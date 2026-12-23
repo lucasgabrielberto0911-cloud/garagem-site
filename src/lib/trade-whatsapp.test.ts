@@ -360,7 +360,7 @@ test("página /troca garante texto >= 16px, alvos >= 44px e segue todas as regra
   const home = readSrc("app/(catalog)/page.tsx");
 
   assert.match(page, /export const revalidate = 3600;/);
-  assert.match(page, /buildPageMetadata/);
+  assert.match(page, /buildStockPageMetadata/);
   assert.match(page, /path:\s*"\/troca"/);
   assert.match(page, /data-clear-fab=""/);
   assert.match(page, /clear-fab-screen/);

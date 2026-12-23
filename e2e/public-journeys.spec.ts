@@ -17,6 +17,24 @@ const test = base.extend<{ browserErrors: string[] }>({
   }, { auto: true }],
 });
 
+test("a home divulga os dois catálogos para assistentes e as rotas entregam Markdown", async ({ request }) => {
+  const home = await request.get("/");
+  expect(home.ok()).toBe(true);
+  const links = home.headers().link;
+  for (const path of ["/llms.txt", "/llms-full.txt"]) {
+    expect(links).toContain(`<${path}>`);
+    const catalog = await request.get(path);
+    expect(catalog.status()).toBe(200);
+    expect(catalog.headers()["content-type"]).toMatch(/^text\/markdown\b/);
+    const markdown = await catalog.text();
+    expect(markdown).toMatch(/^# Garagem/);
+    if (path === "/llms-full.txt") {
+      expect(markdown).toContain(vehiclePath(civic));
+      expect(markdown).not.toContain("ce2esold000000000000000001");
+    }
+  }
+});
+
 test("paginação diária mantém total, continuidade e ordem entre tamanhos de página", async ({ request }) => {
   const pages = [];
   for (const page of [1, 2, 3, 4]) {

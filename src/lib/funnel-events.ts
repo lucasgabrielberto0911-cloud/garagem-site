@@ -1,6 +1,11 @@
 "use client";
 
 import { createElement, useEffect, useRef, type ReactNode } from "react";
+import {
+  readStoredConsent,
+  rememberAdVisit,
+  shouldLoadMetaPixel,
+} from "./consent";
 import { recordSiteFunnel } from "./site-funnel-client";
 export const META_PIXEL_ID =
   process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ||
@@ -268,14 +273,172 @@ function gtagItemParams(payload?: CatalogEventPayload) {
   return params;
 }
 
+const CAPI_STANDARD_EVENTS = new Set([
+  "ViewContent",
+  "AddToCart",
+  "Lead",
+  "Search",
+  "Contact",
+  "AddToWishlist",
+]);
+
+const CAPI_SOURCE_PARAMS = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+  "fbclid",
+] as const;
+
+const SOLD_LABEL_RE = /\(vendido\)/i;
+
+function createEventId(): string {
+  const webCrypto =
+    typeof globalThis !== "undefined" ? globalThis.crypto : undefined;
+  if (webCrypto && typeof webCrypto.randomUUID === "function") {
+    return webCrypto.randomUUID();
+  }
+  if (webCrypto && typeof webCrypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    webCrypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `evt_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 14)}`;
+}
+
+function readBrowserCookie(name: string): string | undefined {
+  if (typeof document === "undefined" || !document.cookie) return undefined;
+  const parts = document.cookie.split(";");
+  for (const part of parts) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    if (part.slice(0, idx).trim() !== name) continue;
+    const raw = part.slice(idx + 1).trim();
+    if (!raw) return undefined;
+    try {
+      return decodeURIComponent(raw);
+    } catch {
+      return raw;
+    }
+  }
+  return undefined;
+}
+
+function isMetaPixelAuthorized(): boolean {
+  if (typeof window === "undefined") return false;
+  const search = window.location?.search ?? "";
+  return shouldLoadMetaPixel(
+    readStoredConsent(),
+    search,
+    rememberAdVisit(search),
+  );
+}
+
+function safeEventSourceUrl(): string | undefined {
+  const href = window.location?.href;
+  if (!href) return undefined;
+  try {
+    const parsed = new URL(href);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+      return undefined;
+    }
+    const clean = new URLSearchParams();
+    for (const key of CAPI_SOURCE_PARAMS) {
+      const value = parsed.searchParams.get(key)?.trim().slice(0, 256);
+      if (value) clean.set(key, value);
+    }
+    const qs = clean.toString();
+    return `${parsed.origin}${parsed.pathname}${qs ? `?${qs}` : ""}`.slice(
+      0,
+      500,
+    );
+  } catch {
+    return undefined;
+  }
+}
+
+function sendMetaCapiMirror(
+  event: string,
+  eventId: string,
+  payload?: CatalogEventPayload,
+) {
+  if (typeof window === "undefined") return;
+  if (!CAPI_STANDARD_EVENTS.has(event)) return;
+  if (window.location?.pathname?.startsWith("/admin")) return;
+  if (!isMetaPixelAuthorized()) return;
+  if (typeof globalThis.fetch !== "function") return;
+
+  // Só lê _fbp/_fbc quando o Pixel já está autorizado por consentimento/anúncio.
+  const fbp = readBrowserCookie("_fbp");
+  const fbc = readBrowserCookie("_fbc");
+  const eventSourceUrl = safeEventSourceUrl();
+  const isSoldLabel =
+    typeof payload?.content_name === "string" &&
+    SOLD_LABEL_RE.test(payload.content_name);
+  const hasPositiveValue =
+    !isSoldLabel &&
+    typeof payload?.value === "number" &&
+    Number.isFinite(payload.value) &&
+    payload.value > 0;
+
+  const customData: Record<string, unknown> = {
+    content_type: payload?.content_type ?? META_CATALOG_CONTENT_TYPE,
+  };
+  if (payload?.content_ids && payload.content_ids.length > 0) {
+    customData.content_ids = payload.content_ids;
+  }
+  if (payload?.content_name) {
+    customData.content_name = payload.content_name;
+  }
+  if (hasPositiveValue && payload?.value !== undefined) {
+    customData.value = payload.value;
+    customData.currency = payload.currency ?? "BRL";
+  }
+
+  const userData: Record<string, string> = {};
+  if (fbp) userData.fbp = fbp;
+  if (fbc) userData.fbc = fbc;
+
+  void globalThis
+    .fetch("/api/meta/events", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      keepalive: true,
+      body: JSON.stringify({
+        event_name: event,
+        event_id: eventId,
+        event_time: Math.floor(Date.now() / 1000),
+        ...(eventSourceUrl ? { event_source_url: eventSourceUrl } : {}),
+        ...(Object.keys(userData).length > 0 ? { user_data: userData } : {}),
+        custom_data: customData,
+      }),
+    })
+    .catch(() => {});
+}
+
 function fire(event: string, payload?: CatalogEventPayload) {
   if (typeof window === "undefined") return;
+  const shouldMirror = CAPI_STANDARD_EVENTS.has(event);
+  const eventId = shouldMirror ? createEventId() : undefined;
+
+  if (shouldMirror && eventId) {
+    sendMetaCapiMirror(event, eventId, payload);
+  }
 
   const run = () => {
     const fbq = getFbq();
     if (!fbq) return false;
-    if (payload) fbq("track", event, payload);
-    else fbq("track", event);
+    if (payload && eventId) {
+      fbq("track", event, payload, { eventID: eventId });
+    } else if (payload) {
+      fbq("track", event, payload);
+    } else if (eventId) {
+      fbq("track", event, {}, { eventID: eventId });
+    } else {
+      fbq("track", event);
+    }
     return true;
   };
 
@@ -726,6 +889,8 @@ export function VehicleViewContent({
     model,
     year,
     consigned,
+    status,
+    sold,
     stateOfVehicle,
     exteriorColor,
     transmission,
@@ -737,7 +902,17 @@ export function VehicleViewContent({
   useEffect(() => {
     if (!contentId) return;
     trackVehicleView({ vehicleId: contentId, slug });
-    if (!catalog || consigned) return;
+    if (
+      !isCatalogVehicle({
+        id: contentId,
+        catalog,
+        consigned,
+        status,
+        sold,
+      })
+    ) {
+      return;
+    }
     trackViewContent(
       catalogParams({
         contentId,
@@ -757,6 +932,8 @@ export function VehicleViewContent({
   }, [
     catalog,
     consigned,
+    status,
+    sold,
     contentId,
     contentName,
     slug,
@@ -782,7 +959,13 @@ export function VehicleViewContent({
  */
 export function trackVehicleLeadHit(props: VehicleHitProps) {
   if (!props.contentId?.trim()) return;
+  const isSoldOrBlocked =
+    props.sold === true ||
+    props.status === "vendido" ||
+    props.status === "aguardando_entrega" ||
+    props.status === "repasse";
   const value =
+    !isSoldOrBlocked &&
     typeof props.value === "number" &&
     Number.isFinite(props.value) &&
     props.value > 0

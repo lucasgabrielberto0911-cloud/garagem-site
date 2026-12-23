@@ -24,6 +24,7 @@ import {
   STORY_CARD_WIDTH,
   STORY_PHOTO_BOX,
   buildInstagramPromo,
+  buildMarketplacePromo,
   buildPromoFileName,
   buildPromoZipFileName,
   buildWhatsAppPromo,
@@ -198,7 +199,7 @@ test("resolvePromoTransmission e sanitizePromoText: câmbio só Manual ou Autom�
   assert.doesNotMatch(cleaned, /cv\b|marchas?|consignad/i);
 });
 
-test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da ficha, @suagaragem1, sem parcela, sem dados sensíveis e sem preço quando vendido", () => {
+test("buildInstagramPromo: gera legenda pronta sem URL longa (link na bio), garantia 3 meses, 60x/18x, até 5 hashtags e sem preço/garantia quando vendido ou aguardando entrega", () => {
   const hrvVehicle: PromoVehicle = {
     ...mockVehicle,
     model: "HR-V",
@@ -214,16 +215,17 @@ test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da fich
   assert.match(text, /• Ano: 2021\/2022/);
   assert.match(text, /• KM: 42\.000 km/);
   assert.match(text, /• Câmbio: Automático/);
-  assert.match(text, /Aceitamos troca e financiamos em até 60x\./);
+  assert.match(text, /Garantia de 3 meses \(motor e câmbio\)/);
+  assert.match(text, /60x/);
+  assert.match(text, /18x/);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
   assert.ok(text.includes(site.whatsappLabel));
   assert.ok(text.includes(site.instagram));
   assert.ok(text.includes(PROMO_DOMAIN_TEXT));
-  assert.match(
-    text,
-    /https:\/\/www\.suagaragem\.net\/estoque\/toyota-hr-v-exl-1-8-140cv-7-marchas-cvt-2022-cmshv22g9000fl204fk6qz9l2/,
-  );
+  // Sem URL longa não-clicável na legenda do Instagram
+  assert.doesNotMatch(text, /https?:\/\/\S+/);
+  assert.match(text, /Link na bio:\s*suagaragem\.net/);
 
   const hashtags = text.match(/#[a-z0-9]+/g) ?? [];
   assert.ok(hashtags.length > 0 && hashtags.length <= 5, `Esperado até 5 hashtags, obteve ${hashtags.length}: ${hashtags.join(" ")}`);
@@ -235,10 +237,8 @@ test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da fich
     "#seminovos",
   ]);
 
-  // Regras proibidas (o slug canônico vem de vehiclePath(vehicle), então cv/marchas só é conferido fora da URL)
-  const textWithoutUrl = text.replace(/https?:\/\/\S+/g, "");
   assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|123\.456\.789-00|\bCPF\b/);
-  assert.doesNotMatch(textWithoutUrl, /140cv|7 marchas/i);
+  assert.doesNotMatch(text, /140cv|7 marchas/i);
   assert.doesNotMatch(text, /consignad/i);
   assert.doesNotMatch(text, /parcela|entrada\s*\+/i);
   assert.doesNotMatch(text, /Sua Garagem/);
@@ -248,13 +248,15 @@ test("buildInstagramPromo: gera legenda pronta com até 5 hashtags, link da fich
     /loja digital|loja física|pontos de venda|atendimento com hora marcada/i,
   );
 
-  // Carro vendido nunca exibe valor
-  const soldText = buildInstagramPromo({ ...mockVehicle, status: "vendido" });
-  assert.match(soldText, /Veículo vendido/);
-  assert.doesNotMatch(soldText, /119\.900/);
+  // Carro vendido ou aguardando entrega nunca exibe valor nem garantia
+  for (const soldStatus of ["vendido", "aguardando_entrega"] as const) {
+    const soldText = buildInstagramPromo({ ...mockVehicle, status: soldStatus });
+    assert.match(soldText, /Veículo vendido/);
+    assert.doesNotMatch(soldText, /119\.900|Garantia de 3 meses/i);
+  }
 });
 
-test("buildWhatsAppPromo: inclui link canônico da ficha, @suagaragem1, câmbio Manual/Automático, atendimento regional e respeita vendido e consignado", () => {
+test("buildWhatsAppPromo: inclui UTM limpa, emoji moto vs carro, gancho, @suagaragem1, câmbio e bloqueia preço em vendido/aguardando entrega", () => {
   const text = buildWhatsAppPromo({
     ...mockVehicle,
     consigned: true,
@@ -262,18 +264,20 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, @suagaragem1, câmbio 
   });
 
   assert.match(text, /🚗 \*Toyota Corolla XEi 2\.0\*/);
+  assert.match(text, /Acabou de chegar na Garagem/);
   assert.match(text, /📅 Ano: 2021\/2022/);
   assert.match(text, /🛣️ KM: 42\.000 km/);
   assert.match(text, /⚙️ Câmbio: Automático/);
   assert.match(text, /💰 À vista: \*R\$\s*119\.900\*/);
-  assert.match(text, /Aceitamos troca · Financiamos em até 60x/);
+  assert.match(text, /Garantia de 3 meses \(motor e câmbio\)/);
+  assert.match(text, /Aceitamos troca · Financiamos em até 60x · Cartão em até 18x/);
   assert.ok(text.includes(PROMO_SERVICE_AREAS_TEXT));
   assert.ok(text.includes(PROMO_APPOINTMENT_TEXT));
   assert.ok(text.includes(site.whatsappLabel));
   assert.ok(text.includes(site.instagram));
   assert.match(
     text,
-    /https:\/\/www\.suagaragem\.net\/estoque\/toyota-corolla-xei-2-0-2022-cmshv22g9000fl204fk6qz9l2/,
+    /https:\/\/www\.suagaragem\.net\/estoque\/toyota-corolla-xei-2-0-2022-cmshv22g9000fl204fk6qz9l2\?utm_source=whatsapp&utm_medium=status&utm_campaign=kit_divulgacao/,
   );
   assert.doesNotMatch(text, /RBA1E23|9BRBL3HE1M0123456|01234567890|consignad/i);
   assert.doesNotMatch(text, /Lagoa Santa|\(31\)|24x|\/veiculo\//i);
@@ -282,9 +286,57 @@ test("buildWhatsAppPromo: inclui link canônico da ficha, @suagaragem1, câmbio 
     /loja digital|loja física|pontos de venda|atendimento com hora marcada|Sua Garagem/i,
   );
 
-  const soldText = buildWhatsAppPromo({ ...mockVehicle, status: "vendido" });
-  assert.match(soldText, /Veículo vendido/);
-  assert.doesNotMatch(soldText, /119\.900/);
+  // Moto usa emoji de moto e gancho oportunidade
+  const motoText = buildWhatsAppPromo(
+    { ...mockVehicle, category: "moto", brand: "Honda", model: "CB 500X" },
+    { hook: "oportunidade" },
+  );
+  assert.match(motoText, /🏍️ \*Honda CB 500X/);
+  assert.match(motoText, /Oportunidade na Garagem/);
+
+  // Vendido, aguardando_entrega e gancho entregue ocultam preço e garantia
+  for (const [vehicleVariant, opts] of [
+    [{ ...mockVehicle, status: "vendido" }, undefined],
+    [{ ...mockVehicle, status: "aguardando_entrega" }, undefined],
+    [mockVehicle, { hook: "entregue" as const }],
+  ] as const) {
+    const soldText = buildWhatsAppPromo(vehicleVariant, opts);
+    assert.match(soldText, /Veículo vendido/);
+    assert.doesNotMatch(soldText, /119\.900|Garantia de 3 meses/i);
+  }
+});
+
+test("buildMarketplacePromo: gera anúncio limpo para OLX/Marketplace sem placa, chassi, FIPE, parcela ou consignado", () => {
+  const olx = buildMarketplacePromo({
+    ...mockVehicle,
+    accessories: [
+      "Ar-condicionado",
+      "Abaixo da Tabela FIPE",
+      "Parcelas baixas",
+      "Entrada + 48x",
+      "Placa RBA1E23",
+      "Consignado particular",
+      "Direção elétrica",
+    ],
+  });
+  assert.match(olx, /Toyota Corolla XEi 2\.0 2021\/2022/);
+  assert.match(olx, /Valor à vista: R\$\s*119\.900/);
+  assert.match(olx, /Combustível: Flex/);
+  assert.match(olx, /Cor: Prata/);
+  assert.match(olx, /Ar-condicionado/);
+  assert.match(olx, /Direção elétrica/);
+  assert.match(olx, /Garantia de 3 meses \(motor e câmbio\)/);
+  assert.doesNotMatch(
+    olx,
+    /RBA1E23|9BRBL3HE1M0123456|01234567890|FIPE|parcela|entrada\s*\+|consignad|Sua Garagem|loja física|loja digital|hora marcada/i,
+  );
+
+  const olxAwaiting = buildMarketplacePromo({
+    ...mockVehicle,
+    status: "aguardando_entrega",
+  });
+  assert.match(olxAwaiting, /Status: Veículo vendido/);
+  assert.doesNotMatch(olxAwaiting, /119\.900|Garantia de 3 meses/i);
 });
 
 test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente dados reais da Garagem e bloqueia regressão de outra loja", () => {
@@ -316,17 +368,24 @@ test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente
     ...ecosportAvailable,
     status: "vendido",
   };
+  const ecosportAwaiting: PromoVehicle = {
+    ...ecosportAvailable,
+    status: "aguardando_entrega",
+  };
 
   for (const [label, vehicle, isSold] of [
     ["disponível", ecosportAvailable, false],
     ["vendido", ecosportSold, true],
+    ["aguardando entrega", ecosportAwaiting, true],
   ] as const) {
     const ig = buildInstagramPromo(vehicle);
     const wa = buildWhatsAppPromo(vehicle);
+    const olx = buildMarketplacePromo(vehicle);
 
     for (const [channel, text] of [
       ["Instagram", ig],
       ["WhatsApp", wa],
+      ["OLX", olx],
     ] as const) {
       assert.doesNotMatch(
         text,
@@ -357,17 +416,24 @@ test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente
       assert.match(text, /Linhares/);
       assert.ok(text.includes("(27) 99633-0706"));
       assert.ok(text.includes("@suagaragem1"));
-      assert.match(
-        text,
-        /https:\/\/www\.suagaragem\.net\/estoque\/ford-ecosport-freestyle-1-5-2020-cmficticioecosport0001/,
-      );
-      assert.match(text, /60x/i);
+      if (channel === "WhatsApp") {
+        assert.match(
+          text,
+          /https:\/\/www\.suagaragem\.net\/estoque\/ford-ecosport-freestyle-1-5-2020-cmficticioecosport0001\?utm_source=whatsapp&utm_medium=status&utm_campaign=kit_divulgacao/,
+        );
+      } else {
+        assert.doesNotMatch(text, /https?:\/\/\S+/);
+        assert.ok(text.includes("suagaragem.net"));
+      }
 
       if (isSold) {
         assert.match(text, /Veículo vendido/);
-        assert.doesNotMatch(text, /69\.900/);
+        assert.doesNotMatch(text, /69\.900|Garantia de 3 meses/i);
       } else {
         assert.match(text, /69\.900/);
+        assert.match(text, /60x/i);
+        assert.match(text, /18x/i);
+        assert.match(text, /Garantia de 3 meses/i);
       }
     }
 
@@ -706,6 +772,7 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), b
   };
 
   const require = createRequire(import.meta.url);
+  const downloadedUrls: string[] = [];
   const loader = Module as unknown as {
     _load: (id: string, parent: unknown, isMain: boolean) => unknown;
   };
@@ -732,8 +799,9 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), b
       return {
         vehiclePhotoStoragePath: (url: string) =>
           url.includes("pub-revisao123.r2.dev/") ? "corolla-capa.webp" : null,
-        loadArchiveOriginal: async () => {
+        loadArchiveOriginal: async (url: string) => {
           archiveDownloadCalls++;
+          downloadedUrls.push(url);
           return {
             bytes: new Uint8Array([137, 80, 78, 71]),
             contentType: "image/png",
@@ -811,7 +879,7 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), b
   );
   assert.equal(ssrfRes.status, 400);
 
-  // 4. Próprio ou consignado válido -> 200 inline same-origin
+  // 4. Próprio ou consignado válido -> 200 inline same-origin (full-res)
   const okRes = await GET(
     new Request(`https://site.test/api/fotos/story/${mockVehicle.id}`),
     { params },
@@ -819,8 +887,67 @@ test("GET /api/fotos/story/[vehicleId]: exige sessão admin (401 antes do DB), b
   assert.equal(okRes.status, 200);
   assert.equal(okRes.headers.get("content-type"), "image/png");
   assert.equal(okRes.headers.get("content-disposition"), "inline");
+  assert.equal(okRes.headers.get("cache-control"), "private, max-age=300");
   assert.equal((await okRes.arrayBuffer()).byteLength, 4);
   assert.equal(archiveDownloadCalls, 1);
+
+  // 5. ?probe=1 com thumbnailUrl no R2 baixa a versão leve e aumenta cache privado
+  dbVehicle = {
+    photos: [
+      {
+        id: "p1",
+        url: "https://pub-revisao123.r2.dev/corolla-capa.webp",
+        thumbnailUrl: "https://pub-revisao123.r2.dev/corolla-capa-card.webp",
+      },
+    ],
+  };
+  const probeRes = await GET(
+    new Request(
+      `https://site.test/api/fotos/story/${mockVehicle.id}?url=${encodeURIComponent("https://pub-revisao123.r2.dev/corolla-capa.webp")}&probe=1`,
+    ),
+    { params },
+  );
+  assert.equal(probeRes.status, 200);
+  assert.equal(probeRes.headers.get("x-promo-probe"), "1");
+  assert.equal(probeRes.headers.get("cache-control"), "private, max-age=1800");
+  assert.equal(
+    downloadedUrls[1],
+    "https://pub-revisao123.r2.dev/corolla-capa-card.webp",
+  );
+});
+
+test("Feed V2 e Capa V2: exibem selo configurável quando disponível e ocultam selo e preço em aguardando_entrega", () => {
+  for (const kind of ["feed", "cover"] as const) {
+    const mockAvail = createMockCanvasContext();
+    renderPromoArt(mockAvail.ctx, mockVehicle, kind, {
+      badge: "baixou_preco",
+      photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+      logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    });
+    const availText = mockAvail.texts.map((t) => t.text).join("\n");
+    assert.match(availText, /BAIXOU O PREÇO/);
+    assert.match(availText, /119\.900/);
+
+    const mockAwaiting = createMockCanvasContext();
+    renderPromoArt(
+      mockAwaiting.ctx,
+      { ...mockVehicle, status: "aguardando_entrega" },
+      kind,
+      {
+        badge: "garantia_3_meses",
+        photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+        logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+      },
+    );
+    const awaitingText = mockAwaiting.texts.map((t) => t.text).join("\n");
+    assert.match(awaitingText, /MAIS UM ENTREGUE/);
+    assert.match(awaitingText, /VENDIDO/);
+    assert.match(awaitingText, /EM PREPARAÇÃO/);
+    assert.doesNotMatch(
+      awaitingText,
+      /119\.900|PREÇO À VISTA|À VISTA|\bR\$|GARANTIA 3 MESES/,
+    );
+  }
 });
 
 test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1) e prefere thumbnail same-origin na triagem", () => {
@@ -898,7 +1025,7 @@ test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1)
       },
       0,
     ),
-    /^\/api\/fotos\/story\/veh-1\?url=/,
+    /^\/api\/fotos\/story\/veh-1\?url=.*&probe=1$/,
   );
   // data: e blob: vindos do banco não passam direto na triagem: caem no proxy anti-SSRF
   assert.match(
@@ -914,6 +1041,6 @@ test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1)
       },
       0,
     ),
-    /^\/api\/fotos\/story\/veh-1\?url=/,
+    /^\/api\/fotos\/story\/veh-1\?url=.*&probe=1$/,
   );
 });

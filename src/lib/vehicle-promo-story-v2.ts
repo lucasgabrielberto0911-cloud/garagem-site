@@ -1,4 +1,9 @@
+import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
 import { site } from "@/lib/site";
+import {
+  resolvePromoBadgeText,
+  shouldHidePromoPrice,
+} from "@/lib/vehicle-promo-options";
 import {
   drawStoryBrandIcon,
   drawStorySpecIcon,
@@ -197,6 +202,8 @@ export type StoryV2RenderOptions = Pick<
   | "detailFocus"
   | "carBox"
   | "arrivalTag"
+  | "badge"
+  | "hook"
   | "storyFontFamily"
   | "storyDisplayFontFamily"
   | "storyBodyFontFamily"
@@ -444,7 +451,7 @@ export function shouldDefaultArrivalTag(
     | undefined,
   now: Date = new Date(),
 ): boolean {
-  if (!vehicle || vehicle.status === "vendido") return false;
+  if (!vehicle || isSoldOrAwaitingDelivery(vehicle.status)) return false;
   const rawDate = vehicle.stockEnteredAt ?? vehicle.createdAt;
   if (!rawDate) return false;
   const entered = rawDate instanceof Date ? rawDate : new Date(rawDate);
@@ -1292,12 +1299,10 @@ function resolveRequiredStoryFamilies(options?: StoryV2RenderOptions): {
 }
 
 function resolveArrivalTagText(
-  arrivalTag: boolean | string | null | undefined,
+  badge: PromoRenderOptions["badge"] | PromoRenderOptions["arrivalTag"],
   isSold: boolean,
 ): string {
-  if (isSold || !arrivalTag) return "";
-  if (arrivalTag === true) return STORY_V2_DEFAULT_ARRIVAL_TAG;
-  return sanitizePromoText(arrivalTag).toLocaleUpperCase("pt-BR");
+  return resolvePromoBadgeText(badge, isSold, sanitizePromoText);
 }
 
 /**
@@ -1313,7 +1318,7 @@ export function renderStoryV2Art(
   const W = STORY_V2_WIDTH;
   const H = STORY_V2_HEIGHT;
   const MX = STORY_V2_MARGIN_X;
-  const isSold = vehicle.status === "vendido";
+  const isSold = shouldHidePromoPrice(vehicle.status, options?.hook);
   const sink = options?.diagnostics;
 
   const dispFont = (px: number, weight = 900) =>
@@ -1437,7 +1442,10 @@ export function renderStoryV2Art(
     record("text", MX, STORY_V2_LOGO_Y, logoWidth, logoH, "logo");
   }
 
-  const tagText = resolveArrivalTagText(options?.arrivalTag, isSold);
+  const tagText = resolveArrivalTagText(
+    options?.badge ?? options?.arrivalTag,
+    isSold,
+  );
   if (tagText) {
     const chipH = 50;
     const chipY = STORY_V2_ARRIVAL_TAG_Y;

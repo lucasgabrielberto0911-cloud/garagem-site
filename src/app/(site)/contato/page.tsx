@@ -4,7 +4,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { IconArrowRight } from "@/components/site/icons";
 import { Container, PageHeader, WhatsAppButton } from "@/components/site/ui";
 import { SiteLeadHit } from "@/lib/funnel-events";
-import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
+import { breadcrumbJsonLd } from "@/lib/seo";
 import {
   PHONES,
   WHATSAPP_MESSAGES,
@@ -14,14 +14,20 @@ import {
   telUrl,
 } from "@/lib/site";
 import { getPublicSite } from "@/lib/site-settings";
+import { buildStockPageMetadata } from "@/lib/stock-page-metadata";
+import { getStockPage } from "@/lib/vehicles";
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = buildPageMetadata({
-  title: `Contato | ${site.name}`,
-  description: `WhatsApp, telefone, e-mail e horário de atendimento online da ${site.name} em ${site.region} — todos os dias, das 8h às 23h.`,
-  path: "/contato",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const stock = await getStockPage({ page: 1 });
+  return buildStockPageMetadata({
+    title: `Contato da ${site.name} em Linhares/ES`,
+    description: `WhatsApp, telefone, e-mail e horário de atendimento online da ${site.name} em ${site.region} — todos os dias, das 8h às 23h.`,
+    path: "/contato",
+    vehicles: stock.vehicles,
+  });
+}
 
 export default async function ContatoPage() {
   const publicSite = await getPublicSite();

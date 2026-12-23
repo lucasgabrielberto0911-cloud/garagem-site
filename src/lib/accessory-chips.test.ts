@@ -14,13 +14,15 @@ import { accessoryChipSpan, accessoryIconKey } from "./accessory-chips";
 /** Um item de exemplo por ícone (menos o fallback). */
 const ALL_KEYS_SAMPLE = {
   screen: "Multimídia", phone: "CarPlay", speaker: "Som premium", gps: "GPS", bluetooth: "Bluetooth",
-  usb: "USB", plug: "Tomada 12V", snow: "Ar digital", rain: "Sensor de chuva", twilight: "Crepuscular",
-  sunroof: "Teto solar", camera: "Câmera de ré", sensor: "Sensor de ré", mirror: "Retrovisores", fog: "Neblina",
-  light: "Farol LED", window: "Vidros", windshield: "Para-brisa", hill: "Rampa", key: "Keyless",
-  alarm: "Alarme", lock: "Travas", isofix: "ISOFIX", airbag: "Airbag", cruise: "Piloto automático",
-  stability: "Estabilidade", brake: "ABS", steering: "Direção", handlebar: "Guidão", leather: "Couro",
-  seat: "Bancos", wheel: "Rodas", tire: "Pneus", dash: "Painel digital", bag: "Bauleto", spring: "Suspensão",
-  engine: "Escape", shield: "Protetor", swap: "Troca", card: "Financiamos", check: "Item qualquer",
+  usb: "USB", plug: "Tomada 12V", wireless: "Carregador por indução", snow: "Ar digital", rain: "Sensor de chuva",
+  twilight: "Crepuscular", sunroof: "Teto solar", camera: "Câmera de ré", sensor: "Sensor de ré",
+  blindspot: "Alerta de ponto cego", mirror: "Retrovisores", fog: "Neblina", light: "Farol LED",
+  window: "Vidros", windshield: "Para-brisa", hill: "Rampa", key: "Keyless", alarm: "Alarme",
+  lock: "Travas", isofix: "ISOFIX", airbag: "Airbag", cruise: "Piloto automático", stability: "Estabilidade",
+  brake: "ABS", steering: "Direção", handlebar: "Guidão", leather: "Couro", seat: "Bancos",
+  wheel: "Rodas", tire: "Pneus", dash: "Painel digital", trunk: "Porta-malas elétrico", bag: "Bauleto",
+  spring: "Suspensão", awd: "Tração 4x4", engine: "Escape", shield: "Protetor", swap: "Troca",
+  card: "Financiamos", check: "Item qualquer",
 };
 
 test("ícone casa com o item e cai no check quando não conhece", () => {
@@ -34,6 +36,10 @@ test("ícone casa com o item e cai no check quando não conhece", () => {
     ["Sensor de ré", "sensor"],
     ["Sensor de chuva", "rain"],
     ["Sensor crepuscular", "twilight"],
+    ["Alerta de ponto cego", "blindspot"],
+    ["Sensor de ponto cego", "blindspot"],
+    ["Assistente de permanência em faixa", "blindspot"],
+    ["Alerta de colisão frontal", "blindspot"],
     ["Direção hidráulica", "steering"],
     ["Volante multifuncional", "steering"],
     ["Vidros elétricos", "window"],
@@ -61,6 +67,9 @@ test("ícone casa com o item e cai no check quando não conhece", () => {
     ["Rodas de liga leve aro 18\"", "wheel"],
     ["Pneus novos", "tire"],
     ["Controle de tração e de estabilidade", "stability"],
+    ["Tração integral AWD", "awd"],
+    ["Tração 4x4", "awd"],
+    ["4WD", "awd"],
     ["Freios ABS com EBD", "brake"],
     ["ABS", "brake"],
     ["Piloto automático", "cruise"],
@@ -68,9 +77,17 @@ test("ícone casa com o item e cai no check quando não conhece", () => {
     ["Alarme", "alarm"],
     ["Imobilizador", "lock"],
     ["Entrada USB", "usb"],
+    ["Tomada 12V", "plug"],
+    ["Carregador por indução", "wireless"],
+    ["Carregador wireless", "wireless"],
+    ["Carregador sem fio", "wireless"],
+    ["Porta-malas elétrico", "trunk"],
+    ["Capota marítima", "trunk"],
+    ["Bauleto", "bag"],
     ["Guidão alto", "handlebar"],
     ["Cavalete central", "engine"],
     ["Amortecedor a gás", "spring"],
+    ["Protetor de carenagem", "shield"],
     ["Aceitamos seu carro na troca", "swap"],
     ["Financiamos em até 60x", "card"],
     ["Item inventado qualquer", "check"],
@@ -92,14 +109,26 @@ test("os presets conhecidos e a legenda do Fastback têm ícone próprio, sem ch
   );
 });
 
-test("todo ícone tem um desenho SVG", () => {
+test("todo ícone tem um desenho SVG único e traço 1.75 (incluindo fog ≠ light)", () => {
   const html = renderToStaticMarkup(
     createElement(VehicleAccessoryChips, {
       items: Object.values(ALL_KEYS_SAMPLE),
     }),
   );
-  assert.equal((html.match(/<svg/g) ?? []).length, Object.keys(ALL_KEYS_SAMPLE).length);
-  assert.equal((html.match(/<svg[^>]*><\/svg>/g) ?? []).length, 0);
+  const svgs = [...html.matchAll(/<svg([^>]*)>([\s\S]*?)<\/svg>/g)];
+  assert.equal(svgs.length, Object.keys(ALL_KEYS_SAMPLE).length);
+  assert.equal(svgs.filter(([, , inner]) => inner.trim().length === 0).length, 0);
+  for (const [, attrs] of svgs) {
+    assert.match(attrs, /viewBox="0 0 24 24"/);
+    assert.match(attrs, /stroke-width="1\.75"/);
+    assert.match(attrs, /stroke-linecap="round"/);
+    assert.match(attrs, /stroke-linejoin="round"/);
+  }
+  const uniqueDrawings = new Set(svgs.map(([, , inner]) => inner));
+  assert.equal(uniqueDrawings.size, Object.keys(ALL_KEYS_SAMPLE).length);
+
+  // Contrato exigido por e2e/ficha-itens.spec.ts para o ícone genérico de fallback.
+  assert.match(html, /path d="m5 12\.5 4\.5 4\.5L19 7\.5"/);
 });
 
 test("último chip fecha a linha sem esconder item", () => {
@@ -114,15 +143,25 @@ test("último chip fecha a linha sem esconder item", () => {
   }
 });
 
-test("chips renderizam todos os itens com ícone decorativo", () => {
+test("chips renderizam todos os itens com container de ícone sutil e ícone decorativo", () => {
   const items = ["Bluetooth", "ABS", "Ar digital", "Alarme", "Pneus novos"];
   const html = renderToStaticMarkup(createElement(VehicleAccessoryChips, { items }));
   assert.equal((html.match(/data-accessory-chip(?!s)/g) ?? []).length, 5);
   assert.equal((html.match(/aria-hidden="true"/g) ?? []).length, 5);
   for (const item of items) assert.ok(html.includes(item));
+  assert.match(html, /bg-brand\/10/);
+  assert.match(html, /ring-brand\/20/);
   assert.match(html, /text-brand-light/);
   assert.match(html, /first-letter:uppercase/);
   assert.match(html, /grid-cols-2/);
   assert.match(html, /lg:grid-cols-3/);
   assert.match(html, /col-span-2 lg:col-span-2/);
 });
+
+test("título dos grupos mantém apenas o nome e não usa fonte menor que 14px", () => {
+  const src = readFileSync("src/components/site/VehicleAccessoryChips.tsx", "utf8");
+  assert.doesNotMatch(src, /\btext-xs\b/);
+  assert.match(src, /<h3[^>]*>\s*\{group\}\s*<\/h3>/);
+  assert.doesNotMatch(src, /<h3[^>]*>[\s\S]*?groupItems\.length[\s\S]*?<\/h3>/);
+});
+

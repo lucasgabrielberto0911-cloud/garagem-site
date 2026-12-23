@@ -68,16 +68,16 @@ export async function GET(
   }
 
   const requestedUrl = searchParams.get("url")?.trim() ?? "";
+  const isProbe = searchParams.get("probe") === "1";
   let targetUrl = "";
+  let matchedPhoto: (typeof vehicle.photos)[number] | undefined;
 
   if (requestedUrl) {
-    const belongsToVehicle = vehicle.photos.some(
-      (photo) => photo.url === requestedUrl,
-    );
+    matchedPhoto = vehicle.photos.find((photo) => photo.url === requestedUrl);
     const allowedFromAcervo =
       isPublicPhotoSource(requestedUrl) ||
       Boolean(vehiclePhotoStoragePath(requestedUrl));
-    if (!belongsToVehicle && !allowedFromAcervo) {
+    if (!matchedPhoto && !allowedFromAcervo) {
       return NextResponse.json(
         { error: "Foto inválida para este anúncio." },
         { status: 400, headers: noStoreHeaders },
@@ -85,7 +85,8 @@ export async function GET(
     }
     targetUrl = requestedUrl;
   } else {
-    targetUrl = vehicle.photos[0]?.url ?? "";
+    matchedPhoto = vehicle.photos[0];
+    targetUrl = matchedPhoto?.url ?? "";
   }
 
   if (!targetUrl) {
@@ -95,7 +96,22 @@ export async function GET(
     );
   }
 
-  const file = await loadArchiveOriginal(targetUrl, "admin");
+  // Em ?probe=1 (triagem automática de interior / miniaturas), prefere a
+  // thumbnail armazenada no R2/Storage para evitar baixar o arquivo completo.
+  let loadUrl = targetUrl;
+  if (isProbe && matchedPhoto?.thumbnailUrl) {
+    const thumb = matchedPhoto.thumbnailUrl.trim();
+    const isInternalApi = thumb.startsWith("/api/");
+    if (
+      thumb &&
+      !isInternalApi &&
+      (isPublicPhotoSource(thumb) || Boolean(vehiclePhotoStoragePath(thumb)))
+    ) {
+      loadUrl = thumb;
+    }
+  }
+
+  const file = await loadArchiveOriginal(loadUrl, "admin");
   if (!file) {
     return NextResponse.json(
       { error: "Não foi possível carregar a foto." },
@@ -103,14 +119,42 @@ export async function GET(
     );
   }
 
-  return new NextResponse(Buffer.from(file.bytes), {
+  let outputBytes: Uint8Array = file.bytes;
+  let outputContentType = file.contentType;
+
+  // Se ?probe=1 ainda vier pesado (ex.: anúncio sem thumbnail dedicada no bucket),
+  // reduz em memória para WebP <= 480px sem alterar o render final full-res.
+  if (isProbe && outputBytes.byteLength > 80_000) {
+    try {
+      const { default: sharp } = await import("sharp");
+      const resized = await sharp(Buffer.from(outputBytes), {
+        failOn: "none",
+        limitInputPixels: 40_000_000,
+      })
+        .rotate()
+        .resize(480, 480, { fit: "inside", withoutEnlargement: true })
+        .webp({ quality: 72 })
+        .toBuffer();
+      if (resized.byteLength > 0 && resized.byteLength < outputBytes.byteLength) {
+        outputBytes = new Uint8Array(resized);
+        outputContentType = "image/webp";
+      }
+    } catch {
+      // Fallback seguro: entrega os bytes originais caso não seja possível redimensionar
+    }
+  }
+
+  return new NextResponse(Buffer.from(outputBytes), {
     status: 200,
     headers: {
-      "Content-Type": file.contentType,
+      "Content-Type": outputContentType,
       "Content-Disposition": "inline",
-      "Cache-Control": "private, max-age=300",
-      "Content-Length": String(file.bytes.byteLength),
+      "Cache-Control": isProbe
+        ? "private, max-age=1800"
+        : "private, max-age=300",
+      "Content-Length": String(outputBytes.byteLength),
       "X-Content-Type-Options": "nosniff",
+      ...(isProbe ? { "X-Promo-Probe": "1" } : {}),
     },
   });
 }
