@@ -29,6 +29,7 @@ import { VehicleInspectionBadge } from "@/components/site/VehicleInspectionBadge
 import { ChatOpenButton } from "@/components/site/ChatOpenButton";
 import { VehicleSeals } from "@/components/site/VehicleSeals";
 import { VehicleTrustNotes } from "@/components/site/VehicleTrustNotes";
+import { VehicleNextSteps } from "@/components/site/VehicleNextSteps";
 import { VehicleQuickActions } from "@/components/site/VehicleQuickActions";
 import { VehicleChatContext } from "@/components/site/VehicleChatContext";
 import { SeoInternalLinks } from "@/components/site/SeoInternalLinks";
@@ -743,6 +744,10 @@ export default async function VehicleDetailPage({
               </p>
               </div>
             </div>
+
+            {!soldOrAwaiting && vehicle.status === "disponivel" ? (
+              <VehicleNextSteps status={vehicle.status} className="mb-3 lg:mb-0 lg:mt-4" />
+            ) : null}
 
             {!soldOrAwaiting ? (
               <div className="hidden lg:block">

@@ -11,12 +11,14 @@ export type AccessoryIconKey =
   | "bluetooth"
   | "usb"
   | "plug"
+  | "wireless"
   | "snow"
   | "rain"
   | "twilight"
   | "sunroof"
   | "camera"
   | "sensor"
+  | "blindspot"
   | "mirror"
   | "fog"
   | "light"
@@ -38,8 +40,10 @@ export type AccessoryIconKey =
   | "wheel"
   | "tire"
   | "dash"
+  | "trunk"
   | "bag"
   | "spring"
+  | "awd"
   | "engine"
   | "shield"
   | "swap"
@@ -65,13 +69,15 @@ const ICON_RULES: ReadonlyArray<readonly [RegExp, AccessoryIconKey]> = [
   [/\bgps\b|navegad|navegacao/, "gps"],
   [/\bsom\b|\bradio\b|alto[- ]?falante|subwoofer|amplificador/, "speaker"],
   [/\busb\b/, "usb"],
-  [/tomada|carregador|inducao/, "plug"],
+  [/inducao|wireless|carregador sem fio/, "wireless"],
+  [/tomada|carregador/, "plug"],
   [/ar[- ]condicionado|\bar digital|climatiz|ar quente|ventilad/, "snow"],
   [/chuva|limpador|lavador/, "rain"],
   [/crepuscular|farol automatico|luz automatica/, "twilight"],
-  [/teto|sunroof|quebra-sol/, "sunroof"],
+  [/\bteto\b|sunroof|quebra-sol/, "sunroof"],
   [/camera/, "camera"],
   [/tpms|pressao/, "tire"],
+  [/ponto cego|alerta de faixa|permanencia em faixa|assistente de faixa|colisao|fadiga|\badas\b|alerta de trafego/, "blindspot"],
   [/sensor/, "sensor"],
   [/^vidros?\b/, "window"],
   [/retrovisor|espelho/, "mirror"],
@@ -95,10 +101,12 @@ const ICON_RULES: ReadonlyArray<readonly [RegExp, AccessoryIconKey]> = [
   [/roda|\baro\b|liga leve/, "wheel"],
   [/pneu|estepe/, "tire"],
   [/painel|instrumentos|\btft\b|computador|relogio|conta-giros|velocimetro|hodometro/, "dash"],
-  [/bauleto|bolsa|porta-?malas|bagageiro|\brack\b|maleta|alforje/, "bag"],
+  [/porta-?malas|capota maritima|tampa traseira|cacamba/, "trunk"],
+  [/bauleto|bolsa|bagageiro|\brack\b|maleta|alforje/, "bag"],
   [/amortecedor|suspensao|\bmola/, "spring"],
-  [/motor|injecao|escape|turbo|cavalete|cambio|transmissao|tracao|4x4|\bawd\b/, "engine"],
-  [/assistente|alerta|monitoramento|ponto cego|faixa|protetor|protecao|estribo|garantia|blindag|antifurto/, "shield"],
+  [/\b4x4\b|\b4wd\b|\bawd\b|tracao integral|tracao 4x4/, "awd"],
+  [/motor|injecao|escape|turbo|cavalete|cambio|transmissao|tracao/, "engine"],
+  [/assistente|alerta|monitoramento|protetor|protecao|estribo|garantia|blindag|antifurto/, "shield"],
   [/troca|aceitamos/, "swap"],
   [/financ|cartao|\b\d+x\b/, "card"],
 ];

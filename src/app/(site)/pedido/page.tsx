@@ -13,9 +13,8 @@ import {
 export const revalidate = 3600;
 
 export const metadata: Metadata = buildPageMetadata({
-  title: `Peça o carro que você procura | ${site.name}`,
-  description:
-    "Deixa o modelo que você procura. A loja guarda o pedido e te chama quando aparecer.",
+  title: `Peça um seminovo em Linhares/ES | ${site.name}`,
+  description: `Deixe o modelo que você procura na ${site.name}. Atendemos Linhares, Aracruz e Grande Vitória e chamamos você pelo WhatsApp quando aparecer.`,
   path: "/pedido",
 });
 

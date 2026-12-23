@@ -610,3 +610,142 @@ test("SiteLeadHit não envia texto de formulário para Meta/GA4", () => {
     spy.restore();
   }
 });
+
+test("deduplicação envia eventID único no fbq e espelha para /api/meta/events só com consentimento ou anúncio", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalDocument = (globalThis as { document?: unknown }).document;
+  const spy = installTrackingSpy();
+  const fetchCalls: Array<{ url: string; init?: RequestInit }> = [];
+  let cookieReads = 0;
+  let storedConsent: string | null = null;
+  const sessionMap = new Map<string, string>();
+  const locationState = {
+    href: "https://www.suagaragem.net/estoque/hb20-2024?q=segredo",
+    pathname: "/estoque/hb20-2024",
+    search: "?q=segredo",
+  };
+
+  globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+    fetchCalls.push({ url: String(url), init });
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+
+  (globalThis as { document?: unknown }).document = {
+    get cookie() {
+      cookieReads += 1;
+      return "_fbp=fb.1.1700000000.123456; _fbc=fb.1.1700000000.IwAR9";
+    },
+  };
+
+  Object.assign(globalThis.window as unknown as Record<string, unknown>, {
+    location: locationState,
+    localStorage: {
+      getItem: (key: string) =>
+        key === "garagem_consent" ? storedConsent : null,
+    },
+    sessionStorage: {
+      getItem: (key: string) => sessionMap.get(key) ?? null,
+      setItem: (key: string, val: string) => {
+        sessionMap.set(key, val);
+      },
+    },
+  });
+
+  try {
+    // Sem consentimento e visita orgânica: não lê _fbp/_fbc e não chama /api/meta/events.
+    trackLead({ content_ids: [CUID], content_name: "Hyundai HB20 2024", value: 82900 });
+    assert.equal(cookieReads, 0);
+    assert.equal(fetchCalls.length, 0);
+    const organicOpts = spy.fbqCalls[0]?.[3] as { eventID?: string } | undefined;
+    assert.ok(organicOpts?.eventID && organicOpts.eventID.length >= 8);
+
+    // Com aceite explícito: lê cookies, envia { eventID } idêntico ao CAPI com keepalive: true.
+    spy.fbqCalls.length = 0;
+    storedConsent = "accepted";
+    trackVehicleLeadHit({
+      contentId: CUID,
+      contentName: "Hyundai HB20 2024",
+      value: 82900,
+      catalog: true,
+    });
+    assert.equal(spy.fbqCalls.length, 2);
+    assert.equal(fetchCalls.length, 2);
+    assert.ok(cookieReads > 0);
+
+    const leadFbqId = (spy.fbqCalls[0]?.[3] as { eventID: string }).eventID;
+    const cartFbqId = (spy.fbqCalls[1]?.[3] as { eventID: string }).eventID;
+    assert.notEqual(leadFbqId, cartFbqId);
+
+    for (let i = 0; i < 2; i += 1) {
+      const req = fetchCalls[i];
+      assert.equal(req.url, "/api/meta/events");
+      assert.equal(req.init?.method, "POST");
+      assert.equal(req.init?.keepalive, true);
+      assert.equal(req.init?.credentials, "same-origin");
+      const body = JSON.parse(String(req.init?.body)) as {
+        event_name: string;
+        event_id: string;
+        event_source_url?: string;
+        user_data?: { fbp?: string; fbc?: string };
+        custom_data?: { content_ids?: string[]; value?: number; currency?: string };
+      };
+      assert.equal(body.event_name, i === 0 ? "Lead" : "AddToCart");
+      assert.equal(body.event_id, i === 0 ? leadFbqId : cartFbqId);
+      assert.equal(body.event_source_url, "https://www.suagaragem.net/estoque/hb20-2024");
+      assert.equal(body.user_data?.fbp, "fb.1.1700000000.123456");
+      assert.equal(body.user_data?.fbc, "fb.1.1700000000.IwAR9");
+      assert.deepEqual(body.custom_data?.content_ids, [CUID]);
+      assert.equal(body.custom_data?.value, 82900);
+      assert.equal(body.custom_data?.currency, "BRL");
+    }
+
+    // Search nunca manda search_string livre para /api/meta/events.
+    fetchCalls.length = 0;
+    trackSearch({ content_ids: [CUID], search_string: "corolla 2022 telefone 999999999" });
+    assert.equal(fetchCalls.length, 1);
+    assert.doesNotMatch(String(fetchCalls[0].init?.body), /search_string|999999999|corolla/i);
+
+    // Visita de anúncio (fbclid) com "só o essencial" autoriza espelho CAPI.
+    fetchCalls.length = 0;
+    cookieReads = 0;
+    storedConsent = "essential";
+    locationState.href = "https://www.suagaragem.net/estoque/hb20-2024?fbclid=IwAR123";
+    locationState.search = "?fbclid=IwAR123";
+    trackViewContent({ content_ids: [CUID], content_name: "Hyundai HB20 2024", value: 82900 });
+    assert.equal(fetchCalls.length, 1);
+    assert.ok(cookieReads > 0);
+
+    // Vendido nunca manda value nem content_ids.
+    fetchCalls.length = 0;
+    trackVehicleLeadHit({
+      contentId: CUID,
+      contentName: "Hyundai HB20 2024",
+      value: 82900,
+      catalog: true,
+      status: "vendido",
+    });
+    assert.equal(fetchCalls.length, 1);
+    const soldBody = JSON.parse(String(fetchCalls[0].init?.body)) as {
+      custom_data?: { content_ids?: string[]; value?: number; currency?: string };
+    };
+    assert.equal(soldBody.custom_data?.content_ids, undefined);
+    assert.equal(soldBody.custom_data?.value, undefined);
+    assert.equal(soldBody.custom_data?.currency, undefined);
+
+    // Em /admin nunca espelha para /api/meta/events.
+    fetchCalls.length = 0;
+    locationState.pathname = "/admin/veiculos";
+    locationState.href = "https://www.suagaragem.net/admin/veiculos";
+    trackAddToCart({ content_ids: [CUID], value: 82900 });
+    assert.equal(fetchCalls.length, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) {
+      delete (globalThis as { document?: unknown }).document;
+    } else {
+      (globalThis as { document?: unknown }).document = originalDocument;
+    }
+    spy.restore();
+  }
+});
+

@@ -1063,19 +1063,34 @@ test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bl
   // Grupos com role="group" + aria-labelledby
   assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-main-photo-label"/);
   assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-detail-photo-label"/);
-  // Label in Name: texto visível coincide com o nome acessível (sem aria-label divergente)
+  // Label in Name: texto visível coincide com o nome acessível (miniatura usa alt="" decorativo)
   assert.doesNotMatch(htmlAvailable, /aria-label="Foto do painel/);
-  assert.match(htmlAvailable, /<button[^>]*aria-pressed="true"[^>]*>Foto 1<\/button>/);
-  assert.match(htmlAvailable, /<button[^>]*>Painel 3<\/button>/);
+  assert.match(
+    htmlAvailable,
+    /<button[^>]*aria-pressed="true"[^>]*>.*?alt="".*?<span>Foto 1<\/span><\/button>/,
+  );
+  assert.match(
+    htmlAvailable,
+    /<button[^>]*>.*?<span>Painel 3<\/span><\/button>/,
+  );
   // Foto principal (1) fica desabilitada no seletor de painel com aria-describedby + texto sr-only
   assert.match(
     htmlAvailable,
-    /<button[^>]*disabled=""[^>]*aria-describedby="promo-detail-main-photo-hint"[^>]*>Painel 1<\/button>/,
+    /<button[^>]*disabled=""[^>]*aria-describedby="promo-detail-main-photo-hint"[^>]*>.*?<span>Painel 1<\/span><\/button>/,
   );
   assert.match(
     htmlAvailable,
     /id="promo-detail-main-photo-hint"[^>]*class="sr-only"[^>]*>Já usada como foto principal\./,
   );
+  // Controles novos: selo configurável, gancho, textareas editáveis e carrossel opcional
+  assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-badge-label"/);
+  assert.match(htmlAvailable, /role="group"[^>]*aria-labelledby="promo-hook-label"/);
+  assert.match(htmlAvailable, /Baixou o preço/);
+  assert.match(htmlAvailable, /Garantia 3 meses/);
+  assert.match(htmlAvailable, /OLX \/ Facebook Marketplace/);
+  assert.match(htmlAvailable, /Restaurar padrão/);
+  assert.match(htmlAvailable, /Compartilhar agora/);
+  assert.match(htmlAvailable, /Gerar carrossel 4:5/);
   // Todos os botões de download começam desabilitados até os canvases ficarem prontos
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar tudo \(ZIP\)<\/button>/);
   assert.match(htmlAvailable, /<button[^>]*disabled=""[^>]*>Baixar Story<\/button>/);
@@ -1088,7 +1103,7 @@ test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bl
   assert.doesNotMatch(htmlAvailable, /\btext-xs\b|\btext-sm\b/);
   assert.doesNotMatch(htmlAvailable, /bg-brand-gradient/);
 
-  // Veículo vendido: checkbox desabilitado com aria-describedby explicativo
+  // Veículo vendido: botões de selo desabilitados com aria-describedby explicativo
   const htmlSold = renderToStaticMarkup(
     createElement(VehiclePromoKitModal, {
       vehicle: {
@@ -1101,6 +1116,23 @@ test("VehiclePromoKitModal: acessibilidade dos controles, rótulos distintos, bl
   );
   assert.match(htmlSold, /aria-describedby="promo-arrival-sold-hint"/);
   assert.match(htmlSold, /id="promo-arrival-sold-hint"[^>]*>Indisponível para veículos vendidos\./);
+
+  // Veículo aguardando entrega: também bloqueia selo e gancho
+  const htmlAwaiting = renderToStaticMarkup(
+    createElement(VehiclePromoKitModal, {
+      vehicle: {
+        ...baseVehicle,
+        status: "aguardando_entrega",
+      },
+      open: true,
+      onClose: () => {},
+    }),
+  );
+  assert.match(
+    htmlAwaiting,
+    /id="promo-arrival-sold-hint"[^>]*>Indisponível para veículos vendidos ou aguardando entrega\./,
+  );
+  assert.doesNotMatch(htmlAwaiting, /76\.900/);
 });
 
 test("renderStoryV2Art: funciona sem foto principal (fallback limpo) e sem preço válido (CONSULTE)", () => {
@@ -1464,6 +1496,55 @@ test("veículo vendido no Story V2: oculta selo ACABOU DE CHEGAR e preço, prese
   });
   assert.equal(soldModalManualDetail.arrivalTagEnabled, false);
   assert.equal(soldModalManualDetail.activeDetailIdx, 3);
+  assert.equal(soldModalManualDetail.activeBadge, "none");
+  assert.equal(soldModalManualDetail.activeHook, "entregue");
+
+  // 3. aguardando_entrega no Story V2: mesma proteção (zero preço, zero selo, pula auto-detecção)
+  const awaitingVehicle: PromoVehicle = {
+    ...baseVehicle,
+    status: "aguardando_entrega",
+    createdAt: new Date().toISOString(),
+  };
+  const mockAwaiting = createRichStoryMockContext();
+  renderStoryV2Art(mockAwaiting.ctx, awaitingVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    badge: "baixou_preco",
+    storyFontFamily: "__Archivo_Test",
+  });
+  const awaitingText = mockAwaiting.texts.map((t) => t.text).join("\n");
+  assert.doesNotMatch(awaitingText, /BAIXOU O PREÇO|76\.900|R\$/);
+  assert.match(awaitingText, /VENDIDO/);
+
+  const awaitingModal = resolvePromoKitModalState({
+    open: true,
+    vehicle: awaitingVehicle,
+    photoListState: { vehicleId: "", status: "idle", photos: null, errorMessage: null },
+    overrides: { vehicleId: awaitingVehicle.id, badge: "garantia_3_meses", hook: "oportunidade" },
+    autoDetailState: { key: "", index: null, focusY: STORY_DETAIL_DEFAULT_FOCUS_Y },
+    storyFontFamily: "__Archivo_Test",
+    storyFontError: null,
+    busyAction: null,
+    readyNonStoryKey: null,
+    readyStoryKey: null,
+  });
+  assert.equal(awaitingModal.isSold, true);
+  assert.equal(awaitingModal.activeBadge, "none");
+  assert.equal(awaitingModal.activeHook, "entregue");
+  assert.equal(awaitingModal.shouldRunAutoDetail, false);
+
+  // 4. Disponível com selo configurável no Story V2
+  const mockBadge = createRichStoryMockContext();
+  const diagBadge: StoryV2DiagnosticsSink = { boxes: [] };
+  renderStoryV2Art(mockBadge.ctx, baseVehicle, {
+    photoImg: { complete: true, naturalWidth: 1280, naturalHeight: 960 },
+    logoImg: { complete: true, naturalWidth: 887, naturalHeight: 160 },
+    badge: "garantia_3_meses",
+    storyFontFamily: "__Archivo_Test",
+    diagnostics: diagBadge,
+  });
+  assert.match(mockBadge.texts.map((t) => t.text).join("\n"), /GARANTIA 3 MESES/);
+  assert.equal(evaluateStoryV2SelfCheck(diagBadge.boxes).ok, true);
 });
 
 test("escolha manual de detailIdx e photoIdx tem precedência total sobre a auto-detecção", () => {

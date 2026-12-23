@@ -4,18 +4,23 @@ import { JsonLd } from "@/components/JsonLd";
 import { SiteLeadHit } from "@/lib/funnel-events";
 import { SellForm } from "@/components/site/SellForm";
 import { Container, PageHeader, WhatsAppButton } from "@/components/site/ui";
-import { breadcrumbJsonLd, buildPageMetadata } from "@/lib/seo";
+import { breadcrumbJsonLd } from "@/lib/seo";
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
+import { buildStockPageMetadata } from "@/lib/stock-page-metadata";
 import { vehiclePath } from "@/lib/vehicle-slug";
-import { getVehicleById } from "@/lib/vehicles";
+import { getStockPage, getVehicleById } from "@/lib/vehicles";
 
 export const revalidate = 3600;
 
-export const metadata: Metadata = buildPageMetadata({
-  title: `Vender ou trocar seu veículo | ${site.name}`,
-  description: `Avaliação gratuita e sem compromisso do seu veículo na ${site.name}. Compramos seu usado e aceitamos na troca em ${site.region}.`,
-  path: "/vender",
-});
+export async function generateMetadata(): Promise<Metadata> {
+  const stock = await getStockPage({ page: 1 });
+  return buildStockPageMetadata({
+    title: `Vender seu carro em Linhares/ES | ${site.name}`,
+    description: `Avaliação gratuita e sem compromisso do seu veículo na ${site.name}. Compramos seu usado e aceitamos na troca em ${site.region}.`,
+    path: "/vender",
+    vehicles: stock.vehicles,
+  });
+}
 
 const STEPS = [
   {

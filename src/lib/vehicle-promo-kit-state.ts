@@ -18,11 +18,18 @@
  *   Story degradado com a capa disponível + cartão com logo.
  */
 
+import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
 import {
   shouldFetchPromoVehiclePhotos,
   type PromoArtKind,
   type PromoVehicle,
 } from "@/lib/vehicle-promo-kit";
+import {
+  resolveDefaultPromoHook,
+  resolvePromoBadgeFromLegacy,
+  type PromoBadgePreset,
+  type PromoHookPreset,
+} from "@/lib/vehicle-promo-options";
 import { shouldDefaultArrivalTag } from "@/lib/vehicle-promo-story-v2";
 import { STORY_FONT_ERROR_MESSAGE } from "@/lib/vehicle-promo-story-fonts";
 import { STORY_DETAIL_DEFAULT_FOCUS_Y } from "@/lib/vehicle-promo-story-analysis";
@@ -45,6 +52,8 @@ export type PromoModalSelectionOverrides = {
   photoIdx?: number;
   detailIdx?: number | null;
   arrivalTag?: boolean;
+  badge?: PromoBadgePreset;
+  hook?: PromoHookPreset;
 };
 
 export type PromoAutoDetailSelectionState = {
@@ -60,6 +69,8 @@ export type PromoPhotoListFetchResult =
 export type PromoNonStoryKeyInput = {
   vehicleId: string;
   photoIdx: number;
+  badge?: PromoBadgePreset;
+  hook?: PromoHookPreset;
 };
 
 export type PromoStoryKeyInput = {
@@ -67,6 +78,8 @@ export type PromoStoryKeyInput = {
   photoIdx: number;
   detailIdx: number | null;
   arrivalTag: boolean;
+  badge?: PromoBadgePreset;
+  hook?: PromoHookPreset;
   storyFontFamily: string;
 };
 
@@ -120,23 +133,35 @@ export const STORY_PHOTO_LIST_TIMEOUT_MS = 8_000;
 
 const EMPTY_PROMO_PHOTOS: PromoVehiclePhotoItem[] = [];
 
-/** Chave determinística para Feed e Capa (não depende de painel, selo nem Archivo). */
+/** Chave determinística para Feed e Capa (não depende de painel nem Archivo). */
 export function buildPromoNonStoryRenderKey(
   input: PromoNonStoryKeyInput,
 ): string {
   const id = input.vehicleId.trim();
   if (!id) return "";
-  return `${id}|photo:${input.photoIdx}`;
+  const badgePart =
+    input.badge && input.badge !== "none" ? `|badge:${input.badge}` : "";
+  const hookPart =
+    input.hook && input.hook !== "novidade" ? `|hook:${input.hook}` : "";
+  return `${id}|photo:${input.photoIdx}${badgePart}${hookPart}`;
 }
 
-/** Chave determinística para o Story V2 (inclui veículo, foto, painel, selo e fonte). */
+/** Chave determinística para o Story V2 (inclui veículo, foto, painel, selo, gancho e fonte). */
 export function buildPromoStoryRenderKey(input: PromoStoryKeyInput): string {
   const id = input.vehicleId.trim();
   const font = input.storyFontFamily.trim();
   if (!id || !font) return "";
   const detail = input.detailIdx === null ? "none" : String(input.detailIdx);
-  const tag = input.arrivalTag ? "1" : "0";
-  return `${id}|photo:${input.photoIdx}|detail:${detail}|tag:${tag}|font:${font}`;
+  const resolvedBadge =
+    input.badge ?? (input.arrivalTag ? "acabou_de_chegar" : "none");
+  const tag = resolvedBadge !== "none" ? "1" : "0";
+  const badgePart =
+    resolvedBadge !== "none" && resolvedBadge !== "acabou_de_chegar"
+      ? `|badge:${resolvedBadge}`
+      : "";
+  const hookPart =
+    input.hook && input.hook !== "novidade" ? `|hook:${input.hook}` : "";
+  return `${id}|photo:${input.photoIdx}|detail:${detail}|tag:${tag}${badgePart}${hookPart}|font:${font}`;
 }
 
 /**
@@ -282,6 +307,8 @@ export type ResolvedPromoKitModalState = {
   activeDetailIdx: number | null;
   activeDetailFocusY: number;
   arrivalTagEnabled: boolean;
+  activeBadge: PromoBadgePreset;
+  activeHook: PromoHookPreset;
   expectedNonStoryKey: string;
   expectedStoryKey: string;
   isStoryPreparing: boolean;
@@ -296,9 +323,10 @@ export type ResolvedPromoKitModalState = {
  * Decisões documentadas:
  * - Escolha manual (`overrides.photoIdx` / `overrides.detailIdx`) sempre tem
  *   precedência sobre a auto-detecção.
- * - Veículo vendido (`status === "vendido"`) pula a auto-detecção de painel
- *   para evitar sondagens de rede desnecessárias e usa o cartão com a logo por
- *   padrão (`activeDetailIdx = null`), mantendo a escolha manual liberada.
+ * - Veículo vendido ou aguardando entrega (`isSoldOrAwaitingDelivery`) pula a
+ *   auto-detecção de painel para evitar sondagens de rede desnecessárias e usa
+ *   o cartão com a logo por padrão (`activeDetailIdx = null`), mantendo a
+ *   escolha manual liberada.
  * - Em falha da hidratação (`status === "error"`), não fica preso em espera:
  *   mantém `photoListError` visível para retry e permite gerar o Story com a
  *   capa disponível + cartão com logo.
@@ -321,7 +349,7 @@ export function resolvePromoKitModalState(
   } = input;
 
   const vehicleKey = vehicle?.id ?? "";
-  const isSold = vehicle?.status === "vendido";
+  const isSold = isSoldOrAwaitingDelivery(vehicle?.status);
   const needsPhotoHydration = Boolean(
     open && vehicle && shouldFetchPromoVehiclePhotos(vehicle),
   );
@@ -358,7 +386,7 @@ export function resolvePromoKitModalState(
   const autoDetailKey = `${vehicleKey}|main:${activePhotoIdx}|count:${photoCount}`;
   const hasAutoDetailResult = autoDetailState.key === autoDetailKey;
 
-  // Veículo vendido pula a auto-detecção de painel (usa cartão com logo por padrão;
+  // Veículo vendido/aguardando entrega pula a auto-detecção de painel (usa cartão com logo por padrão;
   // o usuário ainda pode escolher manualmente qualquer foto no seletor).
   const shouldRunAutoDetail = Boolean(
     open &&
@@ -393,13 +421,25 @@ export function resolvePromoKitModalState(
       : STORY_DETAIL_DEFAULT_FOCUS_Y;
 
   const defaultArrivalTag = shouldDefaultArrivalTag(vehicle, now);
-  const arrivalTagEnabled = isSold
-    ? false
-    : (activeOverrides?.arrivalTag ?? defaultArrivalTag);
+  const activeHook: PromoHookPreset = isSold
+    ? "entregue"
+    : (activeOverrides?.hook ?? resolveDefaultPromoHook(isSold));
+  const activeBadge: PromoBadgePreset =
+    isSold || activeHook === "entregue"
+      ? "none"
+      : resolvePromoBadgeFromLegacy(
+          activeOverrides?.badge,
+          activeOverrides?.arrivalTag,
+          defaultArrivalTag,
+          isSold,
+        );
+  const arrivalTagEnabled = activeBadge !== "none";
 
   const expectedNonStoryKey = buildPromoNonStoryRenderKey({
     vehicleId: vehicleKey,
     photoIdx: activePhotoIdx,
+    badge: activeBadge,
+    hook: activeHook,
   });
   const expectedStoryKey =
     isWaitingForPhotoList || isWaitingForAutoDetail
@@ -409,6 +449,8 @@ export function resolvePromoKitModalState(
           photoIdx: activePhotoIdx,
           detailIdx: activeDetailIdx,
           arrivalTag: arrivalTagEnabled,
+          badge: activeBadge,
+          hook: activeHook,
           storyFontFamily,
         });
 
@@ -452,6 +494,8 @@ export function resolvePromoKitModalState(
     activeDetailIdx,
     activeDetailFocusY,
     arrivalTagEnabled,
+    activeBadge,
+    activeHook,
     expectedNonStoryKey,
     expectedStoryKey,
     isStoryPreparing,
