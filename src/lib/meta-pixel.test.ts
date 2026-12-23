@@ -138,11 +138,15 @@ function installFbq() {
       fbq: typeof fbq;
       gtag: typeof gtag;
       setTimeout: typeof setTimeout;
+      localStorage: { getItem: (key: string) => string | null };
     };
   }).window = {
     fbq,
     gtag,
     setTimeout,
+    localStorage: {
+      getItem: (key: string) => (key === "garagem_consent" ? "accepted" : null),
+    },
   };
   return { calls, gtagCalls };
 }
@@ -196,7 +200,20 @@ test("ViewContent / Lead / Search / AddToWishlist go through fbq with the CUID",
 
 test("WhatsAppClick vai para Meta custom e GA4", () => {
   const { calls, gtagCalls } = installFbq();
-  trackWhatsAppClick("float");
+  const g = globalThis as unknown as { location?: unknown; document?: unknown; fetch?: unknown };
+  const prevLocation = g.location;
+  const prevDocument = g.document;
+  const prevFetch = g.fetch;
+  g.location = { pathname: "/estoque", search: "", origin: "https://www.suagaragem.net" };
+  g.document = { referrer: "" };
+  g.fetch = async () => new Response(null, { status: 204 });
+  try {
+    trackWhatsAppClick("float");
+  } finally {
+    if (prevLocation === undefined) delete g.location; else g.location = prevLocation;
+    if (prevDocument === undefined) delete g.document; else g.document = prevDocument;
+    g.fetch = prevFetch;
+  }
   assert.equal(calls[0]?.[0], "trackCustom");
   assert.equal(calls[0]?.[1], "WhatsAppClick");
   assert.deepEqual(gtagCalls[0], [
@@ -208,17 +225,38 @@ test("WhatsAppClick vai para Meta custom e GA4", () => {
 
 test("vehicle_view e whatsapp_click levam o mesmo veículo e a UTM da página", () => {
   const { calls, gtagCalls } = installFbq();
-  (globalThis as unknown as { window: { location: unknown } }).window.location =
-    { search: "?utm_source=instagram&utm_campaign=stories&utm_content=bio" };
+  const g = globalThis as unknown as {
+    window: { location: unknown };
+    location?: unknown;
+    document?: unknown;
+    fetch?: unknown;
+  };
+  const prevLocation = g.location;
+  const prevDocument = g.document;
+  const prevFetch = g.fetch;
+  g.window.location = { search: "?utm_source=instagram&utm_campaign=stories&utm_content=bio" };
+  g.location = {
+    pathname: `/estoque/${SLUG}`,
+    search: "?utm_source=instagram&utm_campaign=stories&utm_content=bio",
+    origin: "https://www.suagaragem.net",
+  };
+  g.document = { referrer: "" };
+  g.fetch = async () => new Response(null, { status: 204 });
   const ref = { vehicleId: VEHICLE_CUID, slug: SLUG };
 
-  assert.equal(vehicleFunnelParams(ref).vehicle_id, VEHICLE_CUID);
-  assert.equal(vehicleFunnelParams(ref).utm_source, "instagram");
-  assert.equal(vehicleFunnelParams({}).utm_campaign, "stories");
+  try {
+    assert.equal(vehicleFunnelParams(ref).vehicle_id, VEHICLE_CUID);
+    assert.equal(vehicleFunnelParams(ref).utm_source, "instagram");
+    assert.equal(vehicleFunnelParams({}).utm_campaign, "stories");
 
-  trackVehicleView({ vehicleId: "  ", slug: SLUG });
-  trackVehicleView(ref);
-  trackWhatsAppClick("ficha-mobile", ref);
+    trackVehicleView({ vehicleId: "  ", slug: SLUG });
+    trackVehicleView(ref);
+    trackWhatsAppClick("ficha-mobile", ref);
+  } finally {
+    if (prevLocation === undefined) delete g.location; else g.location = prevLocation;
+    if (prevDocument === undefined) delete g.document; else g.document = prevDocument;
+    g.fetch = prevFetch;
+  }
 
   assert.equal(calls[0]?.[1], "vehicle_view");
   assert.equal(calls[1]?.[1], "WhatsAppClick");

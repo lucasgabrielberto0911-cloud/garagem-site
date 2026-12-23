@@ -72,6 +72,7 @@ import { catalogPixelAutoFields } from "@/lib/catalog-feed";
 import { vehiclePath, vehicleSlug } from "@/lib/vehicle-slug";
 import { soldFichaNavLinks } from "@/lib/sold-ficha-nav";
 import { getVehicleConditions } from "@/lib/site-content";
+import { isElectricVehicle } from "@/lib/vehicle-conditions";
 import { getVehicleVerifiedItems } from "@/lib/vehicle-verified-data";
 import { publicVerifiedItems, verifiedHeading } from "@/lib/vehicle-verified";
 import { publicDossierChips } from "@/lib/vehicle-dossier";
@@ -141,6 +142,7 @@ export default async function VehicleDetailPage({
   const modelLandingPath = vehicleModelLandingPath(vehicle) ?? "/estoque";
   const description = publicVehicleDescription(vehicle.description, soldOrAwaiting);
   const isMoto = vehicle.category === "moto";
+  const electric = isElectricVehicle(vehicle);
   const display = formatVehicleDisplay(vehicle);
   const title = display.title;
   const fullLabel = display.fullLabel;
@@ -712,7 +714,7 @@ export default async function VehicleDetailPage({
                   </div>
 
                   {/* No celular o CSS sobe este bloco para logo abaixo do preço (sem Linhares/ES). */}
-                  <VehicleTrustNotes warranty={vehicle.warranty} />
+                  <VehicleTrustNotes warranty={vehicle.warranty} electric={electric} />
                 </>
               )}
 
@@ -754,6 +756,7 @@ export default async function VehicleDetailPage({
                 <VehicleConditions
                   vehicleWarranty={vehicle.warranty}
                   conditions={conditions}
+                  electric={electric}
                 />
                 {/* Fecha a coluna: o botão do card já saiu da tela quando a pessoa chega aqui. */}
                 <div data-ficha-second-cta="" className="mt-6 border-t border-white/[0.12] pt-5">
@@ -825,6 +828,7 @@ export default async function VehicleDetailPage({
           }
           verified={verified}
           warranty={vehicle.warranty}
+          electric={electric}
           verifiedHeading={verifiedHeading(isMoto)}
           quickActions={
             soldOrAwaiting

@@ -17,7 +17,7 @@ import {
   whatsappUrl,
   type SiteConfig,
 } from "@/lib/site";
-import { STORE_WARRANTY, vehicleWarrantyNote } from "@/lib/vehicle-conditions";
+import { isElectricVehicle, vehicleWarrantyNote } from "@/lib/vehicle-conditions";
 import { formatVehicleDisplay } from "@/lib/vehicle-display";
 import { vehiclePath } from "@/lib/vehicle-slug";
 
@@ -156,10 +156,13 @@ function sanitizeAccessories(
   return result;
 }
 
-function safeWarrantyText(rawWarranty: string | null | undefined): string {
+function safeWarrantyText(
+  rawWarranty: string | null | undefined,
+  electric = false,
+): string {
   const clean = sanitizeInlineValue(rawWarranty);
-  if (clean) return vehicleWarrantyNote(clean);
-  return STORE_WARRANTY.title;
+  if (clean) return vehicleWarrantyNote(clean, { electric });
+  return vehicleWarrantyNote(null, { electric });
 }
 
 function formatYearLabel(year: number, yearModel: number): string {
@@ -261,7 +264,7 @@ export function buildVehicleMarkdown(
     lines.push(`- Portas: ${vehicle.doors}`);
   }
   if (!sold) {
-    lines.push(`- Garantia: ${safeWarrantyText(vehicle.warranty)}`);
+    lines.push(`- Garantia: ${safeWarrantyText(vehicle.warranty, isElectricVehicle(vehicle))}`);
   }
   if (vehicle.hasSpareKey) lines.push("- Chave reserva: Sim");
   if (vehicle.hasManual) lines.push("- Manual do proprietário: Sim");

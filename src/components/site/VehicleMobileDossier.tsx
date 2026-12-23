@@ -20,8 +20,10 @@ import {
 } from "@/lib/vehicle-specs";
 import { VehicleKeyFacts } from "@/components/site/VehicleKeyFacts";
 import {
+  adaptVehicleConditionsForVehicle,
   publicStoreInspectionText,
   DEFAULT_VEHICLE_CONDITIONS,
+  STORE_WARRANTY_ELECTRIC,
   isPlaceholderCopy,
   publishedConditionItems,
   type VehicleConditionsContent,
@@ -111,6 +113,7 @@ export function VehicleMobileSummary({
   hasManual,
   hasVideo,
   specAnchor = false,
+  electric = false,
 }: {
   title: string;
   version?: string | null;
@@ -129,6 +132,7 @@ export function VehicleMobileSummary({
   hasVideo?: boolean | null;
   /** Quando a ficha técnica não existe, a âncora aponta para estes fatos. */
   specAnchor?: boolean;
+  electric?: boolean;
 }) {
   const dossierChips = sold
     ? []
@@ -159,7 +163,7 @@ export function VehicleMobileSummary({
         )}
       </p>
       {/* Logo abaixo do preço: é o que ainda cabe na primeira tela em celular baixo. */}
-      {!sold ? <VehicleTrustNotes warranty={warranty} compact className="mt-2.5" /> : null}
+      {!sold ? <VehicleTrustNotes warranty={warranty} compact electric={electric} className="mt-2.5" /> : null}
       <VehicleMobileKeyFacts
         facts={facts}
         color={color}
@@ -234,6 +238,7 @@ export function VehicleMobileBlocks({
   verified = [],
   verifiedHeading,
   warranty,
+  electric = false,
   hours,
 }: {
   fullLabel: string;
@@ -258,6 +263,7 @@ export function VehicleMobileBlocks({
   verified?: PublicVerifiedItem[];
   verifiedHeading?: string;
   warranty?: string | null;
+  electric?: boolean;
   /** Horário do painel (getPublicSite), igual ao rodapé. Não há endereço de loja. */
   hours: string;
   quickActions?: {
@@ -277,16 +283,22 @@ export function VehicleMobileBlocks({
 }) {
   const extraSpecs = sheetSpecs(specs);
   const inspectionNote = publicInspectionNote(inspection);
-  const conditionItems = publishedConditionItems(conditions.items);
+  const effectiveConditions = adaptVehicleConditionsForVehicle(conditions, {
+    electric,
+    vehicleWarranty: warranty,
+  });
+  const conditionItems = publishedConditionItems(effectiveConditions.items);
   const vistoria = conditionItems.find(
     (item) => item.label.toLocaleLowerCase("pt-BR") === "vistoria da loja",
   );
   const otherConditions = conditionItems.filter((item) => item !== vistoria);
-  const introText = conditions.intro.trim();
+  const introText = effectiveConditions.intro.trim();
   // O texto padrão repete a garantia/itens abaixo; introdução personalizada fica.
   const intro =
     isPlaceholderCopy(introText) ||
-    (otherConditions.length > 0 && introText === DEFAULT_VEHICLE_CONDITIONS.intro.trim())
+    (otherConditions.length > 0 &&
+      (introText === DEFAULT_VEHICLE_CONDITIONS.intro.trim() ||
+        introText === STORE_WARRANTY_ELECTRIC.body.trim()))
       ? ""
       : introText;
   const hasAbout =
@@ -409,9 +421,9 @@ export function VehicleMobileBlocks({
             {inspectionNote && inspectionNote !== STORE_INSPECTION_NOTE ? (
               <p className="mt-1.5 text-cream">{inspectionNote}</p>
             ) : null}
-            <p className="mt-1.5">{publicStoreInspectionText(vistoria?.text)}</p>
+            <p className="mt-1.5">{publicStoreInspectionText(vistoria?.text, { electric })}</p>
             {intro || otherConditions.length > 0 ? (
-              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{conditions.title}</h3>
+              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{effectiveConditions.title}</h3>
             ) : null}
             {intro ? <p className="mt-1.5">{intro}</p> : null}
             {otherConditions.length > 0 ? (

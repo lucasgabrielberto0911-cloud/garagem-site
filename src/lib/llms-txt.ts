@@ -12,7 +12,7 @@ import {
 import { SEO_GUIDES } from "@/lib/seo-guides";
 import { SERVICE_CITIES } from "@/lib/service-cities";
 import { configuredMapsUrl, site, type SiteConfig } from "@/lib/site";
-import { STORE_WARRANTY, vehicleWarrantyNote } from "@/lib/vehicle-conditions";
+import { isElectricVehicle, vehicleWarrantyNote } from "@/lib/vehicle-conditions";
 import { formatVehicleDisplay } from "@/lib/vehicle-display";
 import { vehiclePath } from "@/lib/vehicle-slug";
 
@@ -179,12 +179,15 @@ export function buildLlmsTxt(input: LlmsTxtInput = {}): string {
   return lines.join("\n");
 }
 
-function safeLlmsWarranty(rawWarranty: string | null | undefined): string {
+function safeLlmsWarranty(
+  rawWarranty: string | null | undefined,
+  electric = false,
+): string {
   const clean = sanitizePublicVehicleText(rawWarranty);
   if (clean && !FORBIDDEN_WARRANTY_TERM.test(clean)) {
-    return vehicleWarrantyNote(clean);
+    return vehicleWarrantyNote(clean, { electric });
   }
-  return STORE_WARRANTY.title;
+  return vehicleWarrantyNote(null, { electric });
 }
 
 function formatLlmsVehicleLine(vehicle: LlmsVehicleInput): string {
@@ -215,7 +218,7 @@ function formatLlmsVehicleLine(vehicle: LlmsVehicleInput): string {
   });
   const fuel = sanitizePublicVehicleText(vehicle.fuel);
   const color = sanitizePublicVehicleText(display.color);
-  const warranty = safeLlmsWarranty(vehicle.warranty);
+  const warranty = safeLlmsWarranty(vehicle.warranty, isElectricVehicle(vehicle));
 
   const details: string[] = [];
   if (hasPublishablePrice(vehicle.price)) {

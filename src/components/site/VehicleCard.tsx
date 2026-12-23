@@ -99,6 +99,16 @@ export function VehicleCard({
   const soldOrAwaiting = isSoldOrAwaitingDelivery(vehicle.status);
   const modelPath = vehicleModelLandingPath(vehicle) ?? "/estoque";
   const facts = new Map(card.facts.map((fact) => [fact.label, fact]));
+  const gearFact = facts.get("Câmbio");
+  const fuelFact = facts.get("Combustível");
+  const powertrainValue = [gearFact?.value, fuelFact?.value].filter(Boolean).join(" · ");
+  const hasBadges = Boolean(
+    badge ||
+      (!badge && isNewListing(vehicle.createdAt)) ||
+      (!badge && vehicle.priceDrop) ||
+      !cover ||
+      (showDestaque && !badge),
+  );
   const version = card.version;
   const favoriteSnapshot = {
     id: vehicle.id,
@@ -155,14 +165,28 @@ export function VehicleCard({
             className="object-cover"
           />
         </div>
-        <div className="listing-card-name" data-vehicle-body="">
-          <div className="listing-card-brand-row">
-            <p className="listing-card-brand">{formatBrandName(vehicle.brand)}</p>
-            <div className="listing-card-badges">
+        <div className="listing-card-name flex flex-wrap items-center gap-x-[0.45rem] gap-y-[0.15rem]" data-vehicle-body="">
+          <p
+            className={`listing-card-brand order-1 !m-0 flex min-h-[2.75rem] min-w-0 items-center truncate pb-0.5 pt-2 ${
+              hasBadges
+                ? "max-w-[calc(100%-2.125rem)] lg:max-w-[calc(100%-2.25rem)]"
+                : "max-w-full pr-[2.125rem] lg:pr-[2.25rem]"
+            }`}
+          >
+            {formatBrandName(vehicle.brand)}
+          </p>
+          <h2 className="listing-card-title order-3 basis-full font-display">
+            {formatModelName(vehicle.model)}
+          </h2>
+          {hasBadges ? (
+            <div
+              className="listing-card-badges order-2 items-center pb-0.5 pr-[2.125rem] pt-2 lg:pr-[2.25rem]"
+              aria-hidden="true"
+            >
               {badge ? <span className={badge.className}>{badge.label}</span> : null}
               {!badge && isNewListing(vehicle.createdAt) ? (
                 <span className="listing-card-badge--new" title="Novo nesta semana">
-                  Novo<span className="sr-only"> nesta semana</span>
+                  Novo
                 </span>
               ) : null}
               {!badge && vehicle.priceDrop ? (
@@ -171,8 +195,7 @@ export function VehicleCard({
                   title={`Baixou ${formatCurrencyBRL(vehicle.priceDrop)}`}
                 >
                   Baixou
-                  <span className="sr-only"> {formatCurrencyBRL(vehicle.priceDrop)}</span>
-                  <span aria-hidden="true" className="hidden sm:max-lg:inline xl:inline"> {formatCurrencyBRL(vehicle.priceDrop)}</span>
+                  <span className="hidden sm:max-lg:inline xl:inline"> {formatCurrencyBRL(vehicle.priceDrop)}</span>
                 </span>
               ) : null}
               {!cover ? <span className="listing-card-badge--muted">Sem foto</span> : null}
@@ -180,8 +203,7 @@ export function VehicleCard({
                 <span className="listing-card-badge--new">Destaque</span>
               ) : null}
             </div>
-          </div>
-          <h2 className="listing-card-title font-display">{formatModelName(vehicle.model)}</h2>
+          ) : null}
         </div>
         <div className="listing-card-version">
           {version ? <p>{version}</p> : null}
@@ -191,7 +213,12 @@ export function VehicleCard({
           <Fact fact={facts.get("Km")} />
         </div>
         <div className="listing-card-transmission">
-          <Fact fact={facts.get("Câmbio")} />
+          {powertrainValue ? (
+            <dl className="listing-card-fact">
+              <dt className="sr-only">Câmbio e combustível</dt>
+              <dd>{powertrainValue}</dd>
+            </dl>
+          ) : null}
         </div>
         <div className="listing-card-price-row">
           {card.priceLabel ? <p className="listing-card-price font-display text-brand-light">{card.priceLabel}</p> : null}

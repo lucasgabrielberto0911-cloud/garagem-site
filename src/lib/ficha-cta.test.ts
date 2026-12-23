@@ -316,7 +316,7 @@ test("ficha pública não mostra confirmado neste anúncio nem equipamentos", ()
   assert.match(dossier, /VehicleTrustNotes/);
 
   // Hierarquia de anúncio no desktop: o WhatsApp principal vem antes da faixa de confiança completa.
-  const trustAt = page.indexOf("<VehicleTrustNotes warranty={vehicle.warranty} />");
+  const trustAt = page.indexOf("<VehicleTrustNotes");
   const interestAt = page.indexOf("Falar no WhatsApp");
   assert.ok(trustAt >= 0 && interestAt >= 0 && interestAt < trustAt);
 

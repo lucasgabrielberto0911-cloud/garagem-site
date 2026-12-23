@@ -28,7 +28,8 @@ export const revalidate = 3600;
 
 export const metadata: Metadata = buildPageMetadata({
   title: `Vendidos | ${site.name}`,
-  description: "Fotos de clientes com os veículos vendidos pela Garagem.",
+  description:
+    "Fotos de clientes com os veículos vendidos pela Garagem. Confira o arquivo real de entregas no Espírito Santo com procedência e atendimento via WhatsApp.",
   path: "/vendidos",
 });
 
