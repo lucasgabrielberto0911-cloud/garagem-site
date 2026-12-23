@@ -520,8 +520,8 @@ export default async function VehicleDetailPage({
                 ) : null}
               </div>
               <div data-ficha-title-block="">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 lg:gap-x-3">
-                  <h1 className="break-normal whitespace-normal font-display text-[1.125rem] font-bold leading-tight tracking-tight text-cream sm:text-[1.25rem] lg:text-[1.75rem] lg:leading-tight">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 sm:gap-y-1 lg:gap-x-3">
+                  <h1 className="break-normal whitespace-normal font-display text-[1.0625rem] font-bold leading-[1.15] tracking-tight text-cream sm:text-[1.25rem] sm:leading-tight lg:text-[1.75rem] lg:leading-tight">
                     {headingTitle}
                   </h1>
                   {yearBadge !== SPEC_EMPTY ? (
