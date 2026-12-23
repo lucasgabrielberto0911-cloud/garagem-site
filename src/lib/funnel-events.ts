@@ -420,6 +420,7 @@ function sendMetaCapiMirror(
 
 function fire(event: string, payload?: CatalogEventPayload) {
   if (typeof window === "undefined") return;
+  if (!isMetaPixelAuthorized()) return;
   const shouldMirror = CAPI_STANDARD_EVENTS.has(event);
   const eventId = shouldMirror ? createEventId() : undefined;
 
@@ -428,6 +429,7 @@ function fire(event: string, payload?: CatalogEventPayload) {
   }
 
   const run = () => {
+    if (!isMetaPixelAuthorized()) return true;
     const fbq = getFbq();
     if (!fbq) return false;
     if (payload && eventId) {
@@ -455,11 +457,13 @@ function fire(event: string, payload?: CatalogEventPayload) {
 
 /**
  * trackCustom também espera o stub do fbq (o Pixel sobe depois do efeito de
- * consentimento); antes o evento era descartado se o clique vinha primeiro.
+ * consentimento); se o visitante escolheu "só o essencial", não dispara nada.
  */
 function fireCustom(event: string, payload: Record<string, unknown>) {
   if (typeof window === "undefined") return;
+  if (!isMetaPixelAuthorized()) return;
   const run = () => {
+    if (!isMetaPixelAuthorized()) return true;
     const fbq = getFbq();
     if (!fbq) return false;
     fbq("trackCustom", event, payload);

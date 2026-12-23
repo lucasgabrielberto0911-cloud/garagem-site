@@ -121,9 +121,17 @@ function installTrackingSpy() {
         fbq: typeof fbq;
         gtag: typeof gtag;
         setTimeout: typeof setTimeout;
+        localStorage: { getItem: (key: string) => string | null };
       };
     }
-  ).window = { fbq, gtag, setTimeout };
+  ).window = {
+    fbq,
+    gtag,
+    setTimeout,
+    localStorage: {
+      getItem: (key: string) => (key === "garagem_consent" ? "accepted" : null),
+    },
+  };
   return {
     fbqCalls,
     gtagCalls,
@@ -652,12 +660,11 @@ test("deduplicação envia eventID único no fbq e espelha para /api/meta/events
   });
 
   try {
-    // Sem consentimento e visita orgânica: não lê _fbp/_fbc e não chama /api/meta/events.
+    // Sem consentimento e visita orgânica: não lê _fbp/_fbc, não dispara fbq e não chama /api/meta/events.
     trackLead({ content_ids: [CUID], content_name: "Hyundai HB20 2024", value: 82900 });
     assert.equal(cookieReads, 0);
     assert.equal(fetchCalls.length, 0);
-    const organicOpts = spy.fbqCalls[0]?.[3] as { eventID?: string } | undefined;
-    assert.ok(organicOpts?.eventID && organicOpts.eventID.length >= 8);
+    assert.equal(spy.fbqCalls.length, 0);
 
     // Com aceite explícito: lê cookies, envia { eventID } idêntico ao CAPI com keepalive: true.
     spy.fbqCalls.length = 0;
@@ -705,15 +712,26 @@ test("deduplicação envia eventID único no fbq e espelha para /api/meta/events
     assert.equal(fetchCalls.length, 1);
     assert.doesNotMatch(String(fetchCalls[0].init?.body), /search_string|999999999|corolla/i);
 
-    // Visita de anúncio (fbclid) com "só o essencial" autoriza espelho CAPI.
+    // Visita de anúncio (fbclid) com "só o essencial" NUNCA dispara CAPI nem lê cookies.
     fetchCalls.length = 0;
     cookieReads = 0;
+    const callsBeforeEssential = spy.fbqCalls.length;
     storedConsent = "essential";
     locationState.href = "https://www.suagaragem.net/estoque/hb20-2024?fbclid=IwAR123";
     locationState.search = "?fbclid=IwAR123";
     trackViewContent({ content_ids: [CUID], content_name: "Hyundai HB20 2024", value: 82900 });
+    assert.equal(fetchCalls.length, 0);
+    assert.equal(cookieReads, 0);
+    assert.equal(spy.fbqCalls.length, callsBeforeEssential);
+
+    // Antes de recusar (null), visita de anúncio (fbclid) segue autorizando espelho CAPI.
+    fetchCalls.length = 0;
+    cookieReads = 0;
+    storedConsent = null;
+    trackViewContent({ content_ids: [CUID], content_name: "Hyundai HB20 2024", value: 82900 });
     assert.equal(fetchCalls.length, 1);
     assert.ok(cookieReads > 0);
+    storedConsent = "accepted";
 
     // Vendido nunca manda value nem content_ids.
     fetchCalls.length = 0;
