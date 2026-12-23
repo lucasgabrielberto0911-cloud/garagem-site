@@ -559,7 +559,7 @@ test("VehicleCard renderiza LQIP seguro atrás do <img>, nunca oculta foto no SS
   assert.match(remoteFill, /PHOTO_FADE_FALLBACK_MS/);
   assert.match(remoteFill, /addEventListener\("pageshow"/);
 
-  const siteLayout = readSrc("app/(site)/layout.tsx");
+  const siteLayout = readSrc("components/site/SiteShell.tsx");
   assert.match(siteLayout, /preconnect\(publicPhotoR2Origin\(\)\)/);
   assert.doesNotMatch(siteLayout, /preconnect\(publicPhotoR2Origin\(\),\s*\{[^}]*crossOrigin/);
 

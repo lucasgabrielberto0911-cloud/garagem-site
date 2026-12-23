@@ -12,16 +12,21 @@ export function VehicleTrustNotes({
   className = "",
   warranty,
   compact = false,
+  electric = false,
 }: {
   className?: string;
   warranty?: string | null;
   compact?: boolean;
+  electric?: boolean;
 }) {
+  // No mobile (< 1024px), `globals.css` oculta `li:nth-child(3)` dentro de `.ficha-mobile-sheet`.
+  // Por isso, quando `!compact`, "Linhares/ES" ocupa a 3ª posição do DOM (com `lg:order-4` no desktop)
+  // e "Financiamos em até 60x" permanece visível em todos os tamanhos de tela (com `lg:order-3`).
   const notes = [
-    { Icon: IconClipboardCheck, label: "Vistoriado pela Garagem", badge: true },
-    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty), badge: false },
-    { Icon: IconHandshake, label: "Financiamos em até 60x", badge: false },
-    ...(compact ? [] : [{ Icon: IconMapPin, label: "Linhares/ES", badge: false }]),
+    { Icon: IconClipboardCheck, label: "Vistoriado pela Garagem", badge: true, orderClass: "" },
+    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty, { electric }), badge: false, orderClass: "lg:order-2" },
+    ...(compact ? [] : [{ Icon: IconMapPin, label: "Linhares/ES", badge: false, orderClass: "lg:order-4" }]),
+    { Icon: IconHandshake, label: "Financiamos em até 60x", badge: false, orderClass: "lg:order-3" },
   ];
   return (
     <ul
@@ -29,11 +34,11 @@ export function VehicleTrustNotes({
       data-trust-notes=""
       className={`grid gap-0.5 lg:gap-1.5 ${compact ? "" : "border-y border-white/[0.12] py-3"} ${className}`}
     >
-      {notes.map(({ Icon, label, badge }) => (
+      {notes.map(({ Icon, label, badge, orderClass }) => (
         <li
           key={label}
           data-vistoriado-seal={badge ? "" : undefined}
-          className={`flex items-center gap-2 text-left text-sm leading-tight lg:leading-snug ${
+          className={`flex items-center gap-2 text-left text-sm leading-tight lg:leading-snug ${orderClass} ${
             badge
               ? "font-display font-semibold text-cream lg:hidden"
               : compact

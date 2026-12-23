@@ -29,6 +29,27 @@ export function writeStoredConsent(choice: ConsentChoice) {
   } catch {
     /* modo privado / storage cheio */
   }
+  const fbq = (window as { fbq?: (...args: unknown[]) => void }).fbq;
+  if (choice === "essential") {
+    try {
+      window.sessionStorage.removeItem(AD_VISIT_STORAGE_KEY);
+    } catch {
+      /* modo privado / storage indisponível */
+    }
+    if (typeof fbq === "function") {
+      try {
+        fbq("consent", "revoke");
+      } catch {
+        /* ignore */
+      }
+    }
+  } else if (typeof fbq === "function") {
+    try {
+      fbq("consent", "grant");
+    } catch {
+      /* ignore */
+    }
+  }
   if (typeof document !== "undefined") document.documentElement.dataset.consent = choice;
   window.dispatchEvent(
     new CustomEvent<ConsentChoice>(CONSENT_EVENT, { detail: choice }),
@@ -53,8 +74,9 @@ export function isAdVisitSearch(search = "") {
 /**
  * O fbclid/UTM só existe na URL de entrada: um 308 de slug, a troca de grupo de
  * rotas (estoque → ficha remonta o layout) ou um reload o perdem. Guarda a
- * visita de anúncio na aba (sessionStorage, some ao fechar) para o Pixel seguir
- * ligado até o clique no WhatsApp.
+ * visita de anúncio na aba (sessionStorage, some ao fechar) para manter o
+ * contexto antes da escolha do visitante — se ele escolher "só o essencial",
+ * a chave é removida e o Pixel não sobe.
  */
 export function rememberAdVisit(search = "") {
   if (typeof window === "undefined") return false;
@@ -70,17 +92,17 @@ export function rememberAdVisit(search = "") {
 }
 
 /**
- * Pixel da Meta: aceite explícito, ou visita de anúncio (fbclid, ou
- * utm_source meta|facebook|fb|ig|instagram), lembrada na aba. O clique de
- * anúncio carrega o pixel mesmo com "só o essencial" — a atribuição do
- * anúncio precisa do script. Visita orgânica sem aceite não carrega. Google
- * Analytics continua só em hasMarketingConsent.
+ * Pixel da Meta: nunca carrega nem dispara quando o visitante escolheu "só o essencial"
+ * (`essential`), mesmo em visitas vindas de anúncio (`fbclid` / `utm_source`).
+ * Carrega no aceite explícito (`accepted`) ou enquanto a escolha ainda está pendente
+ * em uma visita de anúncio. Google Analytics continua só em `hasMarketingConsent`.
  */
 export function shouldLoadMetaPixel(
   choice: ConsentChoice | null,
   search = "",
   adVisit = false,
 ) {
+  if (choice === "essential") return false;
   if (choice === "accepted") return true;
   return adVisit || isAdVisitSearch(search);
 }

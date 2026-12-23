@@ -193,10 +193,19 @@ test("VehicleCard mantém prefetch desligado por padrão e não habilita prefetc
   assert.equal(fichaLink.props.prefetch, undefined);
   assert.equal(similarLink.props.prefetch, false);
 
-  // /estoque continua sem atalho de WhatsApp no card (o card inteiro abre a ficha).
+  // /estoque continua sem atalho de WhatsApp no card (o card inteiro abre a ficha)
+  // e renderiza a 1a dobra no servidor sem serializar initialVehicles no client.
   const stockListSrc = readFileSync(
     join(srcRoot, "components/site/StockInfiniteList.tsx"),
     "utf8",
   );
-  assert.match(stockListSrc, /<HideStockCardInterest>[\s\S]*?<MemoVehicleGrid/);
+  const estoqueBrowseSrc = readFileSync(
+    join(srcRoot, "components/site/EstoqueBrowse.tsx"),
+    "utf8",
+  );
+  assert.match(stockListSrc, /<HideStockCardInterest>[\s\S]*?\{initialGrid\}[\s\S]*?<LazyStockExtraGrid/);
+  assert.doesNotMatch(estoqueBrowseSrc, /^"use client"/);
+  assert.match(estoqueBrowseSrc, /initialGrid=\{\s*<VehicleGrid/);
+  assert.match(estoqueBrowseSrc, /initialIds=\{initialIds\}/);
+  assert.doesNotMatch(estoqueBrowseSrc, /initialVehicles=/);
 });

@@ -1,4 +1,5 @@
 import { site } from "@/lib/site";
+import { isElectricVehicle } from "@/lib/vehicle-conditions";
 import {
   FEED_CARD_HEIGHT,
   FEED_CARD_WIDTH,
@@ -310,7 +311,7 @@ export function renderCarouselCtaSlide(
         "Aceitamos troca · Financiamento em até 60x",
       ]
     : [
-        "Garantia de 3 meses (motor e câmbio)",
+        `Garantia de 3 meses (${isElectricVehicle(vehicle) ? "conjunto elétrico" : "motor e câmbio"})`,
         "Aceitamos seu usado na troca",
         "Financiamento em até 60x · Cartão em até 18x",
       ];

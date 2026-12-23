@@ -1,5 +1,6 @@
 import { IconClipboardCheck, IconFileText, IconShieldCheck } from "@/components/site/icons";
 import {
+  adaptVehicleConditionsForVehicle,
   isPlaceholderCopy,
   publicStoreInspectionText,
   publishedConditionItems,
@@ -13,8 +14,10 @@ function isLabel(item: ConditionItem, label: string) {
   return item.label.toLocaleLowerCase("pt-BR") === label;
 }
 
-function conditionText(item: ConditionItem, warranty: string | null) {
-  if (isLabel(item, "vistoria da loja")) return publicStoreInspectionText(item.text);
+function conditionText(item: ConditionItem, warranty: string | null, electric = false) {
+  if (isLabel(item, "vistoria da loja")) {
+    return publicStoreInspectionText(item.text, { electric });
+  }
   if (isLabel(item, "garantia") && warranty) return warranty;
   return item.text;
 }
@@ -26,22 +29,30 @@ function conditionText(item: ConditionItem, warranty: string | null) {
 export function VehicleConditions({
   vehicleWarranty,
   conditions,
+  electric = false,
 }: {
   vehicleWarranty?: string | null;
   conditions: VehicleConditionsContent;
+  electric?: boolean;
 }) {
   const warranty = vehicleWarranty?.trim() || null;
-  const items = publishedConditionItems(conditions.items);
-  const intro = isPlaceholderCopy(conditions.intro) ? "" : conditions.intro.trim();
+  const effectiveConditions = adaptVehicleConditionsForVehicle(conditions, {
+    electric,
+    vehicleWarranty: warranty,
+  });
+  const items = publishedConditionItems(effectiveConditions.items);
+  const intro = isPlaceholderCopy(effectiveConditions.intro)
+    ? ""
+    : effectiveConditions.intro.trim();
   if (items.length === 0 && !intro) return null;
 
   return (
     <section
-      aria-label={conditions.title}
+      aria-label={effectiveConditions.title}
       className="hidden border-t border-white/[0.12] pt-5 lg:mt-6 lg:block"
     >
       <h2 className="font-display text-lg font-bold tracking-tight text-cream">
-        {conditions.title}
+        {effectiveConditions.title}
       </h2>
       {items.length > 0 ? (
         <ul className="mt-3 space-y-2">
@@ -57,7 +68,7 @@ export function VehicleConditions({
                   <span className="font-display font-semibold text-cream">{item.label}</span>
                   <span className="text-cream/85">
                     {" · "}
-                    {conditionText(item, warranty)}
+                    {conditionText(item, warranty, electric)}
                   </span>
                 </span>
               </li>

@@ -2,8 +2,14 @@ import Link from "next/link";
 import { StockBrandShortcuts } from "@/components/site/StockBrandShortcuts";
 import { StockEmptyState } from "@/components/site/StockEmptyState";
 import { StockInfiniteList } from "@/components/site/StockInfiniteList";
+import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { stockEmptyWhatsAppCta } from "@/lib/stock-waitlist";
-import { STOCK_PAGE_SIZE, type StockPageResult } from "@/lib/stock-query";
+import {
+  STOCK_PAGE_SIZE,
+  STOCK_PRIORITY_COUNT,
+  type StockPageResult,
+} from "@/lib/stock-query";
+import { featuredBadgeIds } from "@/lib/vehicle-display";
 import {
   WANTED_VEHICLE_BUTTON_LABEL,
   WANTED_VEHICLE_PATH,
@@ -23,6 +29,8 @@ export function EstoqueBrowse({
 }) {
   const { vehicles, total } = initialStock;
   const failed = Boolean(initialStock.error);
+  const initialIds = vehicles.map((vehicle) => vehicle.id);
+  const initialFeaturedCount = featuredBadgeIds(vehicles, 3).size;
 
   return (
     <>
@@ -39,7 +47,16 @@ export function EstoqueBrowse({
 
       <div data-estoque-list="">
         <StockInfiniteList
-          initialVehicles={vehicles}
+          initialGrid={
+            <VehicleGrid
+              vehicles={vehicles}
+              returnTo="/estoque"
+              priorityCount={STOCK_PRIORITY_COUNT}
+              photoLayout="stock"
+            />
+          }
+          initialIds={initialIds}
+          initialFeaturedCount={initialFeaturedCount}
           total={total}
           pageSize={initialStock.pageSize ?? STOCK_PAGE_SIZE}
           query={{}}

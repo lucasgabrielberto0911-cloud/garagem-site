@@ -329,6 +329,9 @@ test("trackTradeWhatsAppClick dispara só evento genérico sem dados de formulá
   );
 
   (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => (key === "garagem_consent" ? "accepted" : null),
+    },
     fbq: fbqStub,
     gtag: (...args: unknown[]) => {
       gtagCalls.push(args);

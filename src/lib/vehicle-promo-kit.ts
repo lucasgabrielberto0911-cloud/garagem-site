@@ -1,6 +1,7 @@
 import { formatCurrencyBRL, formatNumberBR } from "@/lib/format";
 import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
 import { site } from "@/lib/site";
+import { isElectricVehicle } from "@/lib/vehicle-conditions";
 import { inferGearFromText, resolveTransmission } from "@/lib/vehicle-display";
 import {
   PROMO_BADGE_OPTIONS,
@@ -696,7 +697,7 @@ export function buildWhatsAppPromo(
     "",
     ...(!hidePrice
       ? [
-          `✅ Garantia de 3 meses (motor e câmbio)`,
+          `✅ Garantia de 3 meses (${isElectricVehicle(vehicle) ? "conjunto elétrico" : "motor e câmbio"})`,
           `✅ Aceitamos troca · Financiamos em até 60x · Cartão em até 18x`,
         ]
       : [`🔎 Procurando um assim? Fale com a gente no WhatsApp!`]),
@@ -768,7 +769,7 @@ export function buildInstagramPromo(
     "",
     ...(!hidePrice
       ? [
-          "Garantia de 3 meses (motor e câmbio).",
+          `Garantia de 3 meses (${isElectricVehicle(vehicle) ? "conjunto elétrico" : "motor e câmbio"}).`,
           "Aceitamos troca e financiamos em até 60x (cartão em até 18x).",
         ]
       : ["Procurando um seminovo assim? Chama no WhatsApp ou confira o estoque no link da bio."]),
@@ -849,7 +850,7 @@ export function buildMarketplacePromo(
     ...(!hidePrice
       ? [
           "Condições:",
-          "- Garantia de 3 meses (motor e câmbio).",
+          `- Garantia de 3 meses (${isElectricVehicle(vehicle) ? "conjunto elétrico" : "motor e câmbio"}).`,
           "- Aceitamos troca.",
           "- Financiamento em até 60x e cartão em até 18x.",
         ]
