@@ -187,7 +187,6 @@ const nextConfig = {
     // - O rewrite aqui é sempre interno (sem depender de `initUrl`/`NextURL`), funcionando
     //   tanto na Vercel (`videos.suagaragem.net`) quanto em `next start --hostname 127.0.0.1`
     //   (`videos.localhost`), e sem conflitar com `/manifest.webmanifest` do site principal.
-    const videosHosts = ["videos.suagaragem.net", "videos.localhost"];
     const videosRoutes = [
       { source: "/", destination: "/videos-app" },
       { source: "/login", destination: "/videos-app/login" },
@@ -203,13 +202,11 @@ const nextConfig = {
       { source: "/favicon.ico", destination: "/videos-icons/icon-192.png" },
     ];
     return {
-      beforeFiles: videosHosts.flatMap((host) =>
-        videosRoutes.map(({ source, destination }) => ({
-          source,
-          has: [{ type: "host", value: host }],
-          destination,
-        })),
-      ),
+      beforeFiles: videosRoutes.map(({ source, destination }) => ({
+        source,
+        has: [{ type: "header", key: "x-garagem-videos-rewrite", value: "1" }],
+        destination,
+      })),
     };
   },
   async redirects() {

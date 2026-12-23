@@ -178,6 +178,19 @@ test.describe("Garagem Vídeos (subdomínio isolado e upload resumable)", () => 
       manifest.icons.some((icon) => icon.src.startsWith("/videos-icons/")),
     ).toBeTruthy();
 
+    for (const host of ["preview.example.test", `preview.example.test:${port}`]) {
+      const options = { headers: { host }, maxRedirects: 0 };
+      const login = await request.get(`${MAIN_ORIGIN}/login?x=1`, options);
+      expect(login.status()).toBe(200);
+      expect(login.headers()["x-robots-tag"]).toContain("noindex");
+      const extraManifest = await request.get(`${MAIN_ORIGIN}/manifest.webmanifest`, options);
+      expect(extraManifest.status()).toBe(200);
+      expect((await extraManifest.json()).name).toBe("Garagem Vídeos");
+      expect((await request.get(MAIN_ORIGIN, options)).status()).toBe(307);
+      expect((await request.get(`${MAIN_ORIGIN}/estoque`, options)).status()).toBe(404);
+      expect((await request.get(`${MAIN_ORIGIN}/videos-app/login`, options)).status()).toBe(404);
+    }
+
     // Manifest do site principal continua intacto e sem conflito
     const mainManifestRes = await request.get(`${MAIN_ORIGIN}/manifest.webmanifest`);
     expect(mainManifestRes.status()).toBe(200);

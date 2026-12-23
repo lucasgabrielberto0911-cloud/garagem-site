@@ -14,9 +14,7 @@ import {
   isInternalVideosPath,
   isReservedLocalVideosHost,
   isVideosAppHost,
-  isVideosBeforeFilesHost,
   resolveVideosHostAction,
-  VIDEOS_BEFORE_FILES_HOSTS,
   VIDEOS_BEFORE_FILES_REWRITES,
 } from "./videos-host";
 
@@ -146,14 +144,14 @@ test("proxy no host de vídeos exige sessão própria, redireciona / para /login
   assert.equal(loginRes.headers.get("x-middleware-rewrite"), null);
   assert.equal(loginRes.headers.get("x-robots-tag"), "noindex, nofollow");
 
-  // Em host extra configurado só em runtime (fora de beforeFiles), usa fallback NextResponse.rewrite
+  // Hosts extras usam o mesmo rewrite interno.
   const previewLoginRes = await proxy(
     new NextRequest("https://preview-videos.test/login"),
   );
   assert.equal(previewLoginRes.status, 200);
   assert.equal(
-    previewLoginRes.headers.get("x-middleware-rewrite"),
-    "https://preview-videos.test/videos-app/login",
+    previewLoginRes.headers.get("x-middleware-request-x-garagem-videos-rewrite"),
+    "1",
   );
   assert.equal(previewLoginRes.headers.get("x-robots-tag"), "noindex, nofollow");
 
@@ -218,41 +216,25 @@ test("videos.localhost sem VIDEOS_APP_HOSTS é bloqueado no proxy antes de befor
 });
 
 test("next.config.mjs registra beforeFiles rewrites apenas para hosts de vídeos e sincronizados com videos-host", async () => {
-  assert.equal(isVideosBeforeFilesHost("videos.suagaragem.net"), true);
-  assert.equal(isVideosBeforeFilesHost("videos.localhost:3362"), true);
-  assert.equal(isVideosBeforeFilesHost("preview-videos.test"), false);
-  assert.equal(isVideosBeforeFilesHost("www.suagaragem.net"), false);
-
   const rewritesFn = nextConfig.rewrites;
   assert.ok(typeof rewritesFn === "function");
   const rewrites = await rewritesFn();
   assert.ok(rewrites && !Array.isArray(rewrites));
   const beforeFiles = rewrites.beforeFiles ?? [];
 
-  for (const host of VIDEOS_BEFORE_FILES_HOSTS) {
-    for (const expected of VIDEOS_BEFORE_FILES_REWRITES) {
-      const match = beforeFiles.find(
-        (rule) =>
-          rule.source === expected.source &&
-          rule.destination === expected.destination &&
-          rule.has?.some((h) => h.type === "host" && h.value === host),
-      );
-      assert.ok(
-        match,
-        `beforeFiles deveria mapear ${host}${expected.source} -> ${expected.destination}`,
-      );
-    }
+  assert.equal(beforeFiles.length, VIDEOS_BEFORE_FILES_REWRITES.length);
+  for (const expected of VIDEOS_BEFORE_FILES_REWRITES) {
+    assert.ok(beforeFiles.some((rule) =>
+      rule.source === expected.source &&
+      rule.destination === expected.destination &&
+      rule.has?.some((h) => h.type === "header" && h.key === "x-garagem-videos-rewrite" && h.value === "1"),
+    ));
   }
 
-  // Garante que todas as regras em beforeFiles exigem host de vídeos (nunca afetam o site principal)
-  for (const rule of beforeFiles) {
-    assert.ok(
-      rule.has?.some(
-        (h) => h.type === "host" && VIDEOS_BEFORE_FILES_HOSTS.includes(h.value),
-      ),
-      `Regra beforeFiles sem filtro de host de vídeos: ${JSON.stringify(rule)}`,
-    );
-  }
+  const forged = await proxy(new NextRequest("https://www.suagaragem.net/login", {
+    headers: { "x-garagem-videos-rewrite": "1" },
+  }));
+  assert.equal(forged.status, 404);
 });
 
 test("hasTrustedVideosOrigin aceita somente origem do subdomínio sem afrouxar o admin", () => {

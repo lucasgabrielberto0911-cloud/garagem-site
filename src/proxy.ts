@@ -6,7 +6,6 @@ import {
   isInternalVideosPath,
   isReservedLocalVideosHost,
   isVideosAppHost,
-  isVideosBeforeFilesHost,
   resolveRequestHost,
   resolveVideosHostAction,
 } from "@/lib/videos-host";
@@ -42,7 +41,6 @@ function videosNotFoundResponse(isApi: boolean) {
 async function handleVideosHost(
   request: NextRequest,
   pathname: string,
-  host: string,
 ) {
   const action = resolveVideosHostAction(pathname);
 
@@ -50,15 +48,8 @@ async function handleVideosHost(
     return videosNotFoundResponse(action.isApi);
   }
 
-  // Usa request.url (mesma origem de initUrl no Next.js) para redirects e para o
-  // fallback de rewrite em hosts dinâmicos de runtime (fora de `beforeFiles`).
-  const buildInternalUrl = (destPathname: string, keepSearch = false) => {
-    const url = new URL(destPathname, request.url);
-    if (keepSearch && request.nextUrl.search) {
-      url.search = request.nextUrl.search;
-    }
-    return url;
-  };
+  const buildInternalUrl = (destPathname: string) =>
+    new URL(destPathname, request.url);
 
   if (action.requiresAuth) {
     const token = request.cookies.get(VIDEOS_SESSION_COOKIE)?.value;
@@ -111,13 +102,10 @@ async function handleVideosHost(
   }
 
   if (action.type === "rewrite") {
-    // Para hosts configurados em `beforeFiles` (`videos.suagaragem.net` e
-    // `videos.localhost`), deixa o Next.js aplicar o rewrite interno logo após
-    // o proxy. Isso evita o loopback HTTP do `next start --hostname 127.0.0.1`
-    // (onde NextURL normaliza 127.0.0.1 -> localhost e diverge de initUrl).
-    const response = isVideosBeforeFilesHost(host)
-      ? NextResponse.next()
-      : NextResponse.rewrite(buildInternalUrl(action.destination, true));
+    // O marcador só é emitido após validar host, rota e sessão.
+    const headers = new Headers(request.headers);
+    headers.set("x-garagem-videos-rewrite", "1");
+    const response = NextResponse.next({ request: { headers } });
     response.headers.set("X-Robots-Tag", "noindex, nofollow");
     return response;
   }
@@ -132,7 +120,12 @@ export async function proxy(request: NextRequest) {
   const host = resolveRequestHost(request.headers, request.url);
 
   if (isVideosAppHost(host)) {
-    return handleVideosHost(request, pathname, host);
+    return handleVideosHost(request, pathname);
+  }
+
+  // Impede que um cliente acione o rewrite interno no host principal.
+  if (request.headers.has("x-garagem-videos-rewrite")) {
+    return videosNotFoundResponse(pathname.startsWith("/api/"));
   }
 
   // Bloqueia `videos.localhost` quando não estiver habilitado em `VIDEOS_APP_HOSTS`,

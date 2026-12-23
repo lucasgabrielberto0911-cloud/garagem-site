@@ -45,7 +45,7 @@ export default defineConfig({
     env: {
       JWT_SECRET: "garagem-e2e-local-sem-acesso-externo", PURCHASE_EVALUATOR_ENABLED: "1", PURCHASE_FIPE_HISTORY_ENABLED: "0",
       NODE_OPTIONS: nodeRequireFlags,
-      VIDEOS_APP_HOSTS: "videos.localhost",
+      VIDEOS_APP_HOSTS: "videos.localhost,preview.example.test",
       GOOGLE_DRIVE_CLIENT_ID: "e2e-fake-client-id",
       GOOGLE_DRIVE_CLIENT_SECRET: "e2e-fake-client-secret",
       GOOGLE_DRIVE_REFRESH_TOKEN: "e2e-fake-refresh-token",

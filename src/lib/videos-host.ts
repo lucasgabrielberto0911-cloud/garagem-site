@@ -1,17 +1,6 @@
 export const DEFAULT_VIDEOS_APP_HOST = "videos.suagaragem.net";
 export const LOCAL_VIDEOS_APP_HOST = "videos.localhost";
 
-/**
- * Hosts cujo rewrite interno (`/`, `/login`, `/manifest.webmanifest`, ícones)
- * é executado em `beforeFiles` (`next.config.mjs`), após autenticação e bloqueio
- * em `src/proxy.ts`. Evita que o Next.js transforme `NextResponse.rewrite` em
- * proxy HTTP loopback quando o servidor faz bind em `127.0.0.1`/`0.0.0.0`/`::1`.
- */
-export const VIDEOS_BEFORE_FILES_HOSTS: readonly string[] = [
-  DEFAULT_VIDEOS_APP_HOST,
-  LOCAL_VIDEOS_APP_HOST,
-];
-
 export const VIDEOS_BEFORE_FILES_REWRITES: ReadonlyArray<{
   source: string;
   destination: string;
@@ -29,13 +18,6 @@ export const VIDEOS_BEFORE_FILES_REWRITES: ReadonlyArray<{
   { source: "/favicon.png", destination: "/videos-icons/icon-192.png" },
   { source: "/favicon.ico", destination: "/videos-icons/icon-192.png" },
 ];
-
-export function isVideosBeforeFilesHost(
-  hostHeader: string | null | undefined,
-): boolean {
-  const { hostname } = parseHostHeader(hostHeader);
-  return VIDEOS_BEFORE_FILES_HOSTS.includes(hostname);
-}
 
 /**
  * Host local reservado para testes de subdomínio (`videos.localhost`).
