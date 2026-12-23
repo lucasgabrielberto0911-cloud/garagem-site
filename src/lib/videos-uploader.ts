@@ -363,12 +363,14 @@ export class VideosUploadEngine {
     const readableQueue: QueueItemRecord[] = [];
     for (const item of pending) {
       const blob = this.files.get(item.id) ?? item.blob ?? null;
-      const ok = await isBlobReadable(blob);
+      const ok = await isBlobReadable(blob, item.tamanho);
       if (!ok) {
         const updated: QueueItemRecord = {
           ...item,
           status: "precisa_reselecionar",
-          erro: "Re-selecione este vídeo para continuar de onde parou.",
+          erro: item.compactado
+            ? "Cópia compactada indisponível. Re-selecione o original para reiniciar este vídeo."
+            : "Re-selecione este vídeo para continuar de onde parou.",
           retryInSec: null,
         };
         await this.persistItem(updated);
@@ -452,11 +454,13 @@ export class VideosUploadEngine {
     let item: QueueItemRecord = initial;
 
     let blob = this.files.get(itemId) ?? item.blob ?? null;
-    if (!blob || !(await isBlobReadable(blob))) {
+    if (!blob || !(await isBlobReadable(blob, item.tamanho))) {
       await this.persistItem({
         ...item,
         status: "precisa_reselecionar",
-        erro: "Re-selecione este vídeo para continuar de onde parou.",
+        erro: item.compactado
+          ? "Cópia compactada indisponível. Re-selecione o original para reiniciar este vídeo."
+          : "Re-selecione este vídeo para continuar de onde parou.",
         retryInSec: null,
       });
       return;

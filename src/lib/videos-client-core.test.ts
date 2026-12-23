@@ -221,6 +221,9 @@ test("fila persistente (MemoryQueueStorage) e matching por fingerprint preservam
   assert.equal(resumed.blob, reselectedSame);
   assert.ok(resumed.avisos.some((aviso) => aviso.includes("reiniciado")));
 
+  const legacy = await resumeReselectedItem({ ...compacted, blob: reselectedSame }, reselectedSame);
+  assert.equal(legacy.sessionUrl, null, "Blob incompatível salvo por versão anterior exige nova sessão");
+
   const unavailable = new IndexedDbQueueStorage();
   await unavailable.load();
   await unavailable.saveItem(resumed);

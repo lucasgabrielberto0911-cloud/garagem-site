@@ -214,7 +214,7 @@ export function VideosUploadClient({
             restoredItems.push(item);
             continue;
           }
-          const readable = await isBlobReadable(item.blob);
+          const readable = await isBlobReadable(item.blob, item.tamanho);
           if (readable && item.blob) {
             engine.attachBlob(item.id, item.blob);
             restoredItems.push({
@@ -227,7 +227,9 @@ export function VideosUploadClient({
             restoredItems.push({
               ...item,
               status: "precisa_reselecionar",
-              erro: "Re-selecione este vídeo para continuar de onde parou.",
+              erro: item.compactado
+                ? "Cópia compactada indisponível. Re-selecione o original para reiniciar este vídeo."
+                : "Re-selecione este vídeo para continuar de onde parou.",
               retryInSec: null,
             });
           }

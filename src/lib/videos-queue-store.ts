@@ -106,7 +106,7 @@ export async function resumeReselectedItem(
   item: QueueItemRecord,
   file: File,
 ): Promise<QueueItemRecord> {
-  const keepCompressed = item.compactado && await isBlobReadable(item.blob);
+  const keepCompressed = item.compactado && await isBlobReadable(item.blob, item.tamanho);
   const restart = item.compactado && !keepCompressed;
   return {
     ...item,
@@ -331,8 +331,11 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
 }
 
 /** Verifica se um Blob/File ainda pode ser lido (no iOS o handle pode expirar ao reabrir o PWA). */
-export async function isBlobReadable(blob: Blob | null | undefined): Promise<boolean> {
-  if (!blob || blob.size <= 0) return false;
+export async function isBlobReadable(
+  blob: Blob | null | undefined,
+  expectedSize?: number,
+): Promise<boolean> {
+  if (!blob || blob.size <= 0 || (expectedSize !== undefined && blob.size !== expectedSize)) return false;
   try {
     const buf = await blob.slice(0, Math.min(16, blob.size)).arrayBuffer();
     return buf.byteLength > 0;
