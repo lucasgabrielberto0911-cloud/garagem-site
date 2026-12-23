@@ -23,6 +23,7 @@ import {
   buildFileFingerprint,
   isBlobReadable,
   matchReselectedFiles,
+  resumeReselectedItem,
   type ActiveLoteRecord,
   type QueueItemRecord,
   type QueueItemStatus,
@@ -263,8 +264,6 @@ export function VideosUploadClient({
             snapshot.lote.descricao,
           );
         }
-      } catch {
-        // IndexedDB indisponível: segue em memória
       } finally {
         if (!cancelled) setHydrated(true);
       }
@@ -317,14 +316,13 @@ export function VideosUploadClient({
     const updatedMap = new Map<string, QueueItemRecord>();
 
     for (const { item, file } of matched) {
-      const resumed: QueueItemRecord = {
-        ...item,
-        blob: file,
-        status: item.sessionUrl ? "enviando" : "na_fila",
-        erro: null,
-        retryInSec: null,
-      };
-      engine?.attachBlob(item.id, file);
+      const resumed = await resumeReselectedItem(item, file);
+      if (item.compactado && !resumed.compactado) {
+        const inspected = await inspectVideoFile(file);
+        Object.assign(resumed, inspected, { avisos: [...resumed.avisos, ...inspected.avisos] });
+      }
+      if (resumed.blob) engine?.attachBlob(item.id, resumed.blob);
+      setLiveBytesMap((prev) => ({ ...prev, [item.id]: resumed.bytesConfirmados }));
       await storage?.saveItem(resumed);
       updatedMap.set(item.id, resumed);
     }

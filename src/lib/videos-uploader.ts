@@ -614,16 +614,7 @@ export class VideosUploadEngine {
         // 3. Envia pedaço adaptativo (múltiplo de 256 KiB, exceto último pedaço)
         const start = item.bytesConfirmados;
         if (start >= item.tamanho) {
-          item = {
-            ...item,
-            bytesConfirmados: item.tamanho,
-            status: "concluido",
-            erro: null,
-            retryInSec: null,
-          };
-          this.callbacks.onItemLiveBytes(item.id, item.tamanho);
-          await this.persistItem(item);
-          return;
+          throw new Error("Aguardando confirmação final do Google Drive.");
         }
 
         const endExclusive = Math.min(item.tamanho, start + this.chunkSize);
@@ -677,18 +668,22 @@ export class VideosUploadEngine {
             currentBytes: this.chunkSize,
             elapsedMs,
           });
-          const confirmed = result.rangeHeader
-            ? parseDriveRangeHeader(result.rangeHeader)
-            : endExclusive;
+          if (!result.rangeHeader) {
+            throw new Error("Google Drive não confirmou o offset; consultando sessão.");
+          }
+          const confirmed = parseDriveRangeHeader(result.rangeHeader);
           item = {
             ...item,
-            bytesConfirmados: Math.min(item.tamanho, Math.max(start, confirmed)),
+            bytesConfirmados: Math.min(item.tamanho, confirmed),
             status: "enviando",
             erro: null,
             retryInSec: null,
           };
           this.callbacks.onItemLiveBytes(item.id, item.bytesConfirmados);
           await this.persistItem(item);
+          if (confirmed >= item.tamanho || confirmed <= start) {
+            throw new Error("Aguardando confirmação do Google Drive.");
+          }
           attempt = 0;
           continue;
         }

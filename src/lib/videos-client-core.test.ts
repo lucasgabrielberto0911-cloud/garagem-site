@@ -21,6 +21,8 @@ import {
 } from "./videos-mp4-parser";
 import {
   MemoryQueueStorage,
+  IndexedDbQueueStorage,
+  resumeReselectedItem,
   buildFileFingerprint,
   matchReselectedFiles,
   type QueueItemRecord,
@@ -204,6 +206,28 @@ test("fila persistente (MemoryQueueStorage) e matching por fingerprint preservam
   assert.equal(matched[0]?.item.bytesConfirmados, 512);
   assert.equal(unmatched.length, 1);
   assert.equal(unmatched[0]?.name, "IMG_9002.MOV");
+  const compacted = {
+    ...item, compactado: true, tamanho: 256, nomeUpload: "compactado.mp4",
+    mimeType: "video/mp4", codec: "H.264", blob: null,
+  };
+  const resumed = await resumeReselectedItem(compacted, reselectedSame);
+  assert.equal(resumed.sessionUrl, null);
+  assert.equal(resumed.sessionCreatedAt, null);
+  assert.equal(resumed.bytesConfirmados, 0);
+  assert.equal(resumed.tamanho, originalFile.size);
+  assert.equal(resumed.mimeType, originalFile.type);
+  assert.equal(resumed.nomeUpload, originalFile.name);
+  assert.equal(resumed.compactado, false);
+  assert.equal(resumed.blob, reselectedSame);
+  assert.ok(resumed.avisos.some((aviso) => aviso.includes("reiniciado")));
+
+  const unavailable = new IndexedDbQueueStorage();
+  await unavailable.load();
+  await unavailable.saveItem(resumed);
+  assert.equal((await unavailable.load()).items[0]?.blob, reselectedSame);
+  await unavailable.deleteItem(resumed.id);
+  assert.equal((await unavailable.load()).items.length, 0);
+
 });
 
 test("parser MP4/MOV lê HEVC 4K no início e H.264 720p com moov no fim + aviso iOS", () => {
@@ -252,4 +276,63 @@ test("helpers do modo experimental de compactação preservam proporção 1080p 
   assert.deepEqual(computeTarget1080pDimensions(3840, 2160), { width: 1920, height: 1080 });
   assert.deepEqual(computeTarget1080pDimensions(2160, 3840), { width: 1080, height: 1920 });
   assert.deepEqual(computeTarget1080pDimensions(1280, 720), { width: 1280, height: 720 });
+});
+
+test("IndexedDB tenta abrir novamente e preserva blob em memória após abort por quota", async () => {
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  let opens = 0;
+  const attempted: Array<Blob | null | undefined> = [];
+  const db = {
+    transaction() {
+      const tx = {
+        error: new DOMException("Cota excedida", "QuotaExceededError"),
+        onabort: () => {},
+        oncomplete: () => {},
+        objectStore: () => ({
+          put(record: QueueItemRecord) {
+            attempted.push(record.blob);
+            // A falha acontece depois da operação, no commit.
+            queueMicrotask(() => tx.onabort());
+          },
+        }),
+      };
+      return tx;
+    },
+  };
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    value: {
+      open() {
+        const request = {
+          result: db,
+          error: new Error("Indisponível"),
+          onsuccess: () => {},
+          onerror: () => {},
+        };
+        opens += 1;
+        queueMicrotask(() => opens === 1 ? request.onerror() : request.onsuccess());
+        return request;
+      },
+    },
+  });
+  try {
+    const storage = new IndexedDbQueueStorage();
+    await storage.load();
+    const file = new File(["original"], "original.mov", { type: "video/quicktime" });
+    const item: QueueItemRecord = {
+      id: "quota", fingerprint: buildFileFingerprint(file), nome: file.name,
+      nomeUpload: file.name, tamanho: file.size, mimeType: file.type,
+      lastModified: file.lastModified, loteId: null, sessionUrl: null,
+      sessionCreatedAt: null, bytesConfirmados: 0, driveFileId: null,
+      status: "na_fila", erro: null, retryInSec: null, avisos: [],
+      compactado: false, blob: file,
+    };
+    await storage.saveItem(item);
+    assert.equal(opens, 2);
+    assert.deepEqual(attempted, [file, null]);
+    assert.equal((await storage.load()).items[0]?.blob, file);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor);
+    else Reflect.deleteProperty(globalThis, "indexedDB");
+  }
 });

@@ -101,6 +101,37 @@ export function matchReselectedFiles(
   return { matched, unmatched };
 }
 
+/** Restaura o original somente em uma sessão compatível com seus bytes. */
+export async function resumeReselectedItem(
+  item: QueueItemRecord,
+  file: File,
+): Promise<QueueItemRecord> {
+  const keepCompressed = item.compactado && await isBlobReadable(item.blob);
+  const restart = item.compactado && !keepCompressed;
+  return {
+    ...item,
+    ...(restart ? {
+      nomeUpload: file.name,
+      tamanho: file.size,
+      mimeType: file.type || "video/mp4",
+      compactado: false,
+      sessionUrl: null,
+      sessionCreatedAt: null,
+      bytesConfirmados: 0,
+      driveFileId: null,
+      codec: undefined,
+      largura: undefined,
+      altura: undefined,
+      duracao: undefined,
+      avisos: ["Cópia compactada indisponível; envio reiniciado para este arquivo."],
+    } : {}),
+    blob: keepCompressed ? item.blob : file,
+    status: !restart && item.sessionUrl ? "enviando" : "na_fila",
+    erro: null,
+    retryInSec: null,
+  };
+}
+
 /** Implementação em memória para testes unitários determinísticos. */
 export class MemoryQueueStorage implements QueueStorageAdapter {
   private lote: ActiveLoteRecord | null = null;
@@ -157,6 +188,7 @@ function openQueueDb(): Promise<IDBDatabase> {
       }
     };
     request.onsuccess = () => resolve(request.result);
+    request.onblocked = () => reject(new Error("IndexedDB bloqueado."));
     request.onerror = () =>
       reject(request.error ?? new Error("Erro ao abrir IndexedDB."));
   });
@@ -170,73 +202,131 @@ function idbReq<T>(request: IDBRequest<T>): Promise<T> {
   });
 }
 
-/**
- * Persistência real em IndexedDB. Tenta gravar o Blob/File junto do registro
- * para retomar sem re-seleção; se o Safari/iOS recusar gravar o Blob, grava
- * os metadados (fingerprint + sessionUrl + bytesConfirmados) sem perder estado.
- */
+/** Aguarda o commit, inclusive quando a requisição já teve sucesso. */
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Transação IndexedDB abortada."));
+  });
+}
+
+async function writeTransaction(
+  db: IDBDatabase,
+  stores: string | string[],
+  write: (tx: IDBTransaction) => void,
+): Promise<void> {
+  const tx = db.transaction(stores, "readwrite");
+  const done = transactionDone(tx);
+  try {
+    write(tx);
+  } catch (error) {
+    tx.abort();
+    await done.catch(() => undefined);
+    throw error;
+  }
+  await done;
+}
+
+/** Espelha a fila em memória e tenta persistir as alterações no IndexedDB. */
 export class IndexedDbQueueStorage implements QueueStorageAdapter {
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private memory = new MemoryQueueStorage();
+  private loaded = false;
+  private pending = new Map<string, (db: IDBDatabase) => Promise<void>>();
+  private writes = Promise.resolve();
 
   private getDb(): Promise<IDBDatabase> {
     if (!this.dbPromise) {
-      this.dbPromise = openQueueDb();
+      this.dbPromise = openQueueDb().catch((error) => {
+        this.dbPromise = null;
+        throw error;
+      });
     }
     return this.dbPromise;
   }
 
   async load(): Promise<QueueSnapshot> {
-    const db = await this.getDb();
-    const tx = db.transaction([STORE_META, STORE_ITEMS], "readonly");
-    const [lote, items] = await Promise.all([
-      idbReq<ActiveLoteRecord | undefined>(
-        tx.objectStore(STORE_META).get(ACTIVE_LOTE_KEY),
-      ),
-      idbReq<QueueItemRecord[]>(tx.objectStore(STORE_ITEMS).getAll()),
-    ]);
-    return {
-      lote: lote ?? null,
-      items: Array.isArray(items) ? items : [],
-    };
+    await this.writes;
+    if (!this.loaded) {
+      try {
+        const db = await this.getDb();
+        const tx = db.transaction([STORE_META, STORE_ITEMS], "readonly");
+        const [lote, items] = await Promise.all([
+          idbReq<ActiveLoteRecord | undefined>(tx.objectStore(STORE_META).get(ACTIVE_LOTE_KEY)),
+          idbReq<QueueItemRecord[]>(tx.objectStore(STORE_ITEMS).getAll()),
+          transactionDone(tx),
+        ]);
+        await this.memory.saveLote(lote ?? null);
+        for (const item of items) await this.memory.saveItem(item);
+      } catch {
+        // Navegação privada ou armazenamento indisponível: fila em memória.
+      }
+      this.loaded = true;
+    }
+    return this.memory.load();
+  }
+
+  private persist(key: string, operation: (db: IDBDatabase) => Promise<void>): Promise<void> {
+    this.loaded = true;
+    if (key === "clear") this.pending.clear();
+    this.pending.set(key, operation);
+    this.writes = this.writes.then(async () => {
+      try {
+        const db = await this.getDb();
+        for (const [pendingKey, write] of this.pending) {
+          await write(db);
+          if (this.pending.get(pendingKey) === write) this.pending.delete(pendingKey);
+        }
+      } catch {
+        // Mantém alterações pendentes para tentar novamente na próxima gravação.
+      }
+    });
+    return this.writes;
   }
 
   async saveLote(lote: ActiveLoteRecord | null): Promise<void> {
-    const db = await this.getDb();
-    const tx = db.transaction(STORE_META, "readwrite");
-    const store = tx.objectStore(STORE_META);
-    if (lote) {
-      await idbReq(store.put(lote, ACTIVE_LOTE_KEY));
-    } else {
-      await idbReq(store.delete(ACTIVE_LOTE_KEY));
-    }
+    await this.memory.saveLote(lote);
+    await this.persist("lote", async (db) => {
+      await writeTransaction(db, STORE_META, (tx) => {
+        const store = tx.objectStore(STORE_META);
+        if (lote) store.put(lote, ACTIVE_LOTE_KEY);
+        else store.delete(ACTIVE_LOTE_KEY);
+      });
+    });
   }
 
   async saveItem(item: QueueItemRecord): Promise<void> {
-    const db = await this.getDb();
-    try {
-      const tx = db.transaction(STORE_ITEMS, "readwrite");
-      await idbReq(tx.objectStore(STORE_ITEMS).put(item));
-    } catch {
-      // Fallback para Safari/iOS quando o Blob excede cota ou handle expira.
-      const withoutBlob: QueueItemRecord = { ...item, blob: null };
-      const tx = db.transaction(STORE_ITEMS, "readwrite");
-      await idbReq(tx.objectStore(STORE_ITEMS).put(withoutBlob));
-    }
+    await this.memory.saveItem(item);
+    await this.persist(`item:${item.id}`, async (db) => {
+      const put = (record: QueueItemRecord) =>
+        writeTransaction(db, STORE_ITEMS, (tx) => {
+          tx.objectStore(STORE_ITEMS).put(record);
+        });
+      try {
+        await put(item);
+      } catch {
+        await put({ ...item, blob: null });
+      }
+    });
   }
 
   async deleteItem(id: string): Promise<void> {
-    const db = await this.getDb();
-    const tx = db.transaction(STORE_ITEMS, "readwrite");
-    await idbReq(tx.objectStore(STORE_ITEMS).delete(id));
+    await this.memory.deleteItem(id);
+    await this.persist(`item:${id}`, async (db) => {
+      await writeTransaction(db, STORE_ITEMS, (tx) => {
+        tx.objectStore(STORE_ITEMS).delete(id);
+      });
+    });
   }
 
   async clearAll(): Promise<void> {
-    const db = await this.getDb();
-    const tx = db.transaction([STORE_META, STORE_ITEMS], "readwrite");
-    await Promise.all([
-      idbReq(tx.objectStore(STORE_META).clear()),
-      idbReq(tx.objectStore(STORE_ITEMS).clear()),
-    ]);
+    await this.memory.clearAll();
+    await this.persist("clear", async (db) => {
+      await writeTransaction(db, [STORE_META, STORE_ITEMS], (tx) => {
+        tx.objectStore(STORE_META).clear();
+        tx.objectStore(STORE_ITEMS).clear();
+      });
+    });
   }
 }
 

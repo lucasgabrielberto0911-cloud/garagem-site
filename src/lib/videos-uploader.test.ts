@@ -61,11 +61,18 @@ test("VideosUploadEngine envia em pedaços, recupera de 503 com probe 308 sem re
   let injected503 = false;
   let injected410 = false;
   let probeCalls = 0;
+  let missingRange = false;
+  let finalProbe = false;
+  const partial = INITIAL_CHUNK_BYTES / 2;
 
   const transport: ChunkUploadTransport = {
     async probe(sessionUrl) {
       probeCalls += 1;
       const confirmed = confirmedBySession.get(sessionUrl) ?? 0;
+      if (confirmed === totalBytes) {
+        finalProbe = true;
+        return { status: 201, rangeHeader: null, responseText: '{"id":"drive_final"}' };
+      }
       return {
         status: 308,
         rangeHeader: confirmed > 0 ? `bytes=0-${confirmed - 1}` : null,
@@ -89,6 +96,11 @@ test("VideosUploadEngine envia em pedaços, recupera de 503 com probe 308 sem re
       startsBySession.set(sessionUrl, starts);
 
       onProgress(end - start + 1);
+      if (!missingRange && sessionUrl.endsWith("sess_1")) {
+        missingRange = true;
+        confirmedBySession.set(sessionUrl, partial);
+        return { status: 308, rangeHeader: null, responseText: "" };
+      }
       const nextConfirmed = end + 1;
       confirmedBySession.set(sessionUrl, nextConfirmed);
 
@@ -98,6 +110,9 @@ test("VideosUploadEngine envia em pedaços, recupera de 503 com probe 308 sem re
           rangeHeader: `bytes=0-${nextConfirmed - 1}`,
           responseText: "",
         };
+      }
+      if (sessionUrl.endsWith("sess_1")) {
+        return { status: 308, rangeHeader: `bytes=0-${total - 1}`, responseText: "" };
       }
       return {
         status: 200,
@@ -185,10 +200,11 @@ test("VideosUploadEngine envia em pedaços, recupera de 503 com probe 308 sem re
     assert.equal(sessionCounter, 3, "Sessão 1 + Sessão 2 (expirada 410) + Sessão 3 (recriada)");
 
     // Sessão 1 nunca voltou para o byte 0 depois do 503
-    assert.deepEqual(startsBySession.get("https://upload.unit.invalid/sess_1"), [
-      0,
-      INITIAL_CHUNK_BYTES,
-    ]);
+    const starts = startsBySession.get("https://upload.unit.invalid/sess_1") ?? [];
+    assert.deepEqual(starts.slice(0, 2), [0, partial]);
+    assert.equal(starts.filter((offset) => offset === 0).length, 1);
+    assert.equal(missingRange, true);
+    assert.equal(finalProbe, true, "308 final exige confirmação 200/201");
 
     // Item 2 recebeu aviso de sessão expirada
     const finalItem2 = latestItems.get("i2");
