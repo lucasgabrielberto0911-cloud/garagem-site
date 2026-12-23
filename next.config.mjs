@@ -71,6 +71,12 @@ const nextConfig = {
       "./node_modules/sharp/**",
       "./node_modules/heic-convert/**",
     ],
+    "/api/videos/**": [
+      "./node_modules/sharp/**",
+      "./node_modules/heic-convert/**",
+      "./node_modules/heic-decode/**",
+      "./node_modules/libheif-js/**",
+    ],
   },
   async headers() {
     const security = [
@@ -142,7 +148,24 @@ const nextConfig = {
         source: "/atalho/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      {
+        source: "/videos-app",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/videos-app/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/api/videos/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       { source: "/sw.js", headers: sw },
+      { source: "/videos-sw.js", headers: sw },
+      { source: "/videos-icons/:path*", headers: immutable },
       {
         source: "/manifest.webmanifest",
         headers: [

@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 export function DeferredPwa() {
   const [slot, setSlot] = useState<ReactNode>(null);
   useEffect(() => {
+    if (document.querySelector("[data-videos-app]")) return;
     let cancelled = false;
     let idle = 0;
     let timer = 0;
