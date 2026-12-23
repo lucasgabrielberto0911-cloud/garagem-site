@@ -42,6 +42,7 @@ test("home mantém depoimentos, FAQ e região sem selo Google", async ({ page })
   const schemas = await page.locator('script[type="application/ld+json"]').evaluateAll(scripts =>
     scripts.map(script => JSON.parse(script.textContent || "{}")),
   );
+  expect(schemas.filter(schema => schema["@type"] === "AutoDealer")).toHaveLength(1);
   expect(schemas.find(schema => schema["@type"] === "AutoDealer" && schema.review?.length > 0)?.sameAs).toContain("https://maps.google.com/?cid=1234567890");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

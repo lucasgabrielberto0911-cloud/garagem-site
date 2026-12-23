@@ -184,7 +184,7 @@ test("Auditoria Site #02, #03, #04 e Fluxo #12, #15: erro de banco na Home, cach
     true,
   );
 
-  const layoutSrc = readSrc("app/(site)/layout.tsx");
+  const layoutSrc = readSrc("components/site/SiteShell.tsx");
   const mainSlice = layoutSrc.slice(layoutSrc.indexOf("<main"), layoutSrc.indexOf("</main>"));
   assert.ok(mainSlice.indexOf("{children}") < mainSlice.indexOf("<CookieConsent />"));
 });
