@@ -20,9 +20,11 @@ import {
 } from "@/lib/vehicle-specs";
 import { VehicleKeyFacts } from "@/components/site/VehicleKeyFacts";
 import {
+  adaptVehicleConditionsForCategory,
   publicStoreInspectionText,
   DEFAULT_VEHICLE_CONDITIONS,
   isPlaceholderCopy,
+  neutralizeVehicleCopy,
   publishedConditionItems,
   type VehicleConditionsContent,
 } from "@/lib/vehicle-conditions";
@@ -111,6 +113,7 @@ export function VehicleMobileSummary({
   hasManual,
   hasVideo,
   specAnchor = false,
+  isMoto = false,
 }: {
   title: string;
   version?: string | null;
@@ -129,37 +132,51 @@ export function VehicleMobileSummary({
   hasVideo?: boolean | null;
   /** Quando a ficha técnica não existe, a âncora aponta para estes fatos. */
   specAnchor?: boolean;
+  isMoto?: boolean;
 }) {
   const dossierChips = sold
     ? []
     : publicDossierChips({ hasSpareKey, hasManual, hasVideo });
+  const cleanVersion = version?.trim() ?? "";
+  const h1Title =
+    cleanVersion &&
+    !title.toLocaleLowerCase("pt-BR").includes(cleanVersion.toLocaleLowerCase("pt-BR"))
+      ? `${title} ${cleanVersion}`
+      : title;
+  const kmValue = facts.find((fact) => fact.label === "KM")?.value;
+  const topKmLabel = kmValue
+    ? (/\bkm\b/i.test(kmValue) ? kmValue : `${kmValue} km`)
+    : null;
   return (
     <div className="ficha-mobile-sheet px-4 pb-3 pt-3 sm:px-6">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-snug tracking-tight text-cream">
-          {title}
-        </h1>
+      <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-[1.15] tracking-tight text-cream min-[360px]:text-[1.375rem] sm:text-[1.5rem]">
+        {h1Title}
         {yearLabel ? (
-          <span className="inline-flex shrink-0 items-center border border-white/20 bg-ink px-2 py-0.5 font-display text-sm font-semibold tabular-nums text-cream whitespace-nowrap">
+          <span className="ml-2 inline-flex items-center align-middle border border-white/20 bg-ink px-2 py-0.5 font-display text-sm font-semibold leading-none tabular-nums text-cream whitespace-nowrap">
             {yearLabel}
           </span>
         ) : null}
-      </div>
-      {version ? (
-        <p className="mt-1 break-normal whitespace-normal text-sm leading-relaxed text-muted">{version}</p>
-      ) : null}
+      </h1>
       <p
         data-ficha-price=""
-        className="mt-1.5 font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-brand-light"
+        className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-brand-light"
       >
         {sold ? (
           <span className="text-base text-cream/80">Já vendido</span>
         ) : (
           <span className="ficha-price">{formatCurrencyBRL(price)}</span>
         )}
+        {topKmLabel ? (
+          <span
+            data-ficha-top-km=""
+            className="font-display text-sm font-semibold leading-none tracking-normal tabular-nums text-cream/85 lg:hidden"
+          >
+            {topKmLabel}
+          </span>
+        ) : null}
       </p>
       {/* Logo abaixo do preço: é o que ainda cabe na primeira tela em celular baixo. */}
-      {!sold ? <VehicleTrustNotes warranty={warranty} compact className="mt-2.5" /> : null}
+      {!sold ? <VehicleTrustNotes warranty={warranty} compact isMoto={isMoto} className="mt-2.5" /> : null}
       <VehicleMobileKeyFacts
         facts={facts}
         color={color}
@@ -234,6 +251,7 @@ export function VehicleMobileBlocks({
   verified = [],
   verifiedHeading,
   warranty,
+  isMoto = false,
   hours,
 }: {
   fullLabel: string;
@@ -258,6 +276,7 @@ export function VehicleMobileBlocks({
   verified?: PublicVerifiedItem[];
   verifiedHeading?: string;
   warranty?: string | null;
+  isMoto?: boolean;
   /** Horário do painel (getPublicSite), igual ao rodapé. Não há endereço de loja. */
   hours: string;
   quickActions?: {
@@ -277,12 +296,18 @@ export function VehicleMobileBlocks({
 }) {
   const extraSpecs = sheetSpecs(specs);
   const inspectionNote = publicInspectionNote(inspection);
-  const conditionItems = publishedConditionItems(conditions.items);
+  const effectiveConditions = adaptVehicleConditionsForCategory(conditions, {
+    isMoto,
+  });
+  const normalizedWarranty = warranty?.trim()
+    ? neutralizeVehicleCopy(warranty.trim(), { isMoto })
+    : null;
+  const conditionItems = publishedConditionItems(effectiveConditions.items);
   const vistoria = conditionItems.find(
     (item) => item.label.toLocaleLowerCase("pt-BR") === "vistoria da loja",
   );
   const otherConditions = conditionItems.filter((item) => item !== vistoria);
-  const introText = conditions.intro.trim();
+  const introText = effectiveConditions.intro.trim();
   // O texto padrão repete a garantia/itens abaixo; introdução personalizada fica.
   const intro =
     isPlaceholderCopy(introText) ||
@@ -359,7 +384,7 @@ export function VehicleMobileBlocks({
 
       {verified.length > 0 ? (
         <DossierBlock
-          title={verifiedHeading ?? "Verificado neste carro"}
+          title={verifiedHeading ?? (isMoto ? "Verificado nesta moto" : "Verificado neste carro")}
           divider={hasSteps ? "none" : "top"}
         >
           <VehicleVerifiedList items={verified} alt={fullLabel} showVideoHint={!sold} />
@@ -411,7 +436,7 @@ export function VehicleMobileBlocks({
             ) : null}
             <p className="mt-1.5">{publicStoreInspectionText(vistoria?.text)}</p>
             {intro || otherConditions.length > 0 ? (
-              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{conditions.title}</h3>
+              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{effectiveConditions.title}</h3>
             ) : null}
             {intro ? <p className="mt-1.5">{intro}</p> : null}
             {otherConditions.length > 0 ? (
@@ -422,8 +447,8 @@ export function VehicleMobileBlocks({
                       {item.label}
                     </p>
                     <p className="mt-1 text-cream/85">
-                      {item.label.toLocaleLowerCase("pt-BR") === "garantia" && warranty
-                        ? warranty
+                      {item.label.toLocaleLowerCase("pt-BR") === "garantia" && normalizedWarranty
+                        ? normalizedWarranty
                         : item.text}
                     </p>
                   </li>

@@ -1,6 +1,8 @@
 import { IconClipboardCheck, IconFileText, IconShieldCheck } from "@/components/site/icons";
 import {
+  adaptVehicleConditionsForCategory,
   isPlaceholderCopy,
+  neutralizeVehicleCopy,
   publicStoreInspectionText,
   publishedConditionItems,
   type ConditionItem,
@@ -26,22 +28,26 @@ function conditionText(item: ConditionItem, warranty: string | null) {
 export function VehicleConditions({
   vehicleWarranty,
   conditions,
+  isMoto = false,
 }: {
   vehicleWarranty?: string | null;
   conditions: VehicleConditionsContent;
+  isMoto?: boolean;
 }) {
-  const warranty = vehicleWarranty?.trim() || null;
-  const items = publishedConditionItems(conditions.items);
-  const intro = isPlaceholderCopy(conditions.intro) ? "" : conditions.intro.trim();
+  const warrantyRaw = vehicleWarranty?.trim() || null;
+  const warranty = warrantyRaw ? neutralizeVehicleCopy(warrantyRaw, { isMoto }) : null;
+  const effectiveConditions = adaptVehicleConditionsForCategory(conditions, { isMoto });
+  const items = publishedConditionItems(effectiveConditions.items);
+  const intro = isPlaceholderCopy(effectiveConditions.intro) ? "" : effectiveConditions.intro.trim();
   if (items.length === 0 && !intro) return null;
 
   return (
     <section
-      aria-label={conditions.title}
+      aria-label={effectiveConditions.title}
       className="hidden border-t border-white/[0.12] pt-5 lg:mt-6 lg:block"
     >
       <h2 className="font-display text-lg font-bold tracking-tight text-cream">
-        {conditions.title}
+        {effectiveConditions.title}
       </h2>
       {items.length > 0 ? (
         <ul className="mt-3 space-y-2">

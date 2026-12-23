@@ -143,6 +143,12 @@ export default async function VehicleDetailPage({
   const isMoto = vehicle.category === "moto";
   const display = formatVehicleDisplay(vehicle);
   const title = display.title;
+  const fullVersion = collapseWhitespace(vehicle.version ?? "");
+  const h1Title =
+    fullVersion &&
+    !title.toLocaleLowerCase("pt-BR").includes(fullVersion.toLocaleLowerCase("pt-BR"))
+      ? `${title} ${fullVersion}`
+      : title;
   const fullLabel = display.fullLabel;
   const galleryAlt = [display.fullLabel, display.color].filter(Boolean).join(" · ") + " em Linhares/ES";
   const landingLinks = stockLandingLinks([vehicle]);
@@ -247,6 +253,10 @@ export default async function VehicleDetailPage({
   const keyFacts = vehicleKeyFacts(specs);
   const keyColor = vehicleColorFact(specs);
   const yearBadge = formatVehicleYearRange(vehicle.year, vehicle.yearModel);
+  const kmFact = keyFacts.find((fact) => fact.label === "KM")?.value;
+  const topKmLabel = kmFact
+    ? (/\bkm\b/i.test(kmFact) ? kmFact : `${kmFact} km`)
+    : null;
 
   const hasAboutText =
     !!description && visibleDescriptionSegments(description, vehicle, specs).length > 0;
@@ -519,37 +529,51 @@ export default async function VehicleDetailPage({
                 ) : null}
               </div>
               <div data-ficha-title-block="">
-                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 lg:gap-x-3">
-                  <h1 className="break-normal whitespace-normal font-display text-[1.125rem] font-bold leading-tight tracking-tight text-cream sm:text-[1.25rem] lg:text-[1.75rem] lg:leading-tight">
-                    {title}
-                  </h1>
+                <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-[1.15] tracking-tight text-cream min-[360px]:text-[1.375rem] sm:text-[1.5rem] lg:text-[1.75rem] lg:leading-tight">
+                  {h1Title}
                   {yearBadge !== SPEC_EMPTY ? (
-                    <span className="inline-flex shrink-0 items-center border border-white/25 bg-ink px-2 py-0 font-display text-sm font-semibold leading-tight tabular-nums text-cream whitespace-nowrap sm:py-0.5 lg:bg-asphalt/80 lg:px-2.5">
+                    <span className="ml-2 inline-flex items-center align-middle border border-white/25 bg-ink px-2 py-0.5 font-display text-sm font-semibold leading-none tabular-nums text-cream whitespace-nowrap lg:bg-asphalt/80 lg:px-2.5">
                       {yearBadge}
                     </span>
                   ) : null}
-                </div>
-                {vehicle.version?.trim() ? (
-                  <p className="mt-0 break-normal whitespace-normal text-sm leading-tight text-muted sm:mt-0.5 lg:mt-1 lg:text-[15px] lg:leading-snug">{collapseWhitespace(vehicle.version ?? "")}</p>
-                ) : null}
+                </h1>
               </div>
 
               {awaitingDelivery ? (
-                <div data-ficha-price="" className="-mt-0.5 lg:hidden">
+                <div
+                  data-ficha-price=""
+                  className="-mt-0.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 lg:hidden"
+                >
                   <span className="inline-flex rounded-full bg-brand/15 px-2.5 py-0.5 font-display text-xs font-semibold uppercase tracking-wide text-brand-light">
                     {AWAITING_DELIVERY_LABEL}
                   </span>
+                  {topKmLabel ? (
+                    <span
+                      data-ficha-top-km=""
+                      className="font-display text-sm font-semibold leading-none tracking-normal tabular-nums text-cream/85 lg:hidden"
+                    >
+                      {topKmLabel}
+                    </span>
+                  ) : null}
                 </div>
               ) : (
                 <p
                   data-ficha-price=""
-                  className="-mt-1 font-display text-[1.5rem] font-bold leading-none tracking-tight tabular-nums text-brand-light sm:text-[1.75rem] lg:mt-0 lg:text-[2.25rem]"
+                  className="-mt-0.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 font-display text-[1.5rem] font-bold leading-none tracking-tight tabular-nums text-brand-light sm:text-[1.75rem] lg:mt-0 lg:block lg:text-[2.25rem]"
                 >
                   {sold ? (
                     <span className="text-base text-cream/80">Já vendido</span>
                   ) : (
                     <span className="ficha-price">{formatCurrencyBRL(vehicle.price)}</span>
                   )}
+                  {topKmLabel ? (
+                    <span
+                      data-ficha-top-km=""
+                      className="font-display text-sm font-semibold leading-none tracking-normal tabular-nums text-cream/85 lg:hidden"
+                    >
+                      {topKmLabel}
+                    </span>
+                  ) : null}
                 </p>
               )}
 
@@ -712,7 +736,7 @@ export default async function VehicleDetailPage({
                   </div>
 
                   {/* No celular o CSS sobe este bloco para logo abaixo do preço (sem Linhares/ES). */}
-                  <VehicleTrustNotes warranty={vehicle.warranty} />
+                  <VehicleTrustNotes warranty={vehicle.warranty} isMoto={isMoto} />
                 </>
               )}
 
@@ -754,6 +778,7 @@ export default async function VehicleDetailPage({
                 <VehicleConditions
                   vehicleWarranty={vehicle.warranty}
                   conditions={conditions}
+                  isMoto={isMoto}
                 />
                 {/* Fecha a coluna: o botão do card já saiu da tela quando a pessoa chega aqui. */}
                 <div data-ficha-second-cta="" className="mt-6 border-t border-white/[0.12] pt-5">
@@ -825,6 +850,7 @@ export default async function VehicleDetailPage({
           }
           verified={verified}
           warranty={vehicle.warranty}
+          isMoto={isMoto}
           verifiedHeading={verifiedHeading(isMoto)}
           quickActions={
             soldOrAwaiting

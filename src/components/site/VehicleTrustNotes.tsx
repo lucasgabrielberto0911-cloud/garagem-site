@@ -12,14 +12,16 @@ export function VehicleTrustNotes({
   className = "",
   warranty,
   compact = false,
+  isMoto = false,
 }: {
   className?: string;
   warranty?: string | null;
   compact?: boolean;
+  isMoto?: boolean;
 }) {
   const notes = [
     { Icon: IconClipboardCheck, label: "Vistoriado pela Garagem", badge: true },
-    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty), badge: false },
+    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty, { isMoto }), badge: false },
     { Icon: IconHandshake, label: "Financiamos em até 60x", badge: false },
     ...(compact ? [] : [{ Icon: IconMapPin, label: "Linhares/ES", badge: false }]),
   ];

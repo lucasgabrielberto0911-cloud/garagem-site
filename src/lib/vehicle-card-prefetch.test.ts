@@ -73,7 +73,7 @@ function collectElements(
 
 test("shouldPrefetchCardLink libera apenas os índices da 1ª dobra (0..priorityCount-1)", () => {
   assert.equal(HOME_PRIORITY_COUNT, 4);
-  assert.equal(STOCK_PRIORITY_COUNT, 6);
+  assert.equal(STOCK_PRIORITY_COUNT, 4);
 
   for (let i = 0; i < HOME_PRIORITY_COUNT; i++) {
     assert.equal(shouldPrefetchCardLink(i, HOME_PRIORITY_COUNT), true);

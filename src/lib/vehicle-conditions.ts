@@ -49,10 +49,51 @@ export const STORE_WARRANTY = {
     "Todo seminovo passa por checagem na loja antes do anúncio. A loja oferece garantia comercial de 3 meses para motor e câmbio. Desgaste natural, mau uso e itens de manutenção (pneus, pastilhas, filtros) ficam de fora. Detalhes do seu caso: WhatsApp.",
 } as const;
 
+/**
+ * Neutraliza referências a "carros" para "veículos" (texto válido para carros e motos).
+ * Quando `isMoto` é true, também neutraliza formas singulares ("deste carro", "o carro", etc.).
+ */
+export function neutralizeVehicleCopy(
+  value: string,
+  options?: { isMoto?: boolean },
+): string {
+  if (!value) return value;
+  let result = value.replace(/\b([Cc])arros\b/g, (_, first: string) =>
+    first === "C" ? "Veículos" : "veículos",
+  );
+  if (options?.isMoto) {
+    result = result.replace(
+      /\b([Dd]este|[Dd]esse|[Nn]este|[Nn]esse|[Dd]o|[Nn]o|[Aa]o|[Pp]elo|[Cc]ada|[Uu]m|[Oo])\s+carro\b/g,
+      "$1 veículo",
+    );
+  }
+  return result;
+}
+
 /** Linha de garantia da ficha: a do veículo, quando cadastrada, ou a padrão da loja. */
-export function vehicleWarrantyNote(warranty: string | null | undefined) {
+export function vehicleWarrantyNote(
+  warranty: string | null | undefined,
+  options?: { isMoto?: boolean },
+) {
   const own = warranty?.trim();
-  return own ? `Garantia deste veículo: ${own}` : STORE_WARRANTY.title;
+  return own
+    ? `Garantia deste veículo: ${neutralizeVehicleCopy(own, options)}`
+    : STORE_WARRANTY.title;
+}
+
+/** Adapta condições/garantia do painel para texto neutro válido em carros e motos. */
+export function adaptVehicleConditionsForCategory(
+  content: VehicleConditionsContent,
+  options?: { isMoto?: boolean },
+): VehicleConditionsContent {
+  return {
+    title: neutralizeVehicleCopy(content.title, options),
+    intro: neutralizeVehicleCopy(content.intro, options),
+    items: content.items.map((item) => ({
+      ...item,
+      text: neutralizeVehicleCopy(item.text, options),
+    })),
+  };
 }
 
 /** Parágrafo antigo que amarrava a garantia a uma “revisão completa”. */
