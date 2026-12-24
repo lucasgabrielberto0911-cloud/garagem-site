@@ -1,11 +1,9 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { FavoriteButton } from "@/components/site/FavoriteButton";
 import { ShareVehicle } from "@/components/site/ShareVehicle";
 import { VehicleFeatures } from "@/components/site/VehicleFeatures";
 import { VehicleInspectionBadge } from "@/components/site/VehicleInspectionBadge";
 import { VehicleDescription, visibleDescriptionSegments } from "@/components/site/VehicleDescription";
-import { VehicleQuickActions } from "@/components/site/VehicleQuickActions";
 import { VehicleSeals } from "@/components/site/VehicleSeals";
 import { VehicleTrustNotes } from "@/components/site/VehicleTrustNotes";
 import { IconMapPin } from "@/components/site/icons";
@@ -28,7 +26,6 @@ import {
   publishedConditionItems,
   type VehicleConditionsContent,
 } from "@/lib/vehicle-conditions";
-import { whatsappContentFromVehicle } from "@/lib/site";
 import { VehicleVerifiedList } from "@/components/site/VehicleVerifiedInfo";
 import type { PublicVerifiedItem } from "@/lib/vehicle-verified";
 import { publicDossierChips } from "@/lib/vehicle-dossier";
@@ -221,7 +218,6 @@ export function VehicleMobileBlocks({
   path,
   sold,
   catalog = false,
-  status,
   price,
   yearModel,
   make,
@@ -234,7 +230,6 @@ export function VehicleMobileBlocks({
   inspection,
   conditions,
   listedLine,
-  quickActions,
   verified = [],
   verifiedHeading,
   warranty,
@@ -246,7 +241,6 @@ export function VehicleMobileBlocks({
   sold: boolean;
   /** `true` só para disponível do estoque próprio (Meta). */
   catalog?: boolean;
-  status?: string;
   price: number;
   yearModel: number;
   make: string;
@@ -266,20 +260,6 @@ export function VehicleMobileBlocks({
   electric?: boolean;
   /** Horário do painel (getPublicSite), igual ao rodapé. Não há endereço de loja. */
   hours: string;
-  quickActions?: {
-    contentPath: string;
-    video: string;
-    finance: string;
-    trade: string;
-    visit?: string;
-    hasVideo?: boolean;
-    stateOfVehicle?: string;
-    exteriorColor?: string;
-    transmission?: string;
-    bodyStyle?: string;
-    fuelType?: string;
-    postalCode?: string;
-  };
 }) {
   const extraSpecs = sheetSpecs(specs);
   const inspectionNote = publicInspectionNote(inspection);
@@ -304,9 +284,6 @@ export function VehicleMobileBlocks({
   const hasAbout =
     !!description &&
     visibleDescriptionSegments(description, summaryFacts, specs).length > 0;
-  const hasSteps = !sold && !!quickActions;
-  const hasBaseBeforeDetails =
-    verified.length > 0 || hasAbout || accessories.length > 0;
 
   return (
     <div className="mt-2 pb-6 lg:hidden">
@@ -336,43 +313,10 @@ export function VehicleMobileBlocks({
         </DossierBlock>
       ) : null}
 
-      {hasSteps ? (
-        <DossierBlock title="Próximos passos" id="proximos-passos" surface="alt">
-          <div>
-            <VehicleQuickActions
-              contentId={vehicleId}
-              contentSlug={whatsappContentFromVehicle({ id: vehicleId, path })}
-              contentPath={quickActions.contentPath}
-              contentName={fullLabel}
-              value={price}
-              make={make}
-              model={model}
-              year={yearModel}
-              stateOfVehicle={quickActions.stateOfVehicle}
-              exteriorColor={quickActions.exteriorColor}
-              transmission={quickActions.transmission}
-              bodyStyle={quickActions.bodyStyle}
-              fuelType={quickActions.fuelType}
-              postalCode={quickActions.postalCode}
-              catalog={catalog}
-              status={status}
-              sold={sold}
-              video={quickActions.video}
-              finance={quickActions.finance}
-              trade={quickActions.trade}
-              visit={quickActions.visit}
-              hasVideo={quickActions.hasVideo}
-              variant="secondary"
-              className="grid"
-            />
-          </div>
-        </DossierBlock>
-      ) : null}
-
       {verified.length > 0 ? (
         <DossierBlock
           title={verifiedHeading ?? "Verificado neste carro"}
-          divider={hasSteps ? "none" : "top"}
+          divider="top"
         >
           <VehicleVerifiedList items={verified} alt={fullLabel} showVideoHint={!sold} />
         </DossierBlock>
@@ -382,7 +326,7 @@ export function VehicleMobileBlocks({
         <DossierBlock
           title="Sobre o veículo"
           section="detalhes"
-          divider={verified.length > 0 || !hasSteps ? "top" : "none"}
+          divider="top"
         >
           <VehicleDescription text={description!} summaryFacts={summaryFacts} specRows={specs} hideEmoji />
         </DossierBlock>
@@ -392,7 +336,7 @@ export function VehicleMobileBlocks({
         <DossierBlock
           title="Itens e acessórios"
           section={hasAbout ? undefined : "detalhes"}
-          divider={hasAbout || verified.length > 0 || !hasSteps ? "top" : "none"}
+          divider="top"
         >
           <div id="opcionais" className="scroll-mt-24">
             <VehicleFeatures items={accessories} />
@@ -402,7 +346,7 @@ export function VehicleMobileBlocks({
 
       {!sold ? (
         <details
-          className={`group${hasBaseBeforeDetails || !hasSteps ? " border-t border-white/[0.12]" : ""}`}
+          className="group border-t border-white/[0.12]"
           data-vistoria-garantia=""
         >
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 font-display text-[15px] font-semibold text-cream [&::-webkit-details-marker]:hidden">
@@ -454,19 +398,6 @@ export function VehicleMobileBlocks({
         <p className="mt-1.5 text-cream/85">
           Combinamos o atendimento pelo WhatsApp. {hours}
         </p>
-        {!sold && path.startsWith("/estoque/") ? (
-          <p className="mt-2.5 text-sm">
-            <Link
-              href={`/troca?carro=${encodeURIComponent(
-                path.slice("/estoque/".length).split(/[?#]/)[0].replace(/\/+$/, ""),
-              )}`}
-              prefetch={false}
-              className="inline-flex min-h-11 items-center text-cream/90 underline decoration-white/35 underline-offset-4 transition hover:text-cream hover:decoration-brand"
-            >
-              Tem carro pra dar na troca?
-            </Link>
-          </p>
-        ) : null}
         {!sold ? (
           <FavoriteButton
             vehicleId={vehicleId}

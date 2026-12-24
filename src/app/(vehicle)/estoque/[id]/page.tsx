@@ -29,8 +29,6 @@ import { VehicleInspectionBadge } from "@/components/site/VehicleInspectionBadge
 import { ChatOpenButton } from "@/components/site/ChatOpenButton";
 import { VehicleSeals } from "@/components/site/VehicleSeals";
 import { VehicleTrustNotes } from "@/components/site/VehicleTrustNotes";
-import { VehicleNextSteps } from "@/components/site/VehicleNextSteps";
-import { VehicleQuickActions } from "@/components/site/VehicleQuickActions";
 import { VehicleChatContext } from "@/components/site/VehicleChatContext";
 import { SeoInternalLinks } from "@/components/site/SeoInternalLinks";
 import { MissingModelForm } from "@/components/site/MissingModelForm";
@@ -170,34 +168,6 @@ export default async function VehicleDetailPage({
       isMoto,
       intent: "interest",
       pageOrigin: "barra fixa",
-    }),
-    video: buildWhatsAppCarMessage({
-      ...vehicle,
-      path,
-      isMoto,
-      intent: "video",
-      pageOrigin: "ficha",
-    }),
-    finance: buildWhatsAppCarMessage({
-      ...vehicle,
-      path,
-      isMoto,
-      intent: "finance",
-      pageOrigin: "ficha",
-    }),
-    visit: buildWhatsAppCarMessage({
-      ...vehicle,
-      path,
-      isMoto,
-      intent: "visit",
-      pageOrigin: "ficha",
-    }),
-    trade: buildWhatsAppCarMessage({
-      ...vehicle,
-      path,
-      isMoto,
-      intent: "trade",
-      pageOrigin: "ficha",
     }),
     sameBand: buildWhatsAppCarMessage({
       ...vehicle,
@@ -646,72 +616,6 @@ export default async function VehicleDetailPage({
                       hours={serviceHours}
                       className="mt-2 justify-center"
                     />
-                    <p className="mt-1 text-center text-sm leading-relaxed text-muted">
-                      Abre o WhatsApp com este anúncio — modelo, ano e preço.
-                    </p>
-                  </div>
-
-                  <div className="hidden lg:block">
-                    <VehicleLeadHit
-                      contentId={vehicle.id}
-                      contentName={fullLabel}
-                      value={sold ? undefined : vehicle.price}
-                      make={formatBrandName(vehicle.brand)}
-                      model={formatModelName(vehicle.model)}
-                      year={vehicle.yearModel}
-                      {...autoHit}
-                      catalog={inCatalog}
-                      status={vehicle.status}
-                      sold={sold}
-                    >
-                      <WhatsAppButton
-                        size="md"
-                        variant="outline"
-                        className="w-full"
-                        trackingLabel="ficha-agendar"
-                        campaign="ficha"
-                        content={fichaTrack.content}
-                        vehicleId={vehicle.id}
-                        slug={canonicalSlug}
-                        pageOrigin="ficha"
-                        message={whatsapp.visit}
-                      >
-                        Agendar visita
-                      </WhatsAppButton>
-                    </VehicleLeadHit>
-                  </div>
-
-                  {/* Financiamento, troca e vídeo: à vista, em estilo discreto para não competir com o botão principal. */}
-                  <div data-ficha-more-actions="" className="hidden border-t border-white/[0.12] pt-3 lg:block">
-                    <VehicleQuickActions
-                      contentId={vehicle.id}
-                      contentSlug={canonicalSlug}
-                      contentPath={path}
-                      contentName={fullLabel}
-                      value={sold ? 0 : vehicle.price}
-                      make={formatBrandName(vehicle.brand)}
-                      model={formatModelName(vehicle.model)}
-                      year={vehicle.yearModel}
-                      {...autoHit}
-                      catalog={inCatalog}
-                      status={vehicle.status}
-                      sold={sold}
-                      video={whatsapp.video}
-                      finance={whatsapp.finance}
-                      trade={whatsapp.trade}
-                      hasVideo={!!vehicle.hasVideo}
-                      variant="secondary"
-                      className=""
-                    />
-                    <p className="mt-2.5 text-sm">
-                      <Link
-                        href={`/troca?carro=${encodeURIComponent(canonicalSlug)}`}
-                        prefetch={false}
-                        className="inline-flex items-center text-cream/90 underline decoration-white/35 underline-offset-4 transition hover:text-cream hover:decoration-brand"
-                      >
-                        Tem carro pra dar na troca?
-                      </Link>
-                    </p>
                   </div>
 
                   {/* No celular o CSS sobe este bloco para logo abaixo do preço (sem Linhares/ES). */}
@@ -720,7 +624,7 @@ export default async function VehicleDetailPage({
               )}
 
               <div className="hidden flex-wrap items-center gap-x-5 gap-y-1 text-sm lg:flex">
-                {/* No computador o botão flutuante do chat some na ficha: este é o acesso. O link de avaliar o usado saiu: "Tenho um usado para trocar" já cobre. */}
+                {/* No computador o botão flutuante do chat some na ficha: este é o acesso. */}
                 {!soldOrAwaiting ? (
                   <ChatOpenButton
                     source="ficha"
@@ -747,10 +651,6 @@ export default async function VehicleDetailPage({
               </p>
               </div>
             </div>
-
-            {!soldOrAwaiting && vehicle.status === "disponivel" ? (
-              <VehicleNextSteps status={vehicle.status} className="mb-3 lg:mb-0 lg:mt-4" />
-            ) : null}
 
             {!soldOrAwaiting ? (
               <div className="hidden lg:block">
@@ -805,7 +705,6 @@ export default async function VehicleDetailPage({
           path={path}
           sold={soldOrAwaiting}
           catalog={inCatalog}
-          status={vehicle.status}
           price={soldOrAwaiting ? 0 : vehicle.price}
           yearModel={vehicle.yearModel}
           make={formatBrandName(vehicle.brand)}
@@ -831,19 +730,6 @@ export default async function VehicleDetailPage({
           warranty={vehicle.warranty}
           electric={electric}
           verifiedHeading={verifiedHeading(isMoto)}
-          quickActions={
-            soldOrAwaiting
-              ? undefined
-              : {
-                  contentPath: path,
-                  ...autoHit,
-                  video: whatsapp.video,
-                  finance: whatsapp.finance,
-                  trade: whatsapp.trade,
-                  visit: whatsapp.visit,
-                  hasVideo: !!vehicle.hasVideo,
-                }
-          }
         />
 
         <VehicleModelDeliveries

@@ -28,7 +28,6 @@ function readSrc(rel: string) {
 test("CTAs da ficha passam pelo helper ficha — não reutilizam home", () => {
   const page = readSrc("app/(vehicle)/estoque/[id]/page.tsx");
   const bar = readSrc("components/site/VehicleMobileBar.tsx");
-  const actions = readSrc("components/site/VehicleQuickActions.tsx");
 
   assert.match(page, /fichaWhatsAppTracking/);
   assert.match(page, /data-ficha-page/);
@@ -45,8 +44,7 @@ test("CTAs da ficha passam pelo helper ficha — não reutilizam home", () => {
   assert.doesNotMatch(bar, /translate-y-full/);
   assert.doesNotMatch(bar, /campaign:\s*"home"/);
 
-  assert.match(actions, /fichaWhatsAppTracking/);
-  assert.match(actions, /hidden lg:grid/);
+  assert.doesNotMatch(page, /VehicleQuickActions|quickActions/);
 });
 
 test("Ajuda na ficha é in-page, sem sticky no topo e sem FAB duplicado", () => {
@@ -215,19 +213,12 @@ test("html mobile deixa sobre e acessórios visíveis, com cidade na ficha", () 
           ),
         },
         google: DEFAULT_GOOGLE_REVIEWS,
-        quickActions: {
-          contentPath: "/estoque/hrv",
-          video: "video",
-          finance: "finance",
-          trade: "trade",
-        },
       }),
     ),
   );
   const titles = [...html.matchAll(/<h2[^>]*>([^<]+)<\/h2>/g)].map((match) => match[1]);
   assert.deepEqual(titles, [
     "Ficha técnica",
-    "Próximos passos",
     "Sobre o veículo",
     "Itens e acessórios",
     "Atendimento",
@@ -274,10 +265,8 @@ test("html mobile deixa sobre e acessórios visíveis, com cidade na ficha", () 
   assert.match(fichaBody, />Motor</);
 
   // Nada de parcela nem simulador.
-  const steps = section("Próximos passos");
-  assert.match(steps, /Perguntar sobre financiamento/);
-  assert.match(steps, /Tenho um usado para trocar/);
-  assert.match(steps, /Pedir vídeo/);
+  assert.doesNotMatch(html, /Próximos passos|Perguntar sobre financiamento|Tenho um usado para trocar|Pedir vídeo|Ver vídeo no WhatsApp|Agendar visita|Tem carro pra dar na troca/);
+  assert.match(html, /Compartilhar/);
   assert.doesNotMatch(html, /parcela|simulador|simular/i);
   assert.doesNotMatch(html, /Chave reserva/);
   assert.doesNotMatch(html, /Manual do proprietário/);
@@ -312,7 +301,7 @@ test("ficha pública não mostra confirmado neste anúncio nem equipamentos", ()
   assert.match(page, /VehicleTrustNotes/);
   assert.match(page, /VehicleInspectionBadge/);
   assert.match(page, /Falar no WhatsApp/);
-  assert.match(page, /Abre o WhatsApp com este anúncio — modelo, ano e preço\./);
+  assert.doesNotMatch(page, /Abre o WhatsApp com este anúncio — modelo, ano e preço\./);
   assert.match(dossier, /VehicleTrustNotes/);
 
   // Hierarquia de anúncio no desktop: o WhatsApp principal vem antes da faixa de confiança completa.
@@ -683,22 +672,17 @@ test("desktop: card da direita enxuto, ficha técnica e opcionais na coluna prin
   assert.ok(aside.indexOf("ficha-price") < aside.indexOf("data-ficha-vistoriado"));
   assert.ok(aside.indexOf("data-ficha-vistoriado") < aside.indexOf("<VehicleKeyFacts"));
   assert.ok(aside.indexOf("<VehicleKeyFacts") < aside.indexOf("Falar no WhatsApp"));
-  assert.ok(aside.indexOf("Falar no WhatsApp") < aside.indexOf("Agendar visita"));
-
-  // WhatsApp principal, botão secundário Agendar visita (só desktop) e segundo botão no fim da coluna; financiamento/troca/vídeo à vista.
-  assert.equal((aside.match(/<WhatsAppButton/g) ?? []).length, 4); // vendido + à venda + agendar visita + fim da coluna
-  const agendarBlock = aside.slice(aside.indexOf("Falar no WhatsApp"), aside.indexOf("data-ficha-more-actions"));
-  assert.match(agendarBlock, /className="hidden lg:block"/);
-  assert.match(aside, /trackingLabel="ficha-agendar"/);
-  assert.match(aside, /<div data-ficha-more-actions/);
-  const moreActions = aside.slice(aside.indexOf("data-ficha-more-actions"), aside.indexOf("<VehicleTrustNotes"));
-  assert.doesNotMatch(moreActions, /visit=\{whatsapp\.visit\}/);
+  // Vendido, principal à venda e CTA no fim da coluna.
+  assert.equal((aside.match(/<WhatsAppButton/g) ?? []).length, 3);
+  assert.doesNotMatch(aside, /Agendar visita|VehicleQuickActions|data-ficha-more-actions|Tem carro pra dar na troca|VehicleNextSteps/);
+  assert.match(aside, /<WhatsAppServiceHoursStatus/);
+  assert.match(aside, /<ShareVehicle/);
+  assert.match(aside, /Valores sujeitos a alteração/);
   assert.doesNotMatch(aside, /<details/);
   const secondCta = aside.slice(aside.indexOf("data-ficha-second-cta"));
   assert.match(secondCta, /<VehicleLeadHit/);
   assert.match(secondCta, /trackingLabel="ficha-coluna"/);
   assert.ok(aside.indexOf("<VehicleConditions") < aside.indexOf("data-ficha-second-cta"));
-  assert.match(aside, /variant="secondary"/);
   assert.match(aside, /variant="ghost"/);
   assert.match(aside, /variant="compact"/);
   assert.match(aside, /<VehicleTrustNotes/);
@@ -717,6 +701,7 @@ test("faixa de confiança do desktop: garantia, vistoria oculta no lg e Linhares
   assert.match(html, /Vistoriado pela Garagem/);
   assert.doesNotMatch(html, /laudo cautelar/i);
   assert.match(html, /Linhares\/ES/);
+  assert.match(html, /Financiamos em até 60x/);
   assert.doesNotMatch(html, /parcela/i);
 });
 
@@ -993,20 +978,14 @@ test("ajuste fino de contraste e separação: WhatsApp escuro no verde, preço n
         accessories: ["Ar-condicionado"],
         specs: [{ label: "Portas", value: "4" }],
         conditions: DEFAULT_VEHICLE_CONDITIONS,
-        quickActions: {
-          contentPath: "/estoque/civic",
-          video: "video",
-          finance: "finance",
-          trade: "trade",
-        },
       }),
     ),
   );
-  // Próximos passos e Atendimento alternam faixa sem somar borda horizontal; blocos consecutivos no mesmo fundo usam divisória sutil.
-  assert.match(html, /bg-ink\/70[^"]*" id="proximos-passos"/);
+  // Atendimento alterna a faixa; blocos consecutivos no mesmo fundo usam divisória sutil.
+  assert.doesNotMatch(html, /id="proximos-passos"/);
   assert.match(html, /bg-ink\/70[^"]*" id="atendimento"/);
   assert.match(html, /border-t border-white\/\[0\.12\][^"]*" id="especificacoes"/);
-  assert.doesNotMatch(html, /border-t border-white\/\[0\.12\][^"]*" id="detalhes"/);
+  assert.match(html, /border-t border-white\/\[0\.12\][^"]*" id="detalhes"/);
   assert.match(html, /<section class="py-5 border-t border-white\/\[0\.12\]"><h2[^>]*>Itens e acessórios<\/h2>/);
 });
 

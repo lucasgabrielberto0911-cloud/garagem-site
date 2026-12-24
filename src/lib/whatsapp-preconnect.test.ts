@@ -257,7 +257,7 @@ test("TrackedWhatsAppLink e WhatsAppButton não disparam preconnect na montagem/
   });
 });
 
-test("preconnect do WhatsApp não entra nos layouts e cobre os wrappers de CTA sem alterar VehicleQuickActions", () => {
+test("preconnect do WhatsApp não entra nos layouts e cobre os wrappers de CTA", () => {
   const rootLayout = readSrc("app/layout.tsx");
   const siteLayout = readSrc("app/(site)/layout.tsx");
   const catalogLayout = readSrc("app/(catalog)/layout.tsx");
@@ -282,8 +282,4 @@ test("preconnect do WhatsApp não entra nos layouts e cobre os wrappers de CTA s
     const src = readSrc(rel);
     assert.match(src, /whatsappPreconnectHandlers/, `${rel} deve usar whatsappPreconnectHandlers`);
   }
-
-  // VehicleQuickActions continua herdando pelo TrackedWhatsAppLink sem precisar duplicar
-  const quickActions = readSrc("components/site/VehicleQuickActions.tsx");
-  assert.match(quickActions, /<TrackedWhatsAppLink\b/);
 });
