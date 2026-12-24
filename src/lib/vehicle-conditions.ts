@@ -12,8 +12,52 @@
 export const STORE_INSPECTION_BODY =
   "Antes de anunciar, a gente vistoria cada veículo. Confere óleo, fluidos e a condição geral — é assim com todo seminovo do estoque.";
 
+export const STORE_INSPECTION_BODY_ELECTRIC =
+  "Antes de anunciar, a gente vistoria cada veículo elétrico. Confere bateria de tração, sistema de recarga, freios, pneus e a condição geral — é assim com todo seminovo do estoque.";
+
 const LEGACY_STORE_INSPECTION =
   /checagem interna de proced[eê]ncia/i;
+
+const ELECTRIC_ACCESSORY_NOISE =
+  /\b(?:direcao\s+eletrica|vidros?\s+eletric[oa]s?|travas?\s+eletric[oa]s?|retrovisor(?:es)?\s+eletric[oa]s?|partida\s+eletrica|bancos?\s+eletric[oa]s?|teto\s+eletrico|freio\s+de\s+estacionamento\s+eletrico)\b/gi;
+
+function foldVehicleText(value: string | null | undefined) {
+  return (value ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLocaleLowerCase("pt-BR");
+}
+
+/**
+ * Identifica veículo 100% elétrico para não exibir textos de carro a combustão
+ * ("confere óleo", "motor e câmbio"). Híbridos, flex e combustão retornam false.
+ */
+export function isElectricVehicle(
+  input?: {
+    fuel?: string | null;
+    version?: string | null;
+    engine?: string | null;
+  } | null,
+): boolean {
+  if (!input) return false;
+  const fuel = foldVehicleText(input.fuel);
+  if (fuel) {
+    if (/\b(?:hibrid|flex|gasolina|etanol|alcool|diesel|gnv)\w*/.test(fuel)) {
+      return false;
+    }
+    return /\beletric\w*/.test(fuel);
+  }
+  const fallback = foldVehicleText(`${input.version ?? ""} ${input.engine ?? ""}`).replace(
+    ELECTRIC_ACCESSORY_NOISE,
+    " ",
+  );
+  if (/\b(?:hibrid|flex|gasolina|etanol|alcool|diesel|gnv)\w*/.test(fallback)) {
+    return false;
+  }
+  return /\beletric[oa]\b/.test(fallback);
+}
 
 /** Frase antiga do anúncio / painel que pedia desculpa por não ser laudo. */
 export function isLegacyStoreInspectionCopy(value: string) {
@@ -32,12 +76,24 @@ export function withoutInspectionDisclaimer(value: string) {
 /**
  * Texto da vistoria na ficha pública.
  * Vazio ou o parágrafo antigo (com ou sem o aviso) vira o texto positivo.
- * Nota própria do anúncio, sem esse aviso, permanece.
+ * Para elétricos, evita mencionar óleo e usa a checagem específica do conjunto elétrico.
  */
-export function publicStoreInspectionText(value: string | null | undefined) {
+export function publicStoreInspectionText(
+  value: string | null | undefined,
+  options?: { electric?: boolean },
+) {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
-  if (!text || isLegacyStoreInspectionCopy(text)) return STORE_INSPECTION_BODY;
-  return withoutInspectionDisclaimer(text) || STORE_INSPECTION_BODY;
+  const fallback = options?.electric
+    ? STORE_INSPECTION_BODY_ELECTRIC
+    : STORE_INSPECTION_BODY;
+  if (!text || isLegacyStoreInspectionCopy(text)) return fallback;
+  if (
+    options?.electric &&
+    (text === STORE_INSPECTION_BODY || /\b[oó]leo\b/i.test(text))
+  ) {
+    return STORE_INSPECTION_BODY_ELECTRIC;
+  }
+  return withoutInspectionDisclaimer(text) || fallback;
 }
 
 /** Texto oficial da garantia — ficha, FAQ e defaults do painel. */
@@ -69,31 +125,76 @@ export function neutralizeVehicleCopy(
   }
   return result;
 }
+/** Texto oficial da garantia para veículos 100% elétricos. */
+export const STORE_WARRANTY_ELECTRIC = {
+  title: "Garantia de 3 meses (conjunto elétrico)",
+  summary:
+    "Garantia comercial de 3 meses para o conjunto de tração elétrica.",
+  body:
+    "Todo seminovo passa por checagem na loja antes do anúncio. A loja oferece garantia comercial de 3 meses para o conjunto de tração elétrica (motor elétrico e inversor). Desgaste natural, mau uso e itens de manutenção (pneus, pastilhas, filtros de cabine) ficam de fora. Detalhes do seu caso: WhatsApp.",
+} as const;
+
+export const STORE_WARRANTY_EXCLUSIONS_ELECTRIC =
+  "A garantia comercial de 3 meses cobre o conjunto de tração elétrica. Desgaste natural, mau uso e peças de manutenção (pneus, pastilhas, filtros de cabine etc.) ficam de fora.";
 
 /** Linha de garantia da ficha: a do veículo, quando cadastrada, ou a padrão da loja. */
 export function vehicleWarrantyNote(
   warranty: string | null | undefined,
-  options?: { isMoto?: boolean },
+  options?: { electric?: boolean; isMoto?: boolean },
 ) {
   const own = warranty?.trim();
-  return own
-    ? `Garantia deste veículo: ${neutralizeVehicleCopy(own, options)}`
-    : STORE_WARRANTY.title;
+  if (own) return `Garantia deste veículo: ${neutralizeVehicleCopy(own, options)}`;
+  return options?.electric ? STORE_WARRANTY_ELECTRIC.title : STORE_WARRANTY.title;
 }
 
-/** Adapta condições/garantia do painel para texto neutro válido em carros e motos. */
-export function adaptVehicleConditionsForCategory(
-  content: VehicleConditionsContent,
-  options?: { isMoto?: boolean },
+/**
+ * Adapta o bloco de condições da loja para veículos elétricos, removendo
+ * referências de combustão ("confere óleo", "motor e câmbio") quando aplicável.
+ */
+export function adaptVehicleConditionsForVehicle(
+  conditions: VehicleConditionsContent,
+  options: { electric?: boolean; vehicleWarranty?: string | null; isMoto?: boolean } = {},
 ): VehicleConditionsContent {
-  return {
-    title: neutralizeVehicleCopy(content.title, options),
-    intro: neutralizeVehicleCopy(content.intro, options),
-    items: content.items.map((item) => ({
+  conditions = {
+    title: neutralizeVehicleCopy(conditions.title, options),
+    intro: neutralizeVehicleCopy(conditions.intro, options),
+    items: conditions.items.map((item) => ({
       ...item,
       text: neutralizeVehicleCopy(item.text, options),
     })),
   };
+  if (!options.electric) return conditions;
+  const hasOwnWarranty = Boolean(options.vehicleWarranty?.trim());
+  const title = /motor\s+e\s+c[aâ]mbio/i.test(conditions.title)
+    ? STORE_WARRANTY_ELECTRIC.title
+    : conditions.title;
+  const intro = /motor\s+e\s+c[aâ]mbio|\b[oó]leo\b/i.test(conditions.intro)
+    ? STORE_WARRANTY_ELECTRIC.body
+    : conditions.intro;
+  const items = conditions.items.map((item) => {
+    const label = item.label.toLocaleLowerCase("pt-BR");
+    if (label === "vistoria da loja") {
+      return {
+        ...item,
+        text: publicStoreInspectionText(item.text, { electric: true }),
+      };
+    }
+    if (
+      label === "garantia" &&
+      !hasOwnWarranty &&
+      /motor\s+e\s+c[aâ]mbio/i.test(item.text)
+    ) {
+      return { ...item, text: STORE_WARRANTY_ELECTRIC.summary };
+    }
+    if (
+      label === "o que a garantia não cobre" &&
+      /motor\s+e\s+c[aâ]mbio/i.test(item.text)
+    ) {
+      return { ...item, text: STORE_WARRANTY_EXCLUSIONS_ELECTRIC };
+    }
+    return item;
+  });
+  return { title, intro, items };
 }
 
 /** Parágrafo antigo que amarrava a garantia a uma “revisão completa”. */

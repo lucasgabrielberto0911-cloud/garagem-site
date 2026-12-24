@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { vehiclePhotoAlt, vehicleSeoDescription } from "./format";
 import {
@@ -188,4 +190,109 @@ test("buildVehicleFichaMetadata define canonical, og:image e twitter:image HTTPS
   assert.deepEqual(soldMeta.robots, { index: false, follow: true });
   assert.doesNotMatch(String(soldMeta.title), /R\$|74\.900/);
   assert.doesNotMatch(String(soldMeta.description), /R\$|74\.900/);
+});
+
+test("buildVehicleFichaMetadata emite /og/veiculo/...jpg 1200x630 image/jpeg para foto pública R2 com id válido", () => {
+  const photoId = "cmtphotoog000000000000001";
+  const base = {
+    id: "cmtestficha00000000000001",
+    brand: "Honda",
+    model: "Civic",
+    version: "LXS 1.8",
+    yearModel: 2016,
+    price: 78900,
+    km: 98000,
+    transmission: "Automático",
+    color: "Prata",
+    photos: [
+      {
+        id: photoId,
+        url: "https://pub-92a1bcb633c0472bbd89ca0f450e5935.r2.dev/civic-g800.webp",
+      },
+    ],
+  };
+
+  for (const status of ["disponivel", "vendido", "aguardando_entrega"]) {
+    const meta = buildVehicleFichaMetadata({ ...base, status });
+    const ogImages = meta.openGraph?.images as Array<{
+      url: string;
+      width: number;
+      height: number;
+      type: string;
+    }>;
+    const expectedUrl = `https://www.suagaragem.net/og/veiculo/${base.id}/${photoId}.jpg`;
+    assert.equal(ogImages.length, 1, status);
+    assert.equal(ogImages[0].url, expectedUrl, status);
+    assert.equal(ogImages[0].width, 1200, status);
+    assert.equal(ogImages[0].height, 630, status);
+    assert.equal(ogImages[0].type, "image/jpeg", status);
+
+    const twitterImages = meta.twitter?.images as Array<{ url: string; alt: string }>;
+    assert.equal(twitterImages[0].url, expectedUrl, status);
+
+    if (status !== "disponivel") {
+      assert.doesNotMatch(String(meta.title), /R\$|78\.900/);
+      assert.doesNotMatch(String(meta.description), /R\$|78\.900/);
+    }
+  }
+});
+
+test("vehicleSeoTitle preserva versão antes de encurtar o sufixo regional", () => {
+  const cases = [
+    {
+      input: { brand: "Volkswagen", model: "Gol", version: "Track 1.0", yearModel: 2017, price: 49900 },
+      expected: /Volkswagen Gol Track\b.*2017/,
+    },
+    {
+      input: { brand: "Chevrolet", model: "Onix", version: "Premier II 1.0 Turbo Automático", yearModel: 2021, price: 69900 },
+      expected: /Chevrolet Onix Premier\b.*2021/,
+    },
+    {
+      input: { brand: "Hyundai", model: "HB20", version: "Evolution 1.0", yearModel: 2022, price: 64900 },
+      expected: /Hyundai HB20 Evolution\b.*2022/,
+    },
+    {
+      input: { brand: "Renault", model: "Duster", version: "Dynamique 2.0 16V Tech Road 2", yearModel: 2014, price: 54900 },
+      expected: /Renault Duster Dynamique\b.*2014/,
+    },
+  ];
+  for (const { input, expected } of cases) {
+    const title = vehicleSeoTitle(input);
+    assert.ok(title.length <= VEHICLE_SEO_TITLE_MAX, `${title} (${title.length})`);
+    assert.match(title, expected);
+    assert.match(title, /Garagem$/);
+  }
+});
+
+test("versão muito longa mantém ao menos o primeiro token da versão no título (disponível e vendido)", () => {
+  const available = vehicleSeoTitle({
+    brand: "Volkswagen",
+    model: "Gol",
+    version: "1.6 MSI Highline Total Flex Automatizado Plus",
+    yearModel: 2020,
+    price: 54900,
+  });
+  assert.ok(available.length <= VEHICLE_SEO_TITLE_MAX, `${available} (${available.length})`);
+  assert.match(available, /Volkswagen Gol 1\.6\b.*2020/);
+
+  const sold = vehicleSeoTitle({
+    brand: "Volkswagen",
+    model: "Gol",
+    version: "1.6 MSI Highline Total Flex Automatizado Plus",
+    yearModel: 2020,
+    sold: true,
+  });
+  assert.ok(sold.length <= VEHICLE_SEO_TITLE_MAX, `${sold} (${sold.length})`);
+  assert.match(sold, /Volkswagen Gol 1\.6\b.*2020 \(vendido\)/);
+  assert.doesNotMatch(sold, /R\$/);
+});
+
+test("ficha renderiza headingTitle (buildVehicleShortName) no H1 sem duplicar versão", () => {
+  const page = readFileSync(
+    join(process.cwd(), "src/app/(vehicle)/estoque/[id]/page.tsx"),
+    "utf8",
+  );
+  assert.match(page, /const headingTitle\s*=[\s\S]*?\? `\$\{title\} \$\{fallbackVersion\}`\s*:\s*buildVehicleShortName\(vehicle\);/);
+  assert.match(page, /<h1[^>]*>\s*\{headingTitle\}\{" "\}[\s\S]*?\{yearBadge\}[\s\S]*?<\/h1>/);
+  assert.match(page, /!display\.version && vehicle\.version\?\.trim\(\)/);
 });
