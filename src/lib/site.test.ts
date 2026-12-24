@@ -327,4 +327,3 @@ test("contato público e textos não publicam telefones trocados ou de outra loj
   }
   assert.deepEqual(hits, []);
 });
-

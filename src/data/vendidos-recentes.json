@@ -16,6 +16,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -32,6 +33,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-12-voyage-branco",
@@ -59,6 +61,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-12-fox-msi-branco",
@@ -80,6 +83,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      900
     ],
@@ -96,6 +100,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-12-hb20x-prata-2014",
@@ -123,6 +128,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-12-fastback-saiu-do-aluguel",
@@ -144,6 +150,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -160,6 +167,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-corolla-2013",
@@ -181,6 +189,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -197,6 +206,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-hb20-branco-premium",
@@ -224,6 +234,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-hb20s-cinza-2019",
@@ -245,12 +256,13 @@
     "file": "2026-11-kwid-prata-2022.mp4",
     "width": 720,
     "height": 1280,
-    "durationSec": 35.0,
+    "durationSec": 35,
     "poster": {
      "width": 720,
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-kwid-prata-2022",
@@ -278,6 +290,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-onix-plus",
@@ -299,6 +312,7 @@
     "height": 1440,
     "widths": [
      400,
+     480,
      800,
      1080
     ],
@@ -315,6 +329,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-uno",
@@ -336,6 +351,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -352,6 +368,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-ford-ka-2018",
@@ -373,6 +390,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -389,6 +407,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-ecosport-branca",
@@ -410,6 +429,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -426,6 +446,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-kicks-2024",
@@ -447,6 +468,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -463,6 +485,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-i30-preto",
@@ -484,6 +507,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      900
     ],
@@ -500,6 +524,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-city-2018",
@@ -521,6 +546,7 @@
     "height": 1440,
     "widths": [
      400,
+     480,
      800,
      1080
     ],
@@ -537,6 +563,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-city-2014",
@@ -558,6 +585,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -574,6 +602,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-fastback",
@@ -595,6 +624,7 @@
     "height": 1440,
     "widths": [
      400,
+     480,
      800,
      1080
     ],
@@ -611,6 +641,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-lancer",
@@ -632,6 +663,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -648,6 +680,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-punto",
@@ -669,6 +702,7 @@
     "height": 1280,
     "widths": [
      400,
+     480,
      800,
      960
     ],
@@ -691,6 +725,7 @@
     "height": 720,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -707,6 +742,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-gol-city-2004",
@@ -728,6 +764,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -744,6 +781,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-argo-branco",
@@ -765,6 +803,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -781,6 +820,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-hr-v",
@@ -802,6 +842,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -818,6 +859,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-cruze",
@@ -839,6 +881,7 @@
     "height": 4032,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -855,6 +898,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-civic",
@@ -876,6 +920,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -898,6 +943,7 @@
     "height": 1280,
     "widths": [
      400,
+     480,
      720
     ],
     "base": "/vendidos-recentes/2026-10-palio",
@@ -919,6 +965,7 @@
     "height": 1712,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -941,6 +988,7 @@
     "height": 1600,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -957,6 +1005,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-hatch-preto-modelo-a-confirmar",
@@ -978,6 +1027,7 @@
     "height": 1511,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -1000,6 +1050,7 @@
     "height": 1587,
     "widths": [
      400,
+     480,
      800,
      1200
     ],
@@ -1016,6 +1067,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-pulse-preto",
@@ -1043,6 +1095,7 @@
      "height": 1280,
      "widths": [
       400,
+      480,
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-corolla-2018",

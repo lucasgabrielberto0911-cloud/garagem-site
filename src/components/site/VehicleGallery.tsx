@@ -54,7 +54,7 @@ export function VehicleGallery({
   activeRef.current = active;
   const targetScrollIndexRef = useRef<{ index: number; until: number } | null>(null);
   const [warmedSlides, setWarmedSlides] = useState<number[]>(() =>
-    [0, 1, 2].filter((idx) => idx < photos.length),
+    photos.length > 0 ? [0] : [],
   );
   const [decodedUrls, setDecodedUrls] = useState<ReadonlySet<string>>(() => new Set());
   const [lastDecodedSrc, setLastDecodedSrc] = useState<string | null>(null);
@@ -66,7 +66,7 @@ export function VehicleGallery({
 
   useEffect(() => {
     if (total === 0) return;
-    const targets = [active - 1, active, active + 1, ...(active === 0 ? [2] : [])]
+    const targets = [active - 1, active, active + 1]
       .filter((idx) => idx >= 0 && idx < total);
     setWarmedSlides((prev) => {
       if (targets.every((idx) => prev.includes(idx))) return prev;
@@ -229,7 +229,6 @@ export function VehicleGallery({
             const shouldMount =
               index === active ||
               shouldLoadGallerySlide(index, active) ||
-              (active === 0 && index === 2) ||
               warmedSlides.includes(index);
             const slideSrc = index === 0 ? galleryLcpSrc(photo) : galleryPreviewSrc(photo);
             const slideSrcSet = galleryPreviewSrcSet(photo);
@@ -276,14 +275,15 @@ export function VehicleGallery({
                         ) : null
                       ) : (
                         <>
+                          {/* Uma única miniatura cobre o visor até a foto principal decodificar. */}
                           {showPreview ? (
                             <VehicleImage
                               src={previewSrc}
                               alt=""
                               fill
                               sizes={GALLERY_HERO_SIZES}
-                              eager
-                              className="scale-125 object-cover blur-2xl"
+                              eager={index === active}
+                              className="scale-105 object-cover blur-md"
                             />
                           ) : null}
                           <VehicleImage
@@ -292,7 +292,7 @@ export function VehicleGallery({
                             fill
                             sizes={GALLERY_HERO_SIZES}
                             srcSet={slideSrcSet}
-                            eager
+                            eager={index === active}
                             className={`scale-125 object-cover blur-2xl transition-opacity duration-150 ${
                               isReady ? "opacity-100" : "opacity-0"
                             }`}
@@ -300,23 +300,6 @@ export function VehicleGallery({
                         </>
                       )}
                     </div>
-                    {showPreview ? (
-                      <div
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150 ${
-                          isReady ? "opacity-0" : "opacity-100"
-                        }`}
-                      >
-                        <VehicleImage
-                          src={previewSrc}
-                          alt=""
-                          fill
-                          sizes={GALLERY_HERO_SIZES}
-                          eager
-                          className="scale-105 object-cover blur-md"
-                        />
-                      </div>
-                    ) : null}
                     <div
                       className={`absolute inset-0 transition-opacity duration-150 ${
                         index === 0 || isReady || isFailed ? "opacity-100" : "opacity-0"
@@ -331,7 +314,8 @@ export function VehicleGallery({
                         mobileSrcSet={index === 0 ? galleryMobileLcpSrcSet(photo) : undefined}
                         recoverable
                         priority={index === 0}
-                        eager
+                        preloadImage={index === 0 ? false : undefined}
+                        eager={index === active}
                         decoding={index === 0 ? "sync" : "async"}
                         onReady={() => markDecoded(slideSrc)}
                         onErrorState={() => markFailed(slideSrc)}
