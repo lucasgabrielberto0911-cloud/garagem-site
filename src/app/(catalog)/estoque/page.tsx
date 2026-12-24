@@ -3,6 +3,7 @@ import { cache, Suspense } from "react";
 import { JsonLd } from "@/components/JsonLd";
 import { EstoqueBrowse } from "@/components/site/EstoqueBrowse";
 import { SeoInternalLinks } from "@/components/site/SeoInternalLinks";
+import { SiteBusinessJsonLd } from "@/components/site/SiteBusinessJsonLd";
 import { StockCatalogGate } from "@/components/site/StockCatalogGate";
 import { StockCatalogLinks } from "@/components/site/StockCatalogLinks";
 import { RecentlyViewedVehicles } from "@/components/site/RecentlyViewedVehicles";
@@ -42,6 +43,7 @@ export default async function EstoquePage() {
 
   return (
     <div data-stock-page="" className="stock-page stock-compact-opening py-2 lg:pt-2 lg:pb-6">
+      <SiteBusinessJsonLd />
       {listed.length > 0 ? (
         <JsonLd
           data={itemListJsonLd(listed, {

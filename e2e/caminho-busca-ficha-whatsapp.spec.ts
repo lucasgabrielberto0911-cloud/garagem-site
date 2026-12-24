@@ -90,8 +90,8 @@ test.describe("Caminho lista -> página do carro -> botão WhatsApp", () => {
     await expect(vehiclePrice).toContainText("74.900");
     await expect(vehiclePrice).toHaveClass(/font-display/);
 
-    // Valida texto descritivo com Inter (font-body)
-    const note = aside.getByText("Abre o WhatsApp com este anúncio", {
+    // Valida aviso legal discreto com Inter (font-body)
+    const note = aside.getByText("Valores sujeitos a alteração", {
       exact: false,
     });
     await expect(note).toBeVisible();
@@ -133,9 +133,10 @@ test.describe("Caminho lista -> página do carro -> botão WhatsApp", () => {
     expect(decodedUrl).toContain("2015");
     expect(decodedUrl).toContain("74.900");
 
-    // Validações adicionais de conversão: botões rápidos de troca, financiamento e vídeo
-    const quickActions = aside.locator('a[href*="wa.me"]');
-    expect(await quickActions.count()).toBeGreaterThan(1);
+    // Apenas o CTA principal no card (sem segundo WhatsApp no fim da coluna).
+    await expect(aside.locator('a[href*="wa.me"]')).toHaveCount(1);
+    await expect(aside.getByText("Abre o WhatsApp com este anúncio", { exact: false })).toHaveCount(0);
+
   });
 
   test("mobile: lista do estoque, abre ficha e valida botão WhatsApp na barra fixa", async ({
@@ -203,28 +204,12 @@ test.describe("Caminho lista -> página do carro -> botão WhatsApp", () => {
     expect(decodedUrl).toContain("2015");
     expect(decodedUrl).toContain("74.900");
 
-    // Validação do menu secundário de opções na barra mobile (financiamento, troca, vídeo)
-    const optionsTrigger = mobileBar.getByRole("button", {
-      name: "Financiamento, troca ou vídeo",
-    });
-    if (await optionsTrigger.isVisible()) {
-      await optionsTrigger.click();
-      await expect(
-        mobileBar.getByRole("button", { name: "Fechar opções" }),
-      ).toBeVisible();
+    await expect(mobileBar.getByRole("button", { name: "Financiamento, troca ou vídeo" })).toHaveCount(0);
+    await expect(mobileBar.locator("[data-whatsapp-hours-status]")).toBeVisible();
+    await expect(mobileSummary.getByText("Financiamos em até 60x")).toBeVisible();
+    await expect(page.locator("#atendimento").getByRole("button", { name: "Compartilhar anúncio" })).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 
-      const financeLink = mobileBar.locator('a[aria-label*="financiamento"]');
-      await expect(financeLink).toBeVisible();
-      const financeHref = (await financeLink.getAttribute("href")) || "";
-      expect(financeHref).toContain("wa.me/5527996330706");
-      expect(decodeURIComponent(financeHref)).toContain("financiamento");
-    }
-
-    // Sem rolagem horizontal no mobile
-    const fitsViewport = await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth,
-    );
-    expect(fitsViewport).toBe(true);
   });
 
   test("lista do catálogo (/estoque) e abertura de ficha com CTA de contato", async ({

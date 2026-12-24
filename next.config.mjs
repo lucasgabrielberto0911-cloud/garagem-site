@@ -119,6 +119,7 @@ const nextConfig = {
       "/faq",
       "/sobre",
       "/contato",
+      "/privacidade",
       "/cidades",
       "/vendidos",
     ];
@@ -167,6 +168,11 @@ const nextConfig = {
       "/etios-xls-2018",
       "/estoque/toyota-etios-xs-xs-1-5-16v-flex-automatico-2017-cmturwtw30000l804s8700mu4",
     ];
+    const trustAnchorRedirects = [
+      ["/about", "/sobre"],
+      ["/contact", "/contato"],
+      ["/privacy", "/privacidade"],
+    ];
     return [
       {
         source: "/",
@@ -186,6 +192,10 @@ const nextConfig = {
         destination: `https://www.suagaragem.net/${sub}`,
         permanent: true,
       })),
+      ...trustAnchorRedirects.flatMap(([source, destination]) => [
+        { source, destination, statusCode: 301 },
+        { source: `${source}/`, destination, statusCode: 301 },
+      ]),
       ...retiredListings.flatMap((source) => [
         { source, destination: "/estoque", statusCode: 301 },
         { source: `${source}/`, destination: "/estoque", statusCode: 301 },
