@@ -24,7 +24,7 @@ test("link usa o WhatsApp do site e exige carro e horário", () => {
   assert.equal(isChatVisitComplete({ ...input, questions: "" }), true);
 });
 
-test("sugestões rápidas de horário completam o agendamento e estão na ficha e no chat", () => {
+test("sugestões rápidas de horário completam o agendamento e estão no chat", () => {
   assert.deepEqual(VISIT_TIME_OPTIONS, [
     "Hoje à tarde",
     "Amanhã de manhã",
@@ -38,11 +38,7 @@ test("sugestões rápidas de horário completam o agendamento e estão na ficha 
     );
   }
   const panel = readFileSync("src/components/site/ChatVisitPanel.tsx", "utf8");
-  const actions = readFileSync("src/components/site/VehicleQuickActions.tsx", "utf8");
   const ficha = readFileSync("src/app/(vehicle)/estoque/[id]/page.tsx", "utf8");
   assert.match(panel, /VISIT_TIME_OPTIONS/);
-  assert.match(actions, /trackingLabel: "ficha-visit"/);
-  assert.match(actions, /label: "Agendar visita"/);
-  assert.match(ficha, /message=\{whatsapp\.visit\}/);
-  assert.match(ficha, /visit:\s*whatsapp\.visit/);
+  assert.doesNotMatch(ficha, /Agendar visita|whatsapp\.visit|VehicleQuickActions/);
 });
