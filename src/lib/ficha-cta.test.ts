@@ -672,17 +672,16 @@ test("desktop: card da direita enxuto, ficha técnica e opcionais na coluna prin
   assert.ok(aside.indexOf("ficha-price") < aside.indexOf("data-ficha-vistoriado"));
   assert.ok(aside.indexOf("data-ficha-vistoriado") < aside.indexOf("<VehicleKeyFacts"));
   assert.ok(aside.indexOf("<VehicleKeyFacts") < aside.indexOf("Falar no WhatsApp"));
-  // Vendido, principal à venda e CTA no fim da coluna.
-  assert.equal((aside.match(/<WhatsAppButton/g) ?? []).length, 3);
+  // Só dois botões de WhatsApp no aside: um para vendido e o principal à venda.
+  assert.equal((aside.match(/<WhatsAppButton/g) ?? []).length, 2);
   assert.doesNotMatch(aside, /Agendar visita|VehicleQuickActions|data-ficha-more-actions|Tem carro pra dar na troca|VehicleNextSteps/);
   assert.match(aside, /<WhatsAppServiceHoursStatus/);
   assert.match(aside, /<ShareVehicle/);
   assert.match(aside, /Valores sujeitos a alteração/);
   assert.doesNotMatch(aside, /<details/);
-  const secondCta = aside.slice(aside.indexOf("data-ficha-second-cta"));
-  assert.match(secondCta, /<VehicleLeadHit/);
-  assert.match(secondCta, /trackingLabel="ficha-coluna"/);
-  assert.ok(aside.indexOf("<VehicleConditions") < aside.indexOf("data-ficha-second-cta"));
+  assert.match(aside, /<VehicleConditions/);
+  assert.doesNotMatch(aside, /data-ficha-second-cta/);
+  assert.doesNotMatch(aside, /Tirar dúvidas no WhatsApp/);
   assert.match(aside, /variant="ghost"/);
   assert.match(aside, /variant="compact"/);
   assert.match(aside, /<VehicleTrustNotes/);
