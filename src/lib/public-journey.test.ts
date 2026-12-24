@@ -53,7 +53,7 @@ test("estoque no celular tem rodapé e grade de 2 colunas sem filtros", () => {
 
 test("estoque no celular não trava o body nem esconde a bottom nav", () => {
   const css = readSrc("app/globals.css");
-  const layout = readSrc("app/(site)/layout.tsx");
+  const layout = readSrc("components/site/SiteShell.tsx");
   const shell = layout.slice(layout.indexOf("site-shell"), layout.indexOf("</FavoritesProvider>"));
   assert.match(shell, /MobileBottomNav/);
   assert.match(shell, /pb-site-nav/);

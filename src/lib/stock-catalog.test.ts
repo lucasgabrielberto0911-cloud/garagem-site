@@ -67,6 +67,8 @@ test("estoque SSR lista cada ficha e a grade segue em lotes de 8", () => {
   const list = readSrc("components/site/StockInfiniteList.tsx");
   assert.match(list, /params\.set\("page"/);
   assert.match(list, /params\.set\("pageSize"/);
+  assert.doesNotMatch(list, /import\s+.*VehicleGrid|import\s+.*VehicleCard\b/);
+  assert.match(list, /import\("\.\/StockExtraGrid"\)/);
 
   const loader = readSrc("lib/vehicles.ts");
   assert.match(loader, /PUBLIC_SITEMAP_VEHICLE_WHERE/);

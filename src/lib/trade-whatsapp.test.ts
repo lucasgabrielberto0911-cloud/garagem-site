@@ -329,6 +329,9 @@ test("trackTradeWhatsAppClick dispara só evento genérico sem dados de formulá
   );
 
   (globalThis as { window?: unknown }).window = {
+    localStorage: {
+      getItem: (key: string) => (key === "garagem_consent" ? "accepted" : null),
+    },
     fbq: fbqStub,
     gtag: (...args: unknown[]) => {
       gtagCalls.push(args);
@@ -385,8 +388,8 @@ test("página /troca garante texto >= 16px, alvos >= 44px e segue todas as regra
     /loja digital|loja física|pontos de venda|atendimento com hora marcada|Sua Garagem|parcela|simul|consignado|marchas/i,
   );
 
-  assert.match(ficha, /Tem carro pra dar na troca\?/);
-  assert.match(ficha, /\/troca\?carro=\$\{encodeURIComponent\(canonicalSlug\)\}/);
+  assert.doesNotMatch(ficha, /Tem carro pra dar na troca\?/);
+  assert.doesNotMatch(ficha, /\/troca\?carro=\$\{encodeURIComponent\(canonicalSlug\)\}/);
   assert.match(home, /Tem carro pra dar na troca\?/);
   assert.match(home, /href="\/troca"/);
 
@@ -413,8 +416,8 @@ test("página /troca garante texto >= 16px, alvos >= 44px e segue todas as regra
       ),
     ),
   );
-  assert.match(mobileAvailable, /Tem carro pra dar na troca\?/);
-  assert.match(
+  assert.doesNotMatch(mobileAvailable, /Tem carro pra dar na troca\?/);
+  assert.doesNotMatch(
     mobileAvailable,
     /href="\/troca\?carro=honda-civic-exl-2021-cm0000000000000000000009"/,
   );
