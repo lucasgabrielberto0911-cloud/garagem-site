@@ -12,11 +12,13 @@ export function VehicleTrustNotes({
   className = "",
   warranty,
   compact = false,
+  isMoto = false,
   electric = false,
 }: {
   className?: string;
   warranty?: string | null;
   compact?: boolean;
+  isMoto?: boolean;
   electric?: boolean;
 }) {
   // No mobile (< 1024px), `globals.css` oculta `li:nth-child(3)` dentro de `.ficha-mobile-sheet`.
@@ -24,7 +26,7 @@ export function VehicleTrustNotes({
   // e "Financiamos em até 60x" permanece visível em todos os tamanhos de tela (com `lg:order-3`).
   const notes = [
     { Icon: IconClipboardCheck, label: "Vistoriado pela Garagem", badge: true, orderClass: "" },
-    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty, { electric }), badge: false, orderClass: "lg:order-2" },
+    { Icon: IconShieldCheck, label: vehicleWarrantyNote(warranty, { electric, isMoto }), badge: false, orderClass: "lg:order-2" },
     ...(compact ? [] : [{ Icon: IconMapPin, label: "Linhares/ES", badge: false, orderClass: "lg:order-4" }]),
     { Icon: IconHandshake, label: "Financiamos em até 60x", badge: false, orderClass: "lg:order-3" },
   ];

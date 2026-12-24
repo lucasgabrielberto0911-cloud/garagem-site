@@ -79,6 +79,7 @@ export type RecentDeliveryCardItem = {
 export const RECENT_DELIVERIES_PAGE_SIZE = 12;
 export const RECENT_DELIVERIES_EAGER_COUNT = 4;
 export const RECENT_DELIVERIES_HOME_LIMIT = 8;
+export const RECENT_DELIVERIES_HOME_MAX_WIDTH = 480;
 export const RECENT_DELIVERIES_FICHA_LIMIT = 4;
 
 /** Larguras reais do card em grade (4 cols desktop, 2 cols mobile). */
@@ -87,7 +88,7 @@ export const RECENT_DELIVERIES_GRID_SIZES =
 
 /** Larguras reais do card na faixa horizontal da home (scroll-snap mobile, 4 cols desktop). */
 export const RECENT_DELIVERIES_STRIP_SIZES =
-  "(min-width: 1440px) 326px, (min-width: 1024px) 22vw, (min-width: 640px) 240px, 68vw";
+  "(min-width: 1440px) 326px, (min-width: 1024px) 22vw, (min-width: 640px) 240px, min(68vw, 240px)";
 
 const MONTHS_PT_BR = [
   "Janeiro",
@@ -408,14 +409,34 @@ export function resolveRecentDeliveryItem(
     videoKeyPrefix: string;
     r2Origin?: string;
     omitLqip?: boolean;
+    maxWidth?: number;
   },
 ): RecentDeliveryCardItem | null {
   const visual = item.photo ?? item.video?.poster ?? null;
   if (!visual) return null;
 
-  const fallbackWidth = pickFallbackWidth(visual.widths, 800);
+  const sortedWidths = [...new Set(visual.widths)]
+    .filter((w) => Number.isFinite(w) && w > 0)
+    .sort((a, b) => a - b);
+  const maxWidth =
+    typeof options.maxWidth === "number" &&
+    Number.isFinite(options.maxWidth) &&
+    options.maxWidth > 0
+      ? options.maxWidth
+      : undefined;
+  const cappedWidths = maxWidth
+    ? sortedWidths.filter((w) => w <= maxWidth)
+    : sortedWidths;
+  const effectiveWidths =
+    cappedWidths.length > 0
+      ? cappedWidths
+      : sortedWidths.length > 0
+        ? [sortedWidths[0]]
+        : visual.widths;
+
+  const fallbackWidth = pickFallbackWidth(effectiveWidths, maxWidth ?? 800);
   const src = `${visual.base}-${fallbackWidth}.webp`;
-  const srcSet = buildSrcSet(visual.base, visual.widths);
+  const srcSet = buildSrcSet(visual.base, effectiveWidths);
   const lqip =
     !options.omitLqip && isValidRecentDeliveryLqip(visual.lqip)
       ? visual.lqip
@@ -465,6 +486,7 @@ export function resolveRecentDeliveryItem(
 export function getRecentDeliveries(options?: {
   limit?: number;
   eagerCount?: number;
+  maxWidth?: number;
   manifest?: RecentDeliveriesManifest;
   r2Origin?: string;
 }): RecentDeliveryCardItem[] {
@@ -486,6 +508,7 @@ export function getRecentDeliveries(options?: {
       videoKeyPrefix: manifest.videoKeyPrefix,
       r2Origin,
       omitLqip: i < eagerCount,
+      maxWidth: options?.maxWidth,
     });
     if (card) resolved.push(card);
   }

@@ -2,6 +2,7 @@ import { IconClipboardCheck, IconFileText, IconShieldCheck } from "@/components/
 import {
   adaptVehicleConditionsForVehicle,
   isPlaceholderCopy,
+  neutralizeVehicleCopy,
   publicStoreInspectionText,
   publishedConditionItems,
   type ConditionItem,
@@ -30,14 +31,17 @@ export function VehicleConditions({
   vehicleWarranty,
   conditions,
   electric = false,
+  isMoto = false,
 }: {
   vehicleWarranty?: string | null;
   conditions: VehicleConditionsContent;
   electric?: boolean;
+  isMoto?: boolean;
 }) {
-  const warranty = vehicleWarranty?.trim() || null;
+  const warranty = neutralizeVehicleCopy(vehicleWarranty?.trim() ?? "", { isMoto }) || null;
   const effectiveConditions = adaptVehicleConditionsForVehicle(conditions, {
     electric,
+    isMoto,
     vehicleWarranty: warranty,
   });
   const items = publishedConditionItems(effectiveConditions.items);

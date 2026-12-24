@@ -292,7 +292,7 @@ test("ficha renderiza headingTitle (buildVehicleShortName) no H1 sem duplicar ve
     join(process.cwd(), "src/app/(vehicle)/estoque/[id]/page.tsx"),
     "utf8",
   );
-  assert.match(page, /const headingTitle = buildVehicleShortName\(vehicle\);/);
-  assert.match(page, /<h1[^>]*>\s*\{headingTitle\}\s*<\/h1>/);
+  assert.match(page, /const headingTitle\s*=[\s\S]*?\? `\$\{title\} \$\{fallbackVersion\}`\s*:\s*buildVehicleShortName\(vehicle\);/);
+  assert.match(page, /<h1[^>]*>\s*\{headingTitle\}\{" "\}[\s\S]*?\{yearBadge\}[\s\S]*?<\/h1>/);
   assert.match(page, /!display\.version && vehicle\.version\?\.trim\(\)/);
 });

@@ -105,6 +105,26 @@ export const STORE_WARRANTY = {
     "Todo seminovo passa por checagem na loja antes do anúncio. A loja oferece garantia comercial de 3 meses para motor e câmbio. Desgaste natural, mau uso e itens de manutenção (pneus, pastilhas, filtros) ficam de fora. Detalhes do seu caso: WhatsApp.",
 } as const;
 
+/**
+ * Neutraliza referências a "carros" para "veículos" (texto válido para carros e motos).
+ * Quando `isMoto` é true, também neutraliza formas singulares ("deste carro", "o carro", etc.).
+ */
+export function neutralizeVehicleCopy(
+  value: string,
+  options?: { isMoto?: boolean },
+): string {
+  if (!value) return value;
+  let result = value.replace(/\b([Cc])arros\b/g, (_, first: string) =>
+    first === "C" ? "Veículos" : "veículos",
+  );
+  if (options?.isMoto) {
+    result = result.replace(
+      /\b([Dd]este|[Dd]esse|[Nn]este|[Nn]esse|[Dd]o|[Nn]o|[Aa]o|[Pp]elo|[Cc]ada|[Uu]m|[Oo])\s+carro\b/g,
+      "$1 veículo",
+    );
+  }
+  return result;
+}
 /** Texto oficial da garantia para veículos 100% elétricos. */
 export const STORE_WARRANTY_ELECTRIC = {
   title: "Garantia de 3 meses (conjunto elétrico)",
@@ -120,10 +140,10 @@ export const STORE_WARRANTY_EXCLUSIONS_ELECTRIC =
 /** Linha de garantia da ficha: a do veículo, quando cadastrada, ou a padrão da loja. */
 export function vehicleWarrantyNote(
   warranty: string | null | undefined,
-  options?: { electric?: boolean },
+  options?: { electric?: boolean; isMoto?: boolean },
 ) {
   const own = warranty?.trim();
-  if (own) return `Garantia deste veículo: ${own}`;
+  if (own) return `Garantia deste veículo: ${neutralizeVehicleCopy(own, options)}`;
   return options?.electric ? STORE_WARRANTY_ELECTRIC.title : STORE_WARRANTY.title;
 }
 
@@ -133,8 +153,16 @@ export function vehicleWarrantyNote(
  */
 export function adaptVehicleConditionsForVehicle(
   conditions: VehicleConditionsContent,
-  options: { electric?: boolean; vehicleWarranty?: string | null } = {},
+  options: { electric?: boolean; vehicleWarranty?: string | null; isMoto?: boolean } = {},
 ): VehicleConditionsContent {
+  conditions = {
+    title: neutralizeVehicleCopy(conditions.title, options),
+    intro: neutralizeVehicleCopy(conditions.intro, options),
+    items: conditions.items.map((item) => ({
+      ...item,
+      text: neutralizeVehicleCopy(item.text, options),
+    })),
+  };
   if (!options.electric) return conditions;
   const hasOwnWarranty = Boolean(options.vehicleWarranty?.trim());
   const title = /motor\s+e\s+c[aâ]mbio/i.test(conditions.title)

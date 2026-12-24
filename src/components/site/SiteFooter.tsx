@@ -189,7 +189,7 @@ export async function SiteFooter() {
                   <IconMail className="mt-0.5 h-4 w-4 shrink-0 text-brand-light" />
                   <span className="flex min-w-0 flex-col">
                     <span className="break-words">{site.email}</span>
-                    <span className="text-[11px] text-muted">{emailCopy.hint}</span>
+                    <span className="text-xs text-muted">{emailCopy.hint}</span>
                   </span>
                 </a>
               </li>

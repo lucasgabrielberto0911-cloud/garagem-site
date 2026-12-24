@@ -298,7 +298,7 @@ export default async function HomePage() {
         <div className="mt-5 overflow-hidden bg-white/[0.04]">
           <dl className="grid divide-y divide-white/10 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="px-4 py-3.5">
-              <dt className="font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 WhatsApp
               </dt>
               <dd className="mt-1 font-display text-base font-semibold text-cream">
@@ -306,14 +306,14 @@ export default async function HomePage() {
               </dd>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 <IconClock className="h-3.5 w-3.5 text-brand-light" />
                 Horário
               </dt>
               <dd className="mt-1 text-sm leading-snug text-cream">{publicSite.hours}</dd>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 <IconMapPin className="h-3.5 w-3.5 text-brand-light" />
                 Modalidade
               </dt>
@@ -349,7 +349,7 @@ export default async function HomePage() {
             aria-hidden="true"
           />
           <div className="px-5 py-6 sm:px-7 sm:py-7">
-            <p className="font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-light">
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.16em] text-brand-light">
               Avaliação sem compromisso
             </p>
             <h2 className="mt-1 font-display text-xl font-semibold tracking-tight text-cream sm:text-2xl">

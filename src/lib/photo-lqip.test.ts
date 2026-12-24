@@ -451,7 +451,7 @@ test("ficha busca LQIP somente da capa com timeout de primeira pintura e o entre
 });
 
 test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload só na 1ª), eager/auto na 1ª dobra e lazy/low no resto", () => {
-  assert.equal(STOCK_PRIORITY_COUNT, 6);
+  assert.equal(STOCK_PRIORITY_COUNT, 4);
   assert.equal(HOME_PRIORITY_COUNT, 4);
 
   assert.deepEqual(cardImageLoadingPlan(0, STOCK_PRIORITY_COUNT), {
@@ -470,7 +470,7 @@ test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload s
     fetchPriority: "high",
     decoding: "async",
   });
-  for (const idx of [2, 3, 4, 5]) {
+  for (const idx of [2, 3]) {
     assert.deepEqual(cardImageLoadingPlan(idx, STOCK_PRIORITY_COUNT), {
       preload: false,
       priority: false,
@@ -480,7 +480,7 @@ test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload s
       decoding: "async",
     });
   }
-  assert.deepEqual(cardImageLoadingPlan(6, STOCK_PRIORITY_COUNT), {
+  assert.deepEqual(cardImageLoadingPlan(4, STOCK_PRIORITY_COUNT), {
     preload: false,
     priority: false,
     eager: false,
@@ -515,11 +515,11 @@ test("cardImageLoadingPlan e VehicleGrid aplicam high nas 2 primeiras (preload s
   assert.match(imgs[1], /loading="eager"/);
   assert.match(imgs[1], /decoding="async"/);
 
-  for (const idx of [2, 3, 4, 5]) {
+  for (const idx of [2, 3]) {
     assert.match(imgs[idx], /fetchpriority="auto"/i);
     assert.match(imgs[idx], /loading="eager"/);
   }
-  for (const idx of [6, 7]) {
+  for (const idx of [4, 5, 6, 7]) {
     assert.match(imgs[idx], /fetchpriority="low"/i);
     assert.match(imgs[idx], /loading="lazy"/);
   }
