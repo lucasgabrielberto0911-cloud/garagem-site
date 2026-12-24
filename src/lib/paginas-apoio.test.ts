@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { SECONDARY_LINKS, SERVICES } from "./site";
 import { soldFichaNavLinks } from "./sold-ficha-nav";
@@ -38,6 +38,28 @@ test("subdomínios redirecionam permanente na borda (vercel.json) e no Next", ()
   }
   const next = read("next.config.mjs");
   assert.ok(next.includes('["vendidos", "vender", "links"]'));
+});
+
+test("trust anchors redirecionam 301 em vercel.json e next.config.mjs, /privacidade anuncia Link e (site)/loading.tsx não existe", () => {
+  const vercel = JSON.parse(read("vercel.json")) as {
+    redirects: { source: string; destination: string; statusCode?: number }[];
+  };
+  const next = read("next.config.mjs");
+  for (const [source, destination] of [
+    ["/about", "/sobre"],
+    ["/contact", "/contato"],
+    ["/privacy", "/privacidade"],
+  ] as const) {
+    for (const candidate of [source, `${source}/`]) {
+      const rule = vercel.redirects.find((r) => r.source === candidate);
+      assert.ok(rule, `vercel.json sem ${candidate}`);
+      assert.equal(rule.destination, destination);
+      assert.equal(rule.statusCode, 301);
+    }
+    assert.ok(next.includes(`["${source}", "${destination}"]`), `next.config.mjs sem ${source}`);
+  }
+  assert.match(next, /"\/privacidade"/);
+  assert.equal(existsSync(new URL("../../src/app/(site)/loading.tsx", import.meta.url)), false);
 });
 
 test("páginas de apoio usam ISR de 1 h, metadata e breadcrumb", () => {

@@ -9,7 +9,6 @@ import { VehicleConditions } from "@/components/site/VehicleConditions";
 import { VehicleGrid } from "@/components/site/VehicleGrid";
 import {
   VehicleMobileBlocks,
-  VehicleMobileSummary,
 } from "@/components/site/VehicleMobileDossier";
 import { VehicleTrustNotes } from "@/components/site/VehicleTrustNotes";
 import { FavoritesProvider } from "@/lib/favorites";
@@ -120,37 +119,18 @@ test("garantia de motos troca 'carros' por 'veículos' e neutraliza formas singu
   assert.doesNotMatch(warrantySection.split("</details>")[0] ?? "", /\bcarros?\b/i);
 });
 
-test("ficha mobile: H1 em 22-24px com versão completa + ano e preço + km visíveis no topo", () => {
+test("ficha mobile: H1 em 22-24px com versão curta ou fallback, ano inline, preço e km no topo", () => {
   const pageSrc = readRepo("src/app/(vehicle)/estoque/[id]/page.tsx");
-  assert.match(pageSrc, /min-\[360px\]:text-\[1\.375rem\]/);
-  assert.match(pageSrc, /sm:text-\[1\.5rem\]/);
-  assert.match(pageSrc, /const h1Title =/);
-  assert.match(pageSrc, /data-ficha-top-km=""/);
-
-  const summaryHtml = renderToStaticMarkup(
-    createElement(VehicleMobileSummary, {
-      title: "Honda Civic",
-      version: "LXR 2.0 FlexOne",
-      yearLabel: "2014/2015",
-      price: 74900,
-      sold: false,
-      facts: [
-        { label: "Ano", value: "2014/2015" },
-        { label: "KM", value: "106.000" },
-        { label: "Câmbio", value: "Automático" },
-        { label: "Combustível", value: "Flex" },
-      ],
-    }),
-  );
-  const h1Match = summaryHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/);
-  assert.ok(h1Match);
-  assert.match(h1Match[0], /min-\[360px\]:text-\[1\.375rem\]/);
-  assert.match(h1Match[0], /sm:text-\[1\.5rem\]/);
-  assert.match(h1Match[1], /Honda Civic LXR 2\.0 FlexOne/);
-  assert.match(h1Match[1], /2014\/2015/);
-  assert.match(summaryHtml, /data-ficha-price=""/);
-  assert.match(summaryHtml, /data-ficha-top-km=""/);
-  assert.match(summaryHtml, /106\.000 km/);
+  const h1 = pageSrc.match(/<h1[^>]*>[\s\S]*?<\/h1>/)?.[0];
+  assert.ok(h1);
+  assert.match(h1, /min-\[360px\]:text-\[1\.375rem\]/);
+  assert.match(h1, /sm:text-\[1\.5rem\]/);
+  assert.match(h1, /\{headingTitle\}\{" "\}[\s\S]*?<span[^>]*>\s*\{yearBadge\}/);
+  assert.match(pageSrc, /const fallbackVersion = collapseWhitespace\(vehicle\.version \?\? ""\);/);
+  assert.match(pageSrc, /!display\.version && vehicle\.version\?\.trim\(\)/);
+  assert.match(pageSrc, /!title\.toLocaleLowerCase\("pt-BR"\)\.includes\(fallbackVersion\.toLocaleLowerCase\("pt-BR"\)\)/);
+  assert.match(pageSrc, /\? `\$\{title\} \$\{fallbackVersion\}`\s*:\s*buildVehicleShortName\(vehicle\);/);
+  assert.match(pageSrc, /data-ficha-price=""[\s\S]*?data-ficha-top-km=""[\s\S]*?\{topKmLabel\}/);
 });
 
 test("performance mobile: /estoque carrega só 4 eager e galeria da ficha evita preload redundante", () => {

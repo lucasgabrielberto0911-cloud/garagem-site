@@ -9,6 +9,7 @@ import {
   DOWNLOAD_JPEG_QUALITY,
   toDownloadJpeg,
   toCatalogJpeg,
+  toVehicleOgJpeg,
 } from "@/lib/photo-jpeg";
 import { masterObjectPathFromGalleryPath } from "@/lib/photo-master";
 import { downloadPrivateMaster } from "@/lib/photo-master-store";
@@ -358,6 +359,17 @@ export async function loadCatalogJpeg(url: string, quality = 80): Promise<Uint8A
   if (!file || file.bytes.byteLength === 0 || file.bytes.byteLength > MAX_SOURCE_BYTES) return null;
   try { return await toCatalogJpeg(file.bytes, quality); }
   catch { return null; }
+}
+
+/** OG JPEG 1200x630 (<= 150 KB) para preview de fichas no WhatsApp/redes sociais. */
+export async function loadVehicleOgJpeg(url: string): Promise<Uint8Array | null> {
+  const file = await loadArchiveOriginal(url, "public");
+  if (!file || file.bytes.byteLength === 0 || file.bytes.byteLength > MAX_SOURCE_BYTES) return null;
+  try {
+    return await toVehicleOgJpeg(file.bytes);
+  } catch {
+    return null;
+  }
 }
 
 /**
