@@ -1,6 +1,6 @@
 import { IconClipboardCheck, IconFileText, IconShieldCheck } from "@/components/site/icons";
 import {
-  adaptVehicleConditionsForCategory,
+  adaptVehicleConditionsForVehicle,
   isPlaceholderCopy,
   neutralizeVehicleCopy,
   publicStoreInspectionText,
@@ -15,8 +15,10 @@ function isLabel(item: ConditionItem, label: string) {
   return item.label.toLocaleLowerCase("pt-BR") === label;
 }
 
-function conditionText(item: ConditionItem, warranty: string | null) {
-  if (isLabel(item, "vistoria da loja")) return publicStoreInspectionText(item.text);
+function conditionText(item: ConditionItem, warranty: string | null, electric = false) {
+  if (isLabel(item, "vistoria da loja")) {
+    return publicStoreInspectionText(item.text, { electric });
+  }
   if (isLabel(item, "garantia") && warranty) return warranty;
   return item.text;
 }
@@ -28,17 +30,24 @@ function conditionText(item: ConditionItem, warranty: string | null) {
 export function VehicleConditions({
   vehicleWarranty,
   conditions,
+  electric = false,
   isMoto = false,
 }: {
   vehicleWarranty?: string | null;
   conditions: VehicleConditionsContent;
+  electric?: boolean;
   isMoto?: boolean;
 }) {
-  const warrantyRaw = vehicleWarranty?.trim() || null;
-  const warranty = warrantyRaw ? neutralizeVehicleCopy(warrantyRaw, { isMoto }) : null;
-  const effectiveConditions = adaptVehicleConditionsForCategory(conditions, { isMoto });
+  const warranty = neutralizeVehicleCopy(vehicleWarranty?.trim() ?? "", { isMoto }) || null;
+  const effectiveConditions = adaptVehicleConditionsForVehicle(conditions, {
+    electric,
+    isMoto,
+    vehicleWarranty: warranty,
+  });
   const items = publishedConditionItems(effectiveConditions.items);
-  const intro = isPlaceholderCopy(effectiveConditions.intro) ? "" : effectiveConditions.intro.trim();
+  const intro = isPlaceholderCopy(effectiveConditions.intro)
+    ? ""
+    : effectiveConditions.intro.trim();
   if (items.length === 0 && !intro) return null;
 
   return (
@@ -63,7 +72,7 @@ export function VehicleConditions({
                   <span className="font-display font-semibold text-cream">{item.label}</span>
                   <span className="text-cream/85">
                     {" · "}
-                    {conditionText(item, warranty)}
+                    {conditionText(item, warranty, electric)}
                   </span>
                 </span>
               </li>
