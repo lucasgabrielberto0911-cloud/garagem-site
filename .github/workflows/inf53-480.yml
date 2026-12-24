@@ -1,0 +1,26 @@
+name: INF53 copiar variantes 480
+
+on:
+  push:
+    branches: [reserva/inf53-lote3-main]
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: reserva/inf53-lote3-main
+          fetch-depth: 0
+      - run: |
+          git fetch origin reserva/inf53-lote3
+          git checkout FETCH_HEAD -- public/vendidos-recentes
+          git config user.name "Grok Bot"
+          git config user.email "grokbot@suagaragem.net"
+          git add public/vendidos-recentes
+          git diff --cached --quiet && exit 0
+          git commit -m "Adiciona variantes 480w das fotos de Entregas recentes"
+          git push origin HEAD:reserva/inf53-lote3-main
