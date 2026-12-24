@@ -275,6 +275,7 @@ export function VehicleGallery({
                         ) : null
                       ) : (
                         <>
+                          {/* Uma única miniatura cobre o visor até a foto principal decodificar. */}
                           {showPreview ? (
                             <VehicleImage
                               src={previewSrc}
@@ -282,7 +283,7 @@ export function VehicleGallery({
                               fill
                               sizes={GALLERY_HERO_SIZES}
                               eager={index === active}
-                              className="scale-125 object-cover blur-2xl"
+                              className="scale-105 object-cover blur-md"
                             />
                           ) : null}
                           <VehicleImage
@@ -299,23 +300,6 @@ export function VehicleGallery({
                         </>
                       )}
                     </div>
-                    {showPreview ? (
-                      <div
-                        aria-hidden="true"
-                        className={`pointer-events-none absolute inset-0 overflow-hidden transition-opacity duration-150 ${
-                          isReady ? "opacity-0" : "opacity-100"
-                        }`}
-                      >
-                        <VehicleImage
-                          src={previewSrc}
-                          alt=""
-                          fill
-                          sizes={GALLERY_HERO_SIZES}
-                          eager={index === active}
-                          className="scale-105 object-cover blur-md"
-                        />
-                      </div>
-                    ) : null}
                     <div
                       className={`absolute inset-0 transition-opacity duration-150 ${
                         index === 0 || isReady || isFailed ? "opacity-100" : "opacity-0"
