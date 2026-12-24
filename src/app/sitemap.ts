@@ -16,7 +16,11 @@ import {
 import { vehiclePath } from "@/lib/vehicle-slug";
 import { VEHICLES_PUBLIC_CACHE_TAG } from "@/lib/vehicles";
 
-export const revalidate = 3600;
+// Next.js 16.4 + Vercel adapter emite `/sitemap.xml` prerenderizado como STATIC_FILE
+// congelado no build (vercel/next.js#99055), ignorando `revalidatePath` e `updateTag`.
+// Com `force-dynamic`, a rota vira Function (0 ISR Writes) e os dados seguem em
+// `unstable_cache` (1 h + tag `vehicles-public`), atualizando na hora ao salvar/excluir.
+export const dynamic = "force-dynamic";
 
 const STOCK_DRIVEN_STATIC_PATHS = new Set<string>([
   "/",
