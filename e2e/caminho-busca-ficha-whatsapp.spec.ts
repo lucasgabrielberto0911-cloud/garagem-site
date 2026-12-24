@@ -133,8 +133,8 @@ test.describe("Caminho lista -> página do carro -> botão WhatsApp", () => {
     expect(decodedUrl).toContain("2015");
     expect(decodedUrl).toContain("74.900");
 
-    // Um CTA no card e outro no fim da coluna.
-    await expect(aside.locator('a[href*="wa.me"]')).toHaveCount(2);
+    // Apenas o CTA principal no card (sem segundo WhatsApp no fim da coluna).
+    await expect(aside.locator('a[href*="wa.me"]')).toHaveCount(1);
     await expect(aside.getByText("Abre o WhatsApp com este anúncio", { exact: false })).toHaveCount(0);
 
   });
