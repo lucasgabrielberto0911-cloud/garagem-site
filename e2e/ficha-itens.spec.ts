@@ -87,11 +87,11 @@ test("desktop: ficha técnica e opcionais na coluna principal, card só com o es
   const fatos = aside.locator("[data-key-facts] dt");
   await expect(fatos).toHaveText(["Ano", "KM", "Câmbio", "Combustível", "Cor"]);
 
-  // Card de contato enxuto, com o CTA principal e o segundo CTA no fim da coluna.
+  // Card de contato enxuto, só com o CTA principal na coluna.
   const principal = aside.getByRole("link", { name: "Falar no WhatsApp", exact: true });
   await expect(principal).toBeVisible();
-  await expect(aside.locator('a[href*="wa.me"]')).toHaveCount(2);
-  await expect(aside.getByRole("link", { name: "Tirar dúvidas no WhatsApp", exact: true })).toBeVisible();
+  await expect(aside.locator('a[href*="wa.me"]')).toHaveCount(1);
+  await expect(aside.getByRole("link", { name: "Tirar dúvidas no WhatsApp", exact: true })).toHaveCount(0);
   await expect(aside.locator("[data-whatsapp-hours-status]")).toHaveText("Atendemos agora");
   await expect(aside.getByRole("button", { name: "Compartilhar anúncio" })).toBeVisible();
   await expect(aside).toContainText("Valores sujeitos a alteração");

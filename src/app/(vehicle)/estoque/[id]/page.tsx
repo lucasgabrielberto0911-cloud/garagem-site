@@ -659,41 +659,6 @@ export default async function VehicleDetailPage({
                   conditions={conditions}
                   electric={electric}
                 />
-                {/* Fecha a coluna: o botão do card já saiu da tela quando a pessoa chega aqui. */}
-                <div data-ficha-second-cta="" className="mt-6 border-t border-white/[0.12] pt-5">
-                  <p className="font-display text-lg font-bold tracking-tight text-cream">
-                    Ficou com alguma dúvida?
-                  </p>
-                  <p className="mt-1 text-sm leading-snug text-muted">
-                    A loja responde sobre este anúncio pelo WhatsApp.
-                  </p>
-                  <VehicleLeadHit
-                    contentId={vehicle.id}
-                    contentName={fullLabel}
-                    value={vehicle.price}
-                    make={formatBrandName(vehicle.brand)}
-                    model={formatModelName(vehicle.model)}
-                    year={vehicle.yearModel}
-                    {...autoHit}
-                    catalog={inCatalog}
-                    status={vehicle.status}
-                    sold={sold}
-                  >
-                    <WhatsAppButton
-                      size="md"
-                      className="mt-3 w-full"
-                      trackingLabel="ficha-coluna"
-                      campaign="ficha"
-                      content={fichaTrack.content}
-                      vehicleId={vehicle.id}
-                      slug={canonicalSlug}
-                      pageOrigin="ficha"
-                      message={whatsapp.interest}
-                    >
-                      Tirar dúvidas no WhatsApp
-                    </WhatsAppButton>
-                  </VehicleLeadHit>
-                </div>
               </div>
             ) : null}
           </aside>

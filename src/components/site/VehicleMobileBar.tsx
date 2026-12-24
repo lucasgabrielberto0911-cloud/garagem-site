@@ -41,7 +41,8 @@ function openWhatsApp(
  * Barra fixa no mobile: preço à esquerda e botão de WhatsApp à direita,
  * flutuando com margem (respeita a safe-area do iPhone). Vendido não mostra
  * preço. A altura reservada está em `--ficha-sticky-bar` para o fim da página
- * não ficar por baixo. Financiamento, troca, vídeo e visita seguem na ficha.
+ * não ficar por baixo. Detalhes, condições e atendimento seguem pelo WhatsApp
+ * na ficha.
  */
 export function VehicleMobileBar({
   vehicleId,
