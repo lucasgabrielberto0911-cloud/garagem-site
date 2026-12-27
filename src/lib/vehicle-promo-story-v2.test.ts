@@ -233,7 +233,7 @@ test("Story V2 geometria do carro: com carBox, horizontal fullbleed (4:3, 3:2, 1
   assert.ok(eco.car.x >= 0 && eco.car.x + eco.car.w <= STORY_V2_WIDTH);
   assert.ok(Math.abs(eco.w / eco.h - 1280 / 960) < 0.001);
 
-  // Sem carBox — foto 16:9 (960×540): largura total 1080 px, base em 1036, topo >= 314
+  // Sem carBox — foto 16:9 (960×540): largura total 1080 px, base em STORY_V2_CAR_BOTTOM, topo >= STORY_V2_CAR_TOP_LIMIT
   const wide16x9 = computeStoryV2CarPlacement(960, 540, null);
   assert.equal(wide16x9.mode, "fullbleed-horizontal");
   assert.equal(wide16x9.x, 0);
@@ -243,7 +243,7 @@ test("Story V2 geometria do carro: com carBox, horizontal fullbleed (4:3, 3:2, 1
   assert.ok(Math.abs(wide16x9.y + wide16x9.h - STORY_V2_CAR_BOTTOM) < 0.1);
   assert.ok(Math.abs(wide16x9.w / wide16x9.h - 960 / 540) < 0.001);
 
-  // Sem carBox — foto 3:2 (1500×1000): largura total 1080 px, base em 1036, topo = 316 >= 314
+  // Sem carBox — foto 3:2 (1500×1000): largura total 1080 px, base em STORY_V2_CAR_BOTTOM, topo >= STORY_V2_CAR_TOP_LIMIT
   const photo3x2 = computeStoryV2CarPlacement(1500, 1000, null);
   assert.equal(photo3x2.mode, "fullbleed-horizontal");
   assert.equal(photo3x2.x, 0);
@@ -251,7 +251,7 @@ test("Story V2 geometria do carro: com carBox, horizontal fullbleed (4:3, 3:2, 1
   assert.equal(photo3x2.h, 720);
   assert.equal(photo3x2.y, STORY_V2_CAR_BOTTOM - 720);
 
-  // Sem carBox — foto 4:3 (1280×960): largura total 1080 px, topo fixo >= 314, proporção preservada
+  // Sem carBox — foto 4:3 (1280×960): largura total 1080 px, topo fixo >= STORY_V2_CAR_TOP_LIMIT, proporção preservada
   const photo4x3 = computeStoryV2CarPlacement(1280, 960, null);
   assert.equal(photo4x3.mode, "fullbleed-horizontal");
   assert.equal(photo4x3.x, 0);
@@ -262,7 +262,7 @@ test("Story V2 geometria do carro: com carBox, horizontal fullbleed (4:3, 3:2, 1
   assert.ok(photo4x3.car.y + photo4x3.car.h <= STORY_V2_CAR_BOTTOM);
   assert.ok(Math.abs(photo4x3.w / photo4x3.h - 1280 / 960) < 0.001);
 
-  // Sem carBox — foto vertical 3:4, 9:16 e quadrada 1:1: cartão nítido centralizado em y=314..1036
+  // Sem carBox — foto vertical 3:4, 9:16 e quadrada 1:1: cartão nítido centralizado em STORY_V2_CAR_TOP_LIMIT..STORY_V2_CAR_BOTTOM
   const cardRatios: Array<[number, number]> = [
     [720, 960], // 3:4
     [720, 1280], // 9:16
@@ -414,7 +414,7 @@ test("Story V2 exige storyFontFamily obrigatória (nunca gera arte com fallback 
 test("Story V2 geometria do ingresso, ajuste de fonte e formatação de preço", () => {
   const ticket = computeStoryV2TicketLayout();
   assert.equal(ticket.x, 60);
-  assert.equal(ticket.y, 1244);
+  assert.equal(ticket.y, STORY_V2_TICKET.y);
   assert.equal(ticket.w, 960);
   assert.equal(ticket.h, 178);
   assert.equal(ticket.stubWidth, 372);
@@ -575,12 +575,12 @@ test("Story V2 regras invioláveis: sem amarelo/dourado, sem parcela, ATÉ 60X, 
 
 test("Story V2 auto-checagem detecta texto sobre carro, borda, zona segura, sobreposição, rodapé e carro cortado", () => {
   const bad = evaluateStoryV2SelfCheck([
-    { kind: "car", x: -10, y: 314, w: 1100, h: 700, label: "carro" },
-    { kind: "text", x: 20, y: 230, w: 200, h: 40, label: "topo" },
+    { kind: "car", x: -10, y: STORY_V2_CAR_TOP_LIMIT, w: 1100, h: 700, label: "carro" },
+    { kind: "text", x: 20, y: STORY_V2_SAFE_TOP - 20, w: 200, h: 40, label: "topo" },
     { kind: "text", x: 100, y: 600, w: 300, h: 50, label: "sobre-carro" },
     { kind: "text", x: 150, y: 610, w: 300, h: 50, label: "colide" },
-    { kind: "text", x: 60, y: 1490, w: 300, h: 40, label: "baixo" },
-    { kind: "visual", x: 10, y: 1840, w: 1060, h: 30, label: "site" },
+    { kind: "text", x: 60, y: STORY_V2_SAFE_BOTTOM - 14, w: 300, h: 40, label: "baixo" },
+    { kind: "visual", x: 10, y: STORY_V2_FOOTER_DOMAIN_Y - 26, w: 1060, h: 30, label: "site" },
     { kind: "visual", x: 60, y: 1750, w: 960, h: 210, label: "painel" },
   ]);
   assert.equal(bad.ok, false);
@@ -1157,7 +1157,7 @@ test("renderStoryV2Art: funciona sem foto principal (fallback limpo) e sem preç
 });
 
 test("Story V2 painel de interior: desenha o panorama 960×210 quando há foto interna e cartão base composto quando não há", () => {
-  // 1. Com foto interna: presença do painel na caixa 960×210 em y=1564 e domínio em 1834
+  // 1. Com foto interna: presença do painel na caixa 960×210 em STORY_V2_DETAIL_BOX.y e domínio em STORY_V2_FOOTER_DOMAIN_Y
   const withDetail = createRichStoryMockContext();
   const diagWithDetail: StoryV2DiagnosticsSink = { boxes: [] };
   renderStoryV2Art(withDetail.ctx, baseVehicle, {
@@ -1926,7 +1926,7 @@ test("Story e ZIP ficam bloqueados durante isWaitingForPhotoList e isWaitingForA
   assert.equal(canDownloadPromoArt("zip", defensiveCheck).allowed, false);
 });
 
-test("Story V2 deslocamento vertical uniforme: sobe o bloco inteiro pelo mesmo valor, respeita topo >= 250px, melhora equilíbrio e não corta nada", () => {
+test("Story V2 deslocamento vertical uniforme: sobe o bloco inteiro até equilibrar margens visíveis (<= 4 px) sem cortar o carro", () => {
   // Referência do layout base do #667 antes do deslocamento
   const baseline = {
     logoY: 282,
@@ -1945,7 +1945,7 @@ test("Story V2 deslocamento vertical uniforme: sobe o bloco inteiro pelo mesmo v
   } as const;
 
   const shift = STORY_V2_CONTENT_SHIFT_UP;
-  assert.equal(shift, 32);
+  assert.equal(shift, 117);
 
   // Todas as coordenadas sobem exatamente pelo mesmo deslocamento (posições relativas preservadas)
   assert.equal(baseline.logoY - STORY_V2_LOGO_Y, shift);
@@ -1962,23 +1962,23 @@ test("Story V2 deslocamento vertical uniforme: sobe o bloco inteiro pelo mesmo v
   assert.equal(baseline.detailBoxY - STORY_V2_DETAIL_BOX.y, shift);
   assert.equal(baseline.footerDomainY - STORY_V2_FOOTER_DOMAIN_Y, shift);
 
-  // Zona segura superior não invade os 250 px cobertos pelo app no topo
-  assert.ok(STORY_V2_SAFE_TOP >= 250);
-  assert.ok(STORY_V2_LOGO_Y >= 250);
-  assert.ok(STORY_V2_ARRIVAL_TAG_Y >= 250);
-  assert.equal(STORY_V2_LOGO_Y, 250);
+  // Zona segura superior acompanha a logo na nova posição equilibrada
+  assert.equal(STORY_V2_SAFE_TOP, STORY_V2_LOGO_Y);
+  assert.equal(STORY_V2_LOGO_Y, 165);
+  assert.equal(STORY_V2_ARRIVAL_TAG_Y, 167);
+  assert.equal(STORY_V2_SAFE_BOTTOM, 1419);
+  assert.ok(STORY_V2_CAR_TOP_LIMIT > 0);
 
-  // Equilíbrio melhorou em relação ao #667: margem de cima diminuiu e margem de baixo aumentou
-  const beforeTopMargin = baseline.logoY;
+  // Margens visíveis equilibradas (diferença <= 4 px) com e sem selo:
+  // logo-wordmark.png (887×160) desenhado com h=54 tem ~9 px de padding superior
+  const logoVisibleTop = STORY_V2_LOGO_Y + 9;
+  const badgeVisibleTop = STORY_V2_ARRIVAL_TAG_Y;
   const beforeBottomMargin = STORY_V2_HEIGHT - baseline.footerDomainY;
-  const afterTopMargin = STORY_V2_LOGO_Y;
   const afterBottomMargin = STORY_V2_HEIGHT - STORY_V2_FOOTER_DOMAIN_Y;
-  assert.ok(afterTopMargin < beforeTopMargin);
+  assert.equal(afterBottomMargin, 171);
+  assert.ok(Math.abs(logoVisibleTop - afterBottomMargin) <= 4);
+  assert.ok(Math.abs(badgeVisibleTop - afterBottomMargin) <= 4);
   assert.ok(afterBottomMargin > beforeBottomMargin);
-  assert.ok(
-    Math.abs(afterTopMargin - afterBottomMargin) <
-      Math.abs(beforeTopMargin - beforeBottomMargin),
-  );
   // Altura útil da área do carro permanece intacta (722 px)
   assert.equal(
     STORY_V2_CAR_BOTTOM - STORY_V2_CAR_TOP_LIMIT,
