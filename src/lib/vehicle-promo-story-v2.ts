@@ -26,26 +26,28 @@ export const STORY_V2_HEIGHT = 1920;
 /**
  * Deslocamento vertical para cima aplicado uniformemente a todo o bloco de
  * conteúdo do Story V2 em relação ao layout base do #667:
- * - No layout base (shift = 0): logo em y = 282 (margem topo 282 px), domínio
- *   em y = 1866 (margem base 54 px) — bloco de 1584 px em 1920 px (336 px livres).
- * - O equilíbrio exato (168 px / 168 px) exigiria subir 114 px, empurrando logo
- *   (y = 168) e selo (y = 170) para dentro da faixa superior coberta pelo app
- *   (~250 px no Instagram Stories e WhatsApp Status).
- * - O deslocamento é limitado a 32 px para manter logo (y = 250) e selo (y = 252)
- *   estritamente fora dos 250 px superiores, aumentando a margem inferior de 54 px
- *   para 86 px (+59%) e preservando 100% das posições relativas sem cortar o carro.
+ * - No layout base (shift = 0): logo em y = 282 (pixels visíveis em 291),
+ *   selo em y = 284, domínio em y = 1866 (margem base 54 px).
+ * - Com o limite anterior de 32 px (#668): margem topo 250 px (selo 252 / logo
+ *   visível 259) e margem base 86 px.
+ * - Decisão do Lucas: subir o bloco inteiro até equilibrar as margens visíveis
+ *   de cima e de baixo (diferença <= 4 px), mesmo com logo/selo acima de 250 px.
+ * - Com 117 px: selo visível em 167 px, logo visível em 174 px (caixa em 165)
+ *   e margem base visível em 171 px (diferença de 4 px com selo e 3 px sem selo),
+ *   preservando 100% das posições relativas sem cortar o carro (topo útil em 229 px).
  */
-export const STORY_V2_CONTENT_SHIFT_UP = 32;
+export const STORY_V2_CONTENT_SHIFT_UP = 117;
 
 /**
- * Zona segura de texto do Story V2 (Meta Stories / WhatsApp Status):
- * todo texto essencial (logo, selo, marca/versão, modelo, ficha, ingresso e
- * contatos) fica estritamente dentro de y = 250..1504 e x >= 40..1040.
+ * Zona segura de texto do Story V2:
+ * acompanha o deslocamento vertical do bloco (y = 165..1419 e x >= 40..1040)
+ * para manter todo texto essencial (logo, selo, marca/versão, modelo, ficha,
+ * ingresso e contatos) contido sem colidir com o carro nem vazar das bordas.
  * O painel de interior (ou base limpa com logo) e o domínio no rodapé ficam
- * abaixo de y = 1504 como elementos puramente visuais (com margens também
- * verificadas na auto-checagem).
+ * abaixo de y = 1419 como elementos puramente visuais (também verificados na
+ * auto-checagem).
  */
-export const STORY_V2_SAFE_TOP = 250;
+export const STORY_V2_SAFE_TOP = 282 - STORY_V2_CONTENT_SHIFT_UP;
 export const STORY_V2_SAFE_BOTTOM = 1536 - STORY_V2_CONTENT_SHIFT_UP;
 export const STORY_V2_EDGE_MARGIN = 40;
 export const STORY_V2_MARGIN_X = 60;
@@ -259,7 +261,7 @@ export function normalizeCarBoxToPixels(
 /**
  * Calcula posição e escala da foto principal no Story V2:
  * - Com `carBox` normalizada (0..1): centraliza o carro com largura máx. 1050 px
- *   e base fixa em `STORY_V2_CAR_BOTTOM` (y = 1036), mantendo topo >= `STORY_V2_CAR_TOP_LIMIT` (y = 314).
+ *   e base fixa em `STORY_V2_CAR_BOTTOM` (y = 951), mantendo topo >= `STORY_V2_CAR_TOP_LIMIT` (y = 229).
  * - Sem `carBox`, foto horizontal (4:3, 3:2, 16:9 — ar > 1.1): sangra em largura
  *   total de 1080 px (sem esfumado lateral), com altura proporcional `1080 / ar`,
  *   topo útil sempre >= `STORY_V2_CAR_TOP_LIMIT` (abaixo do logo/selo) e base em
@@ -314,8 +316,8 @@ export function computeStoryV2CarPlacement(
     const h = w / ar;
     const scale = w / safeW;
     // Garante que o topo útil da foto horizontal comece sempre em y >= STORY_V2_CAR_TOP_LIMIT
-    // (abaixo do logo e do selo em y = 250..304). Em 16:9 e 3:2 a base encosta em
-    // STORY_V2_CAR_BOTTOM (1036); em 4:3 (h = 810) começa em STORY_V2_CAR_TOP_LIMIT
+    // (abaixo do logo e do selo em y = 165..219). Em 16:9 e 3:2 a base encosta em
+    // STORY_V2_CAR_BOTTOM (951); em 4:3 (h = 810) começa em STORY_V2_CAR_TOP_LIMIT
     // e a máscara inferior dissolve suavemente a borda de chão antes da área de textos.
     const y = Math.max(STORY_V2_CAR_TOP_LIMIT, STORY_V2_CAR_BOTTOM - h);
     const visibleBottom = Math.min(y + h, STORY_V2_CAR_BOTTOM);
@@ -746,7 +748,7 @@ export function truncateStoryV2TextByWords(
  * Auto-checagem do Story V2 (mesmas regras do protótipo v4 + margens de rodapé):
  * - Nenhum texto sobre o carro
  * - Nenhum texto a menos de 40 px das bordas laterais
- * - Todo texto essencial dentro da zona segura y = 250..1504
+ * - Todo texto essencial dentro da zona segura y = STORY_V2_SAFE_TOP..STORY_V2_SAFE_BOTTOM (165..1419)
  * - Nenhum par de textos se sobrepondo
  * - Carro nunca cortado fora de 1080×1920
  * - Domínio visual no rodapé respeita margens laterais (>= 40 px) e nenhum
@@ -1421,7 +1423,7 @@ export function renderStoryV2Art(
     [1, "rgba(8,8,10,0.92)"],
   ]);
 
-  // 3. Topo da zona segura: logo "Garagem" (y=250) + selo opcional à direita (y=252)
+  // 3. Topo da zona segura: logo "Garagem" (y=165) + selo opcional à direita (y=167)
   let logoWidth = 0;
   if (isUsableImage(options?.logoImg)) {
     const logoH = 54;
@@ -1670,7 +1672,7 @@ export function renderStoryV2Art(
     }
   });
 
-  // 5. Ingresso (960×178 em y=1244): corpo branco (ou escuro se vendido) + canhoto vermelho
+  // 5. Ingresso (960×178 em y=1159): corpo branco (ou escuro se vendido) + canhoto vermelho
   const ticket = computeStoryV2TicketLayout();
   drawTicketShell(ctx, ticket, isSold);
 
@@ -1837,7 +1839,7 @@ export function renderStoryV2Art(
     "financiamento-prazo",
   );
 
-  // 6. Contatos (y=1486, dentro da zona segura <= 1504): @suagaragem1 e WhatsApp
+  // 6. Contatos (y=1401, dentro da zona segura <= 1419): @suagaragem1 e WhatsApp
   const instaText = site.instagram;
   const whatsText = site.whatsappLabel;
   let contactFontPx = 34;
@@ -1912,7 +1914,7 @@ export function renderStoryV2Art(
     "whatsapp",
   );
 
-  // 7. Base visual abaixo da zona segura (> 1504):
+  // 7. Base visual abaixo da zona segura (> 1419):
   //    Com foto de painel: filete vermelho + panorama 960×210 + site.
   //    Sem foto de painel: base limpa V3 (filete centralizado + logo + site).
   //    O domínio "SUAGARAGEM.NET" é medido com o espaçamento aplicado para
