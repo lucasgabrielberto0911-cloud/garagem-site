@@ -109,34 +109,6 @@
    }
   },
   {
-   "id": "2026-12-fastback-saiu-do-aluguel",
-   "month": "2026-12",
-   "brand": "Fiat",
-   "model": "Fastback",
-   "year": null,
-   "color": "branco",
-   "city": null,
-   "art": false,
-   "photo": null,
-   "video": {
-    "file": "2026-12-fastback-saiu-do-aluguel.mp4",
-    "width": 720,
-    "height": 1280,
-    "durationSec": 46.6,
-    "poster": {
-     "width": 720,
-     "height": 1280,
-     "widths": [
-      400,
-      480,
-      720
-     ],
-     "base": "/vendidos-recentes/posters/2026-12-fastback-saiu-do-aluguel",
-     "lqip": "data:image/webp;base64,UklGRpwAAABXRUJQVlA4IJAAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZQC+SCBrsI3wmRkscOpm+2AAAP68c1kzf6CoYV8oYWdqyJs2R5WoAEmeSD37T2l4ORUQlkkdKbG6hDwFKzO+CfrhK0oNTu3gFCcxri49pgXGo26g6rqSDBx6GgV9zCGzgVhuvleO5zhrt9qFgaPf6CzR68AgAAA="
-    }
-   }
-  },
-  {
    "id": "2026-11-corolla-2013",
    "month": "2026-11",
    "brand": "Toyota",
@@ -215,62 +187,6 @@
    }
   },
   {
-   "id": "2026-11-hb20s-cinza-2019",
-   "month": "2026-11",
-   "brand": "Hyundai",
-   "model": "HB20S",
-   "year": "2019",
-   "color": "cinza",
-   "city": null,
-   "art": false,
-   "photo": null,
-   "video": {
-    "file": "2026-11-hb20s-cinza-2019.mp4",
-    "width": 720,
-    "height": 1280,
-    "durationSec": 37.4,
-    "poster": {
-     "width": 720,
-     "height": 1280,
-     "widths": [
-      400,
-      480,
-      720
-     ],
-     "base": "/vendidos-recentes/posters/2026-11-hb20s-cinza-2019",
-     "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAACQAwCdASoQABwAPu1iqU2ppaOiMAgBMB2JZwAANbSqqiLeWfAAAPpyg7W1IEEAkbPcg7647HnPUYolx2W/G+184LMagp+yqPCuWVvYH2h7MHl5Fsyxvv950UMpX4Jw1JtFS5WBnNH1htFgYeDmUy6YPNplJtK/CcRsTDZDA+cMEljeIGGX+3OsWa2WT3U3ZNNsxkX1gAA="
-    }
-   }
-  },
-  {
-   "id": "2026-11-kwid-prata-2022",
-   "month": "2026-11",
-   "brand": "Renault",
-   "model": "Kwid",
-   "year": "2022",
-   "color": "prata",
-   "city": null,
-   "art": false,
-   "photo": null,
-   "video": {
-    "file": "2026-11-kwid-prata-2022.mp4",
-    "width": 720,
-    "height": 1280,
-    "durationSec": 35,
-    "poster": {
-     "width": 720,
-     "height": 1280,
-     "widths": [
-      400,
-      480,
-      720
-     ],
-     "base": "/vendidos-recentes/posters/2026-11-kwid-prata-2022",
-     "lqip": "data:image/webp;base64,UklGRsAAAABXRUJQVlA4ILQAAACQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYgCsBagBl5G2eQzlLynaYNou+KAA/uwBd9dNuuHTqdkOu1XAnKFyYpES5BGf4EiIikvA8UHMdd0s9MGaqP53PsmYt5XPxKF5219DjilInAs/yHqRBiizjIy/FbWXp+cBMR7KHlRWTYBSA88nlU22VaQAYAHobxyv6q+QCSxGHZBqVPjKGRlKQ0Tru9RmhAtQAingt5ym9SH1gAA="
-    }
-   }
-  },
-  {
    "id": "2026-11-onix-plus",
    "month": "2026-11",
    "brand": "Chevrolet",
@@ -294,7 +210,7 @@
       720
      ],
      "base": "/vendidos-recentes/posters/2026-11-onix-plus",
-     "lqip": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAAAwBACdASoQABwAPu1iqU2ppaOiMAgBMB2JZACdACHc/ZBKOq/AA+CdaAAA/r7oDuLEvv99PYCLfobLOa5aDvrArWekhX8v6LEnhkZg9bWN/rXT/4qWgMxVu8F73kxPej6x/troMTEytTYcFUhe4x9+UCFlH2K9navvkxx7I6Y55tCg4b/1pihhLZ8R0DmYuwAAAA=="
+     "lqip": "data:image/webp;base64,UklGRpQAAABXRUJQVlA4IIgAAABwBACdASoQABwAPwFqr0+rJiQiMAgBYCAJZQCsBrAA730iLP2qY0P/7X0PAAD+8MP6UpdUmVxI81/xLS+j6iQEBWD5/BQRNr+YGpaq+pTu9/vur++J5OUw8QqVmkqTunOFra8Hd93J0FnwO6PfosojimBh/pg6/gAiikSykjNDTsGaV3tQAAAA"
     }
    }
   },
@@ -1099,7 +1015,7 @@
       720
      ],
      "base": "/vendidos-recentes/posters/2026-10-corolla-2018",
-     "lqip": "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAABQBACdASoQABwAPu1iqU2ppaOiMAgBMB2JYwCdBaglABCUSyLrswg6XHPwAPzTHhmypvv1hOTJDs4Y/pgjoO/wDWCsp5y0Icxo0e91jDMdzNmTYq7Fbt0oDf96BR3OnPNlp9QDVtTz/VDpegjlSOpF0K3+Z08nC4jmOnki631ap9FyAXOMTzedVI/GJpyi/h4GHRmW5a7RuGn/gZDO13mWGI5IIoy3obJwAA=="
+     "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAAAwBACdASoQABwAPwForE6rJaQiMAgBYCAJYwCdABQ01jr06bRyNlPAuAAA/o78HzFqImi+85a9veBOF4hP/gMYtYBUCJb96kRaB7lXZtc6bf67uZ59d0VHLszeVqOffYkGEzgC4slhRhzS3mm66sDaktFM0r9xJZ9e+T03f+0Gazb6u5awpDJEo2EdQx9tKKWgCXQgAAA="
     }
    }
   }

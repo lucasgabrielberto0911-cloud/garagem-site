@@ -1,115 +1,5 @@
 [
  {
-  "id": "Df-f5SVkanr",
-  "date": "2026-11-20",
-  "brand": "Ford",
-  "model": "EcoSport",
-  "src": "/vendidos-insta/2026-11-20-Df-f5SVkanr.webp",
-  "srcSmall": "/vendidos-insta/2026-11-20-Df-f5SVkanr-360.webp",
-  "lqip": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JZgC7MoAlthVPxOjSfqShiVJKjgD+3NjD5thy1Qlbowva7mHS59g+vYitjvK19DYFPeTbjgZ6FL6FlT4JqsLiqiaECfJ5RQckaRjXDxe5f/P7Ii6LTKIbbszGpCvSy13rcZg/j9fTyVozpVZpLgQYNLKWWlya7cygAA==",
-  "art": true
- },
- {
-  "id": "Df0qq85Fbu2",
-  "date": "2026-11-16",
-  "brand": "Nissan",
-  "model": "Kicks",
-  "src": "/vendidos-insta/2026-11-16-Df0qq85Fbu2.webp",
-  "srcSmall": "/vendidos-insta/2026-11-16-Df0qq85Fbu2-360.webp",
-  "lqip": "data:image/webp;base64,UklGRq4AAABXRUJQVlA4IKIAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JZAC7DiABy1TQBpldSqfpKzmvYADgGh64plZZuiKvGkV50jE3fO07lixT7XriM4yKGBNL0jBNdUF0LLJqdEuK734cPicTMHk9WM7j31hoItMZjH2Iy/cD2BHrYQbnMu/Jeu2WwYPE2hjp/MK2+2d88mYxFB3OLKJbpbi/F12kdIrIONhtDNiAAAA=",
-  "art": true
- },
- {
-  "id": "DfxqgxiALBC",
-  "date": "2026-11-15",
-  "brand": "Hyundai",
-  "model": "i30",
-  "src": "/vendidos-insta/2026-11-15-DfxqgxiALBC.webp",
-  "srcSmall": "/vendidos-insta/2026-11-15-DfxqgxiALBC-360.webp",
-  "lqip": "data:image/webp;base64,UklGRpwAAABXRUJQVlA4IJAAAADQAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JZgCsAB0cZXjnZ5L5OwAA/M9MjZTPq7azkUoxk19YSLeThAvS4dPfP0PNjdiEzHaCW95NMcqK94mCOr+VNBwQdG963nWjpuVL6/gJitoIJ3KqKVaA7i0Ulk++Dn4xVcKs/vPaRsfyVyqnrrq9wS0QP2OrVm6gAAA=",
-  "art": true
- },
- {
-  "id": "Dfup_tDCEWW",
-  "date": "2026-11-14",
-  "brand": "Honda",
-  "model": "City",
-  "src": "/vendidos-insta/2026-11-14-Dfup_tDCEWW.webp",
-  "srcSmall": "/vendidos-insta/2026-11-14-Dfup_tDCEWW-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAAAQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JagCsAB4E3TOkpBcbmDXmcAD81+y80WwdMR/wnTEcubq1FFNddeVp9SCfH2s7/8O0ruKl/SXNX31CkFKd1Ek+avILQCN2GVaSG/bTEn0WL9lD5GPOsn7YacYLzs54KSuTvWjPZK6mHXMDecpM72ZGbB9Igj1sjiYO+12HEgA=",
-  "art": true
- },
- {
-  "id": "DfvcyD_ER6M",
-  "date": "2026-11-14",
-  "brand": "Honda",
-  "model": "City",
-  "src": "/vendidos-insta/2026-11-14-DfvcyD_ER6M.webp",
-  "srcSmall": "/vendidos-insta/2026-11-14-DfvcyD_ER6M-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqAAAABXRUJQVlA4IJQAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JbACdMoAlwRWjI6qsCQU6zgG4gAD408P3ZWKPJTbZ/VqxqCt/RJCqgdhG6FOJwbpVlswMymEURK8iYDLd/ITwz8hjyN2iMQlssE9YG4pB+BYpeYQnfam+txpUFnv4W38jA+yessenJuP9Da1pbbMJbrWXGc8hkKGrOwAA",
-  "art": true
- },
- {
-  "id": "DfibFMqCdOd",
-  "date": "2026-11-09",
-  "brand": "Ford",
-  "model": "EcoSport",
-  "src": "/vendidos-insta/2026-11-09-DfibFMqCdOd.webp",
-  "srcSmall": "/vendidos-insta/2026-11-09-DfibFMqCdOd-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqgAAABXRUJQVlA4IJwAAACQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JQBdja/h5ATuFajkDS93mmVXd+YAA/eqDcq0C6vrzRmWhlrTCa4fHNfuugGK0c+5m9YfaVyl3QnJjX4cCOrygLX8ZImLEHue/UbUDnKmly08HYH9TKvIPmdYxU6EqQLqFVX4+Y3a5rS7WFVJRI8UE0kDKRiOF0Mxc+K1lvKOYj8gAAAA=",
-  "art": true
- },
- {
-  "id": "DfUiZ92gb7S",
-  "date": "2026-11-04",
-  "brand": "Fiat",
-  "model": "Punto",
-  "src": "/vendidos-insta/2026-11-04-DfUiZ92gb7S.webp",
-  "srcSmall": "/vendidos-insta/2026-11-04-DfUiZ92gb7S-360.webp",
-  "lqip": "data:image/webp;base64,UklGRq4AAABXRUJQVlA4IKIAAABQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JZQDG9YuQu46nqoA1yv1g6hQAAP6/9/rUrxzyulLi+ifvR64tMF7DLc+XU5XFce+8mkix6T1s7exWANkOJMPQerzXjnmWFdnsA2KxoWpunUJEBKbZxZAnovjaDAEFtoBuLUub0IZdD226zKezirL0i6gqSBSTBbsPdS+WGuQMiCQyXHQIQqpoAAA=",
-  "art": true
- },
- {
-  "id": "DfNepQ7lfl7",
-  "date": "2026-11-01",
-  "brand": "Fiat",
-  "model": "Fastback",
-  "src": "/vendidos-insta/2026-11-01-DfNepQ7lfl7.webp",
-  "srcSmall": "/vendidos-insta/2026-11-01-DfNepQ7lfl7-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqIAAABXRUJQVlA4IJYAAACwAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JYwAAUqgXHYvKlMCUAAD+fivHYYPgFrxtEvs7AA2kfcG3J57nqT+KxLWKKf7ns199OutxccgMygooGVPuQ6pQOyC0bqNdc4uWOzIq+lrwDizIN4B2QGtTRpBfZMSrvK09zPqnA7vxNA8hM8v21SszHZlDmWo+v01hlAEvgAA=",
-  "art": true
- },
- {
-  "id": "DfK87rAkXU1",
-  "date": "2026-10-31",
-  "brand": "Mitsubishi",
-  "model": "Lancer",
-  "src": "/vendidos-insta/2026-10-31-DfK87rAkXU1.webp",
-  "srcSmall": "/vendidos-insta/2026-10-31-DfK87rAkXU1-360.webp",
-  "lqip": "data:image/webp;base64,UklGRq4AAABXRUJQVlA4IKIAAACwAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JZgDCgBVDK6IcZu2e1AD+0+T9SAqtPAnbmNqV0+xO0lq/pdk0KksmwytuHAg6jMuiJgjbPtkmLyKlwz+Ujc41f6x1sm5mWQZjA2TN0CYmA87rnWkPGdgmvb/Vlhue56wceNXBjOuswSPo5a5JE62DLH+lwdL+5kz4ZB0qj37hoi+3Xfw3/wAAAAA=",
-  "art": true
- },
- {
-  "id": "DfKiZjMlCBV",
-  "date": "2026-10-31",
-  "brand": "Volkswagen",
-  "model": "Gol",
-  "src": "/vendidos-insta/2026-10-31-DfKiZjMlCBV.webp",
-  "srcSmall": "/vendidos-insta/2026-10-31-DfKiZjMlCBV-360.webp",
-  "lqip": "data:image/webp;base64,UklGRrwAAABXRUJQVlA4ILAAAAAQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JaAC2yCKdmHWVtV9HDjr/YAD70dJ/E45mD1gGiSKU1bUJrBBA02QI4gVu+doLSn5waE+lg1Fe9nW2HUy7hesZkC7KIkGWxkUiP+RvEQxbo7zsnnrsWUfcfrUZ1pBZZhYmJH/WdqADANvwrdbj4ZTNMyFcgwL6RF3q5tdG2IUY5/x7T1nL0H2tJeJwkJn9UaVfG5/wfcAAAA==",
-  "art": true
- },
- {
-  "id": "DfKMkrLCWLB",
-  "date": "2026-10-31",
-  "brand": "Hyundai",
-  "model": "HB20S",
-  "src": "/vendidos-insta/2026-10-31-DfKMkrLCWLB.webp",
-  "srcSmall": "/vendidos-insta/2026-10-31-DfKMkrLCWLB-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqQAAABXRUJQVlA4IJgAAABQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JZAC7ACHhC28fZ7jSFOTdBgkAAP1TlREqLu7fKxAkvJrtqjUQ9Sjm65GUFfFGMaEYcKwAImMmtnvl6GgnAjutS7jExekvc3+kxmN0tNszCjkEhDYVTaW5++pFmbEzpsbgHMmoPim/7Gx7gQprQ73pa5AL+0Nrv5dvo/t72XyAAA==",
-  "art": true
- },
- {
   "id": "DfF4YzEsNzf",
   "date": "2026-10-29",
   "brand": "Honda",
@@ -117,16 +7,6 @@
   "src": "/vendidos-insta/2026-10-29-DfF4YzEsNzf.webp",
   "srcSmall": "/vendidos-insta/2026-10-29-DfF4YzEsNzf-360.webp",
   "lqip": "data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAAAwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JZAC7AYuQnAUtwSiep81fisAA/rGDL6DW82b2vwn1buwoAvCFKAOBKU9iHyqyFGfY+6NxBmfgsqBiTEtiKsmb+aYM4bgzciwEbWXOVH1/mElrtdlCl6VMLtM5p+WkuXhT5iL6OMyVvl++J1XQO+g2ggCDMbWbbaZ7HoEXz5ungrg7DAAAAA==",
-  "art": true
- },
- {
-  "id": "DfDFhw6sVPF",
-  "date": "2026-10-28",
-  "brand": "Fiat",
-  "model": "Palio",
-  "src": "/vendidos-insta/2026-10-28-DfDFhw6sVPF.webp",
-  "srcSmall": "/vendidos-insta/2026-10-28-DfDFhw6sVPF-360.webp",
-  "lqip": "data:image/webp;base64,UklGRooAAABXRUJQVlA4IH4AAADQAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JQBOgBD3QdLJ8P/DBoIwA/sdwqs+GfSIcUtt16egSHdEMTcTzh0rGYeBlKBYDqvNOPdUdXb5cGgZRdA6ZAS49xjL1eg5qJGizo0RnfVZgBs9JO52K7dZQfK0LOhp0ckoZ8o1cAAA=",
   "art": true
  },
  {
@@ -140,66 +20,6 @@
   "art": true
  },
  {
-  "id": "De2k3dAskOy",
-  "date": "2026-10-23",
-  "brand": "Fiat",
-  "model": "Argo Drive",
-  "src": "/vendidos-insta/2026-10-23-De2k3dAskOy.webp",
-  "srcSmall": "/vendidos-insta/2026-10-23-De2k3dAskOy-360.webp",
-  "lqip": "data:image/webp;base64,UklGRrYAAABXRUJQVlA4IKoAAACQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JQBOgMWvZSoVYxyiWxeSNkl0NCYAA/ulOxMK7aMR6x66kUpztFNA9WIajLZr+mf4ZYR8/HTsTEWPI6UeLs8wLqxg1ReFxcmeE5joaNDA1LUzKGbobZ3A3AnP32TjZ9IFTa+yA2X0rpZdIXXMdEk2NxfiJzLPc4RD+CqVg1Yf4/OHth4KidBoH/GpJq5rlRqoAAA==",
-  "art": true
- },
- {
-  "id": "DezFIklxVvt",
-  "date": "2026-10-22",
-  "brand": "Honda",
-  "model": "HR-V",
-  "src": "/vendidos-insta/2026-10-22-DezFIklxVvt.webp",
-  "srcSmall": "/vendidos-insta/2026-10-22-DezFIklxVvt-360.webp",
-  "lqip": "data:image/webp;base64,UklGRpQAAABXRUJQVlA4IIgAAAAQBACdASoQABQAPu1iqU2ppaOiMAgBMB2JYwCdAYwcxEXS7V7SxZx0AAD+Z1+dp1JylqwCA9mKw6Evt+YdCnQXMpvK9aNBj3+gtujVUngbFVQQwpY3Bg6ZKI9JbL+IN9SEUqpkKt9ug1r9bk52gfAYF+itDGn3qecJqiiBI73jCGghmbZWmjAA",
-  "art": true
- },
- {
-  "id": "DerCrRRR2zL",
-  "date": "2026-10-19",
-  "brand": "Volkswagen",
-  "model": "Saveiro Robust",
-  "src": "/vendidos-insta/2026-10-19-DerCrRRR2zL.webp",
-  "srcSmall": "/vendidos-insta/2026-10-19-DerCrRRR2zL-360.webp",
-  "lqip": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JQBZw7QBsw0HSEhD3nQktvVLMwADeGV0NoLvYv7fbNtjHGf7eBAvmgQTPbX83TqnxW4LyCJh3SugbNADZrOsY98Rmu2zFYssGlZKfFk+IeP/UL3sEaIXXRM4P71v9Rxa9NASZU2/nxh3s6gK+07yfN9yffUL+h5AAAA==",
-  "art": true
- },
- {
-  "id": "Dek_4BasTyW",
-  "date": "2026-10-16",
-  "brand": "Honda",
-  "model": "Civic",
-  "src": "/vendidos-insta/2026-10-16-Dek_4BasTyW.webp",
-  "srcSmall": "/vendidos-insta/2026-10-16-Dek_4BasTyW-360.webp",
-  "lqip": "data:image/webp;base64,UklGRp4AAABXRUJQVlA4IJIAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JYgCdAYyK5r7zvZsTeto8KZQMgAD+umTp4LO7t2X3YufexuNgVh7eKeR93zJweaJKIjJZvfvkMZw5zeXOJ0S6J4l9IcqmLx01IgyF38U0fcO/xbUwg880eRRzkicM+4JOfLx1htI7/FtQ26aY5J++gs3jEMKyHwAAAA==",
-  "art": true
- },
- {
-  "id": "DefRIuWs51z",
-  "date": "2026-10-14",
-  "brand": "Volkswagen",
-  "model": "Gol",
-  "src": "/vendidos-insta/2026-10-14-DefRIuWs51z.webp",
-  "srcSmall": "/vendidos-insta/2026-10-14-DefRIuWs51z-360.webp",
-  "lqip": "data:image/webp;base64,UklGRpIAAABXRUJQVlA4IIYAAADQAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JQBbZA9jeliPdUWipoygA/T0yPhfgPZRjWjXhYRFbWWgGkIhqN1SLZHqS1Pg2XiCNwfPcm+IT+hhvlIDpkElXgCm49MXOMfYpzMoZsLbi0EJIh4EhYmzEMmxNxfENRJRZN/3zbDLMnM00FowAAA==",
-  "art": true
- },
- {
-  "id": "DeZmvtsMG_D",
-  "date": "2026-10-12",
-  "brand": "Volkswagen",
-  "model": "Fox",
-  "src": "/vendidos-insta/2026-10-12-DeZmvtsMG_D.webp",
-  "srcSmall": "/vendidos-insta/2026-10-12-DeZmvtsMG_D-360.webp",
-  "lqip": "data:image/webp;base64,UklGRrIAAABXRUJQVlA4IKYAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JbACdOUAKjrVnXuc4OtHTkl5dgADiHign9fR4p//nGwbt1j5fWo99fd+ubaqjH77KAnsG8Zxh9im2gTvowLPuDqzM5xZPlU5IZ423SmsxCf9SOjOJ/wfke5Sclx0PMSvME+O5sUJY/JUuzw77JUcEaXa/oPs8MJ0xI6az8gfezFzhzj2qyNo3hm0PAAAA",
-  "art": true
- },
- {
   "id": "DeUQq8Ls867",
   "date": "2026-10-10",
   "brand": "Toyota",
@@ -207,16 +27,6 @@
   "src": "/vendidos-insta/2026-10-10-DeUQq8Ls867.webp",
   "srcSmall": "/vendidos-insta/2026-10-10-DeUQq8Ls867-360.webp",
   "lqip": "data:image/webp;base64,UklGRqoAAABXRUJQVlA4IJ4AAACwAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JYgCsAA1IsKeuu6kSkADgDoG3pJ38X8Pi1Ev0cQP+Sze2JEM1MCF4c3Hbyqn8TGJWDHUbFlwvLns5D+lMMdzRVM5piZ+ihY4BJjaV2IAZQd0ZAsfjcy1Z6pPOdlcXSDdpNAHPjilnNW8iLTaYsetHuVzPgOcBaUd3SZgFxeeOLM/gRBAAAA==",
-  "art": true
- },
- {
-  "id": "DeNL_YiFAPN",
-  "date": "2026-10-07",
-  "brand": "Fiat",
-  "model": "Pulse",
-  "src": "/vendidos-insta/2026-10-07-DeNL_YiFAPN.webp",
-  "srcSmall": "/vendidos-insta/2026-10-07-DeNL_YiFAPN-360.webp",
-  "lqip": "data:image/webp;base64,UklGRqwAAABXRUJQVlA4IKAAAABwBACdASoQABQAPu1iqU2ppaOiMAgBMB2JQACiA94BbkU1IIg4VmU+yTj4AAD+zGX5O6n7HS11x6hWVLL0zvyhCU0jiKGZmKuD73X1l3JdsClNx7LxQsRaAZdIasHNPFqqkAH4oe3rWZEroZWOCXKe+UG4kEtskVzemihmev+zWJCb+xT+SWbPaMf9Xe2pSABvDccOchSbAoujjPPjSgAA",
   "art": true
  },
  {
@@ -1667,16 +1477,6 @@
   "src": "/vendidos-insta/2024-06-06-C7367KbOqzl.webp",
   "srcSmall": "/vendidos-insta/2024-06-06-C7367KbOqzl-360.webp",
   "lqip": "data:image/webp;base64,UklGRoAAAABXRUJQVlA4IHQAAACQAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JbACw7BuSNvQVCvcAAOJ+R9qcjvvB6KWDyRumomVZt0VeCZCLDkM4UH+BkmTT+sn7ofJl2ZYRhRHz1DzEmF+wPCdwtkf8OzM1xH3IzverAuIJGShIQ+u351LAAA==",
-  "art": false
- },
- {
-  "id": "C7eXj8JuWc1",
-  "date": "2024-05-27",
-  "brand": "Ford",
-  "model": "EcoSport",
-  "src": "/vendidos-insta/2024-05-27-C7eXj8JuWc1.webp",
-  "srcSmall": "/vendidos-insta/2024-05-27-C7eXj8JuWc1-360.webp",
-  "lqip": "data:image/webp;base64,UklGRnwAAABXRUJQVlA4IHAAAADwAwCdASoQABQAPu1iqU2ppaOiMAgBMB2JZQAAXe/OZQWflfaiAYgAAP7Qxb1uge8rFcr8JcsGfflrxsBySAieFLiWbokqd9ztvXUTQSQXR27hOC9XUDZQabxfn/fVg8M2IdSezoC/8lhE6qR4AAAA",
   "art": false
  },
  {
