@@ -221,3 +221,60 @@ test("VideosUploadEngine envia em pedaços, recupera de 503 com probe 308 sem re
     globalThis.fetch = originalFetch;
   }
 });
+
+for (const final of [true, false]) {
+  test(`Upload termina em erro após 308 persistente ${final ? "final" : "sem Range"}`, { timeout: 2000 }, async () => {
+    const blob = new Blob(["video"], { type: "video/mp4" });
+    const sessionUrl = "https://upload.unit.invalid/persistente";
+    const item: QueueItemRecord = {
+      id: "i", fingerprint: "i", nome: "i.mp4", nomeUpload: "i.mp4",
+      tamanho: blob.size, mimeType: blob.type, lastModified: 0, loteId: "lote",
+      sessionUrl, sessionCreatedAt: Date.now(), bytesConfirmados: 0,
+      driveFileId: null, status: "na_fila", erro: null, retryInSec: null,
+      avisos: [], compactado: false, blob,
+    };
+    const storage = new MemoryQueueStorage();
+    let calls = 0;
+    const delays: number[] = [];
+    const reply = () => {
+      calls++;
+      return {
+        status: 308,
+        rangeHeader: final ? `bytes=0-${blob.size - 1}` : null,
+        responseText: "",
+      };
+    };
+    const engine = new VideosUploadEngine({
+      storage,
+      transport: {
+        async probe() { return reply(); },
+        async putChunk() { return reply(); },
+      },
+      callbacks: {
+        onItemChange: () => undefined,
+        onItemLiveBytes: () => undefined,
+        onLoteChange: () => undefined,
+        onConcluded: () => assert.fail("308 não conclui o envio"),
+        onError: (msg) => assert.fail(msg),
+      },
+    });
+    // Substitui a espera real, mantendo o cálculo de backoff e um limite de chamadas.
+    Object.assign(engine, {
+      async waitWithCountdown(_item: QueueItemRecord, delay: number) {
+        assert.ok(calls <= 20, "Loop de tentativas sem progresso");
+        delays.push(delay);
+      },
+    });
+    engine.setState({
+      loteId: "lote", nome: "lote", descricao: "Lote", criadoEm: null, concluido: false,
+    }, [item]);
+    await engine.start("Lote");
+    const [saved] = (await storage.load()).items;
+    assert.equal(saved.status, "erro");
+    assert.match(saved.erro ?? "", /Tente novamente/);
+    assert.equal(saved.sessionUrl, sessionUrl);
+    assert.equal(saved.bytesConfirmados, final ? blob.size : 0);
+    assert.equal(delays.length, 6);
+    assert.ok(delays.every((delay, index) => index === 0 || delay > delays[index - 1]));
+  });
+}

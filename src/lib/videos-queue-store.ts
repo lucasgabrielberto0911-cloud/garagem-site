@@ -231,7 +231,7 @@ async function writeTransaction(
 export class IndexedDbQueueStorage implements QueueStorageAdapter {
   private dbPromise: Promise<IDBDatabase> | null = null;
   private memory = new MemoryQueueStorage();
-  private loaded = false;
+  private hydration: Promise<void> | null = null;
   private pending = new Map<string, (db: IDBDatabase) => Promise<void>>();
   private writes = Promise.resolve();
 
@@ -245,37 +245,47 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
     return this.dbPromise;
   }
 
-  async load(): Promise<QueueSnapshot> {
-    await this.writes;
-    if (!this.loaded) {
-      try {
-        const db = await this.getDb();
-        const tx = db.transaction([STORE_META, STORE_ITEMS], "readonly");
-        const [lote, items] = await Promise.all([
-          idbReq<ActiveLoteRecord | undefined>(tx.objectStore(STORE_META).get(ACTIVE_LOTE_KEY)),
-          idbReq<QueueItemRecord[]>(tx.objectStore(STORE_ITEMS).getAll()),
-          transactionDone(tx),
-        ]);
-        await this.memory.saveLote(lote ?? null);
-        for (const item of items) await this.memory.saveItem(item);
-      } catch {
-        // Navegação privada ou armazenamento indisponível: fila em memória.
-      }
-      this.loaded = true;
+  private hydrate(): Promise<void> {
+    if (!this.hydration) {
+      this.hydration = (async () => {
+        try {
+          const db = await this.getDb();
+          const tx = db.transaction([STORE_META, STORE_ITEMS], "readonly");
+          const [lote, items] = await Promise.all([
+            idbReq<ActiveLoteRecord | undefined>(tx.objectStore(STORE_META).get(ACTIVE_LOTE_KEY)),
+            idbReq<QueueItemRecord[]>(tx.objectStore(STORE_ITEMS).getAll()),
+            transactionDone(tx),
+          ]);
+          await this.memory.saveLote(lote ?? null);
+          for (const item of items) await this.memory.saveItem(item);
+        } catch {
+          // Navegação privada ou armazenamento indisponível: fila em memória.
+        }
+      })();
     }
+    return this.hydration;
+  }
+
+  async load(): Promise<QueueSnapshot> {
+    await this.hydrate();
+    await this.writes;
     return this.memory.load();
   }
 
   private persist(key: string, operation: (db: IDBDatabase) => Promise<void>): Promise<void> {
-    this.loaded = true;
     if (key === "clear") this.pending.clear();
     this.pending.set(key, operation);
     this.writes = this.writes.then(async () => {
       try {
         const db = await this.getDb();
         for (const [pendingKey, write] of this.pending) {
-          await write(db);
-          if (this.pending.get(pendingKey) === write) this.pending.delete(pendingKey);
+          try {
+            await write(db);
+            if (this.pending.get(pendingKey) === write) this.pending.delete(pendingKey);
+          } catch {
+            // O clear deve preceder as gravações novas, inclusive na próxima tentativa.
+            if (pendingKey === "clear" && this.pending.get(pendingKey) === write) break;
+          }
         }
       } catch {
         // Mantém alterações pendentes para tentar novamente na próxima gravação.
@@ -285,6 +295,7 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
   }
 
   async saveLote(lote: ActiveLoteRecord | null): Promise<void> {
+    await this.hydrate();
     await this.memory.saveLote(lote);
     await this.persist("lote", async (db) => {
       await writeTransaction(db, STORE_META, (tx) => {
@@ -296,6 +307,7 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
   }
 
   async saveItem(item: QueueItemRecord): Promise<void> {
+    await this.hydrate();
     await this.memory.saveItem(item);
     await this.persist(`item:${item.id}`, async (db) => {
       const put = (record: QueueItemRecord) =>
@@ -311,6 +323,7 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
   }
 
   async deleteItem(id: string): Promise<void> {
+    await this.hydrate();
     await this.memory.deleteItem(id);
     await this.persist(`item:${id}`, async (db) => {
       await writeTransaction(db, STORE_ITEMS, (tx) => {
@@ -320,6 +333,7 @@ export class IndexedDbQueueStorage implements QueueStorageAdapter {
   }
 
   async clearAll(): Promise<void> {
+    await this.hydrate();
     await this.memory.clearAll();
     await this.persist("clear", async (db) => {
       await writeTransaction(db, [STORE_META, STORE_ITEMS], (tx) => {

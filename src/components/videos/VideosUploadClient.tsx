@@ -305,6 +305,7 @@ export function VideosUploadClient({
     event: ChangeEvent<HTMLInputElement>,
     mode: "add" | "reselect",
   ) => {
+    if (!hydrated || sending) return;
     const fileList = event.target.files;
     if (!fileList || fileList.length === 0) return;
     const selected = Array.from(fileList);
@@ -314,6 +315,7 @@ export function VideosUploadClient({
     const storage = storageRef.current;
     const engine = engineRef.current;
 
+    await storage?.load();
     const { matched, unmatched } = matchReselectedFiles(items, selected);
     const updatedMap = new Map<string, QueueItemRecord>();
 
@@ -615,6 +617,7 @@ export function VideosUploadClient({
               type="file"
               multiple
               accept="video/*,.mov,.mp4,.m4v,.hevc"
+              disabled={!hydrated || sending}
               onChange={(event) => void handleFilesSelected(event, "add")}
               className="sr-only"
             />
@@ -624,13 +627,14 @@ export function VideosUploadClient({
               type="file"
               multiple
               accept="video/*,.mov,.mp4,.m4v,.hevc"
+              disabled={!hydrated || sending}
               onChange={(event) => void handleFilesSelected(event, "reselect")}
               className="sr-only"
             />
 
             <button
               type="button"
-              disabled={!configured || sending}
+              disabled={!hydrated || !configured || sending}
               onClick={() => fileInputRef.current?.click()}
               className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-brand/60 bg-asphalt px-4 py-3.5 font-display text-base font-bold text-cream transition touch-manipulation hover:border-brand hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -663,6 +667,7 @@ export function VideosUploadClient({
               </p>
               <button
                 type="button"
+                disabled={!hydrated || sending}
                 onClick={() => reselectInputRef.current?.click()}
                 className="mt-3 min-h-[44px] w-full rounded-lg bg-brand px-4 py-2.5 font-display text-sm font-bold uppercase tracking-wide text-cream transition touch-manipulation hover:bg-brand-dark"
               >

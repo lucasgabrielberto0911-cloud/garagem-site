@@ -339,3 +339,86 @@ test("IndexedDB tenta abrir novamente e preserva blob em memória após abort po
     else Reflect.deleteProperty(globalThis, "indexedDB");
   }
 });
+
+test("IndexedDB hidrata uma vez e mantém gravações concorrentes mesmo com uma chave falhando", async () => {
+  const item = (id: string): QueueItemRecord => ({
+    id, fingerprint: id, nome: id, nomeUpload: id, tamanho: 1,
+    mimeType: "video/mp4", lastModified: 0, loteId: null, sessionUrl: null,
+    sessionCreatedAt: null, bytesConfirmados: 0, driveFileId: null,
+    status: "na_fila", erro: null, retryInSec: null, avisos: [],
+    compactado: false, blob: new Blob(["a"]),
+  });
+  const saved = new Map([["antigo", item("antigo")]]);
+  let reads = 0;
+  let attempts = 0;
+  let releaseOpen!: () => void;
+  const db = {
+    transaction(_stores: string[], mode: string) {
+      const tx = {
+        oncomplete: () => {},
+        onabort: () => {},
+        error: new Error("Cota excedida"),
+        objectStore: () => ({
+          get: () => request(undefined),
+          getAll: () => request([...saved.values()]),
+          put(record: QueueItemRecord) {
+            if (record.id === "falha") {
+              attempts++;
+              queueMicrotask(() => tx.onabort());
+            } else {
+              saved.set(record.id, record);
+              queueMicrotask(() => tx.oncomplete());
+            }
+          },
+          delete(id: string) {
+            saved.delete(id);
+            queueMicrotask(() => tx.oncomplete());
+          },
+        }),
+      };
+      function request(result: unknown) {
+        const req = { result, onsuccess: () => {} };
+        queueMicrotask(() => req.onsuccess());
+        return req;
+      }
+      if (mode === "readonly") {
+        reads++;
+        queueMicrotask(() => tx.oncomplete());
+      }
+      return tx;
+    },
+  };
+  const descriptor = Object.getOwnPropertyDescriptor(globalThis, "indexedDB");
+  Object.defineProperty(globalThis, "indexedDB", {
+    configurable: true,
+    value: {
+      open() {
+        const request = { result: db, onsuccess: () => {} };
+        releaseOpen = () => request.onsuccess();
+        return request;
+      },
+    },
+  });
+  try {
+    const storage = new IndexedDbQueueStorage();
+    const before = storage.saveItem(item("novo"));
+    const first = storage.load();
+    const during = storage.saveItem(item("falha"));
+    const second = storage.load();
+    releaseOpen();
+    await Promise.all([before, first, during, second]);
+    assert.equal(reads, 1);
+    assert.deepEqual((await storage.load()).items.map((record) => record.id).sort(),
+      ["antigo", "falha", "novo"]);
+    await storage.deleteItem("antigo");
+    await storage.saveItem(item("posterior"));
+    assert.equal(saved.has("antigo"), false);
+    assert.equal(saved.has("novo"), true);
+    assert.equal(saved.has("posterior"), true);
+    assert.equal(saved.has("falha"), false);
+    assert.ok(attempts >= 4);
+  } finally {
+    if (descriptor) Object.defineProperty(globalThis, "indexedDB", descriptor);
+    else Reflect.deleteProperty(globalThis, "indexedDB");
+  }
+});

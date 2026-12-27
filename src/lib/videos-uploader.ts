@@ -568,10 +568,14 @@ export class VideosUploadEngine {
           }
 
           if (probe.status === 308) {
-            const confirmed = parseDriveRangeHeader(probe.rangeHeader);
+            const confirmed = Math.min(item.tamanho, parseDriveRangeHeader(probe.rangeHeader));
+            if (confirmed === 0 && item.bytesConfirmados > 0) {
+              throw new Error("Google Drive não confirmou o offset; consultando sessão.");
+            }
+            if (confirmed > item.bytesConfirmados) attempt = 0;
             item = {
               ...item,
-              bytesConfirmados: Math.min(item.tamanho, confirmed),
+              bytesConfirmados: confirmed,
               status: "enviando",
               erro: null,
               retryInSec: null,
@@ -579,7 +583,6 @@ export class VideosUploadEngine {
             this.callbacks.onItemLiveBytes(item.id, item.bytesConfirmados);
             await this.persistItem(item);
             needsProbe = false;
-            attempt = 0;
           } else if (probe.status === 404 || probe.status === 410) {
             // Sessão expirou (~7 dias): cria sessão nova só para este arquivo
             const nextAvisos: string[] = item.avisos.includes(
@@ -672,23 +675,23 @@ export class VideosUploadEngine {
             currentBytes: this.chunkSize,
             elapsedMs,
           });
-          if (!result.rangeHeader) {
+          const confirmed = Math.min(item.tamanho, parseDriveRangeHeader(result.rangeHeader));
+          if (confirmed <= start) {
             throw new Error("Google Drive não confirmou o offset; consultando sessão.");
           }
-          const confirmed = parseDriveRangeHeader(result.rangeHeader);
+          attempt = 0;
           item = {
             ...item,
-            bytesConfirmados: Math.min(item.tamanho, confirmed),
+            bytesConfirmados: confirmed,
             status: "enviando",
             erro: null,
             retryInSec: null,
           };
           this.callbacks.onItemLiveBytes(item.id, item.bytesConfirmados);
           await this.persistItem(item);
-          if (confirmed >= item.tamanho || confirmed <= start) {
+          if (confirmed >= item.tamanho) {
             throw new Error("Aguardando confirmação do Google Drive.");
           }
-          attempt = 0;
           continue;
         }
 
@@ -710,7 +713,6 @@ export class VideosUploadEngine {
           };
           this.callbacks.onItemLiveBytes(item.id, 0);
           await this.persistItem(item);
-          attempt = 0;
           continue;
         }
 
@@ -767,6 +769,16 @@ export class VideosUploadEngine {
           continue;
         }
 
+        if (attempt >= 6) {
+          item = {
+            ...item,
+            status: "erro",
+            erro: "Google Drive não confirmou o avanço do envio. Tente novamente para retomar.",
+            retryInSec: null,
+          };
+          await this.persistItem(item);
+          return;
+        }
         const delayMs = computeBackoffDelayMs(attempt);
         attempt += 1;
         needsProbe = Boolean(item.sessionUrl);
