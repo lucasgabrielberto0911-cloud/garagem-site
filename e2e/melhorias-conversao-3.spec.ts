@@ -49,40 +49,15 @@ test("ficha vendida pré-preenche o modelo no pedido sem preço e oferece WhatsA
   ).toBe(true);
 });
 
-test("agendamento de visita na ficha e em 1 toque no painel do chat", async ({
+test("ficha sem atalhos redundantes e agendamento no painel do chat", async ({
   page,
 }) => {
   await page.goto(vehiclePath(civic));
 
-  if (page.viewportSize()!.width >= 1024) {
-    // No card do desktop, o botão secundário único "Agendar visita" fica logo abaixo do WhatsApp principal.
-    const aside = page.locator("[data-ficha-page] aside");
-    await expect(aside.getByRole("link", { name: /Agendar visita/ })).toHaveCount(1);
-    const desktopVisit = aside.getByRole("link", {
-      name: "Agendar visita",
-      exact: true,
-    });
-    await expect(desktopVisit).toBeVisible();
-    const href = (await desktopVisit.getAttribute("href"))!;
-    expect(href).toMatch(/^https:\/\/wa\.me\/5527996330706\?/);
-    expect(new URL(href).searchParams.get("text")).toMatch(
-      /Quero agendar uma visita para ver o .*Civic.*2015.*\(R\$\s*74\.900\)\. Qual o melhor dia e horário\?/,
-    );
-  } else {
-    await expect(
-      page
-        .locator("[data-ficha-page] aside")
-        .getByRole("link", { name: "Agendar visita", exact: true }),
-    ).toBeHidden();
-    // "Próximos passos" fica sempre aberto, sem clique.
-    const dossierVisit = page
-      .locator("#proximos-passos")
-      .getByRole("link", {
-        name: "Agendar visita: combinar dia e hora pelo WhatsApp",
-        exact: true,
-      });
-    await expect(dossierVisit).toBeVisible();
-  }
+  const ficha = page.locator("[data-ficha-page]");
+  await expect(ficha.getByText(/Agendar visita|Perguntar sobre financiamento|Tenho um usado para trocar|Pedir vídeo|Ver vídeo no WhatsApp|Tem carro pra dar na troca|Próximos passos|Abre o WhatsApp com este anúncio/)).toHaveCount(0);
+  await expect(ficha.locator("#proximos-passos, [data-next-steps]")).toHaveCount(0);
+  await expect(ficha.getByRole("button", { name: "Compartilhar anúncio" })).toBeVisible();
 
   await page
     .getByRole("button", { name: "Ajuda para escolher", exact: true })

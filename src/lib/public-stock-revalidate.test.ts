@@ -28,7 +28,8 @@ test("páginas públicas de estoque usam TTL de 1 h (a invalidação vem do pain
   assert.match(readSrc("lib/vehicles.ts"), /TESTIMONIALS_CACHE[^]*?revalidate: 3600/);
   assert.match(readSrc("lib/stock-landing-data.ts"), /revalidate: 3600,\s*tags:\s*\[VEHICLES_PUBLIC_CACHE_TAG\]/);
   assert.doesNotMatch(readSrc("lib/stock-landing-data.ts"), /catch\s*\(/);
-  assert.match(readSrc("app/sitemap.ts"), /export const revalidate = 3600;/);
+  assert.match(readSrc("app/sitemap.ts"), /export const dynamic = "force-dynamic";/);
+  assert.doesNotMatch(readSrc("app/sitemap.ts"), /export const revalidate =/);
   assert.match(readSrc("app/sitemap.ts"), /unstable_cache\(loadPublicSitemapVehicles[^]*?revalidate: 3600,\s*tags:\s*\[VEHICLES_PUBLIC_CACHE_TAG\]/);
   assert.match(readSrc("app/llms.txt/route.ts"), /export const revalidate = 3600;/);
   assert.match(readSrc("app/llms-full.txt/route.ts"), /export const revalidate = 3600;/);
@@ -39,6 +40,7 @@ test("revalidatePublicStock expira a tag na hora e só a ficha daquele veículo"
   const source = readSrc("lib/public-stock-revalidate.ts");
   assert.match(source, /updateTag\(VEHICLES_PUBLIC_CACHE_TAG\)/);
   assert.match(source, /revalidateTag\(VEHICLES_PUBLIC_CACHE_TAG, \{ expire: 0 \}\)/);
+  assert.match(source, /revalidatePath\("\/sitemap\.xml"\)/);
   assert.match(source, /revalidatePath\("\/llms\.txt"\)/);
   assert.match(source, /revalidatePath\("\/llms-full\.txt"\)/);
   // O único revalidatePath de ficha em lote fica em revalidateAllPublicFichas.
@@ -60,6 +62,34 @@ test("revalidatePublicStock usa a API de cache adequada ao contexto", () => {
     readSrc("app/api/admin/vehicles/[id]/sell/route.ts"),
     /revalidatePublicStock\(id, undefined, "route-handler"\)/,
   );
+});
+
+test("ações de cadastro, edição, exclusão, status e venda revalidam estoque público e sitemap", () => {
+  const veiculos = readSrc("app/admin/veiculos/actions.ts");
+  const sliceAction = (source: string, name: string) => {
+    const start = source.indexOf(`export async function ${name}`);
+    assert.ok(start >= 0, `ação não encontrada: ${name}`);
+    const next = source.indexOf("\nexport async function ", start + 1);
+    return next >= 0 ? source.slice(start, next) : source.slice(start);
+  };
+  for (const name of [
+    "createVehicle",
+    "updateVehicle",
+    "deleteVehicle",
+    "markVehicleAsSold",
+    "setVehicleStatus",
+    "setVehiclesStatus",
+    "setVehicleFeatured",
+    "setVehiclePrice",
+  ]) {
+    assert.match(sliceAction(veiculos, name), /revalidatePublicStock(Many)?\(/, name);
+  }
+
+  const vendas = readSrc("app/admin/vendas/actions.ts");
+  assert.match(sliceAction(vendas, "finalizeSaleFlow"), /revalidatePublicStock\(/);
+  for (const name of ["createSale", "updateSale", "deleteSale"]) {
+    assert.match(sliceAction(vendas, name), /revalidateSales\(/, name);
+  }
 });
 
 test("operação do veículo (chave reserva, manual, na loja) revalida a ficha pública", () => {

@@ -25,6 +25,7 @@ import {
   DEFAULT_VEHICLE_CONDITIONS,
   STORE_INSPECTION_BODY,
   STORE_WARRANTY,
+  neutralizeVehicleCopy,
   isLegacyStoreInspectionCopy,
   isLegacyStoreWarrantyCopy,
   isPlaceholderCopy,
@@ -174,15 +175,15 @@ export function mergeConditions(
     }
     return {
       ...item,
-      text: fallbackIfPlaceholder(item.text, fallback.text),
+      text: neutralizeVehicleCopy(fallbackIfPlaceholder(item.text, fallback.text)),
     };
   });
 
   const introText = isLegacyStoreWarrantyCopy(intro) ? "" : (intro ?? "");
 
   return {
-    title: fallbackIfPlaceholder(title ?? "", DEFAULT_VEHICLE_CONDITIONS.title),
-    intro: fallbackIfPlaceholder(introText, DEFAULT_VEHICLE_CONDITIONS.intro),
+    title: neutralizeVehicleCopy(fallbackIfPlaceholder(title ?? "", DEFAULT_VEHICLE_CONDITIONS.title)),
+    intro: neutralizeVehicleCopy(fallbackIfPlaceholder(introText, DEFAULT_VEHICLE_CONDITIONS.intro)),
     items: mergedItems,
   };
 }

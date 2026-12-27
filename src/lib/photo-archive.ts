@@ -59,6 +59,31 @@ export function catalogPhotoJpgPath(vehicleId: string, photoId: string) {
   return `/api/catalog-jpg/${encodeURIComponent(vehicleId)}/${encodeURIComponent(photoId)}`;
 }
 
+export const VEHICLE_OG_WIDTH = 1200;
+export const VEHICLE_OG_HEIGHT = 630;
+export const VEHICLE_OG_MAX_BYTES = 150 * 1024;
+const OG_PHOTO_ID_RE = /^[a-z0-9]{16,40}$/i;
+
+export function isValidOgPhotoId(photoId: string | null | undefined): photoId is string {
+  return typeof photoId === "string" && OG_PHOTO_ID_RE.test(photoId);
+}
+
+/** Aceita `<photoId>` ou `<photoId>.jpg` / `<photoId>.jpeg` na rota `/og/veiculo/...`. */
+export function parseOgPhotoId(raw: string | null | undefined): string | null {
+  if (typeof raw !== "string") return null;
+  const id = raw.trim().replace(/\.jpe?g$/i, "");
+  return OG_PHOTO_ID_RE.test(id) ? id : null;
+}
+
+/**
+ * JPEG 1200x630 (< 150 KB) para preview de links no WhatsApp/Open Graph.
+ * Fica fora de `/api` para que crawlers gerais (WhatsApp, Telegram, X, Google)
+ * não sejam bloqueados por `Disallow: /api` no robots.txt.
+ */
+export function vehicleOgPhotoPath(vehicleId: string, photoId: string) {
+  return `/og/veiculo/${encodeURIComponent(vehicleId)}/${encodeURIComponent(photoId)}.jpg`;
+}
+
 /** JPG de uma foto já no Storage, a partir da grade do anúncio. */
 export function adminStorageJpgPath(url: string, filename: string) {
   const params = new URLSearchParams({

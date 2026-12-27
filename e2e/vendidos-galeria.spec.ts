@@ -38,7 +38,7 @@ test("galeria /vendidos exibe título, subtítulo, fotos 4:5 com srcset/LQIP só
   ).toBeVisible();
   await expect(page.locator('meta[name="description"]')).toHaveAttribute(
     "content",
-    "Fotos de clientes com os veículos vendidos pela Garagem.",
+    "Fotos de clientes com os veículos vendidos pela Garagem. Confira o arquivo real de entregas no Espírito Santo com procedência e atendimento via WhatsApp.",
   );
 
   const recentSection = page.locator("[data-recent-deliveries-section]");

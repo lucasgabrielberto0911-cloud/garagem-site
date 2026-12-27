@@ -13,9 +13,9 @@ import {
 } from "@/lib/consent";
 
 /**
- * GA só com aceite. O Pixel sobe no aceite e no clique de anúncio (fbclid /
- * utm meta|facebook|fb|ig|instagram), mesmo com "só o essencial". O fbevents
- * entra afterInteractive.
+ * GA só com aceite. Se o visitante escolher "só o essencial", o Meta Pixel não
+ * sobe nem dispara (mesmo em visitas de anúncio). Antes da escolha, visita de
+ * anúncio mantém atribuição até o visitante decidir. O fbevents entra afterInteractive.
  */
 export function MarketingScripts() {
   const [analytics, setAnalytics] = useState(false);

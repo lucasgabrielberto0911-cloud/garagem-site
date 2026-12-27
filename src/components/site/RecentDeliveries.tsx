@@ -8,6 +8,7 @@ import {
   RECENT_DELIVERIES_FICHA_LIMIT,
   RECENT_DELIVERIES_GRID_SIZES,
   RECENT_DELIVERIES_HOME_LIMIT,
+  RECENT_DELIVERIES_HOME_MAX_WIDTH,
   RECENT_DELIVERIES_PAGE_SIZE,
   RECENT_DELIVERIES_STRIP_SIZES,
   getRecentDeliveries,
@@ -80,7 +81,11 @@ export function HomeRecentDeliveriesStrip({
   items?: readonly RecentDeliveryCardItem[];
 }) {
   const deliveries =
-    items ?? getRecentDeliveries({ limit: RECENT_DELIVERIES_HOME_LIMIT });
+    items ??
+    getRecentDeliveries({
+      limit: RECENT_DELIVERIES_HOME_LIMIT,
+      maxWidth: RECENT_DELIVERIES_HOME_MAX_WIDTH,
+    });
   if (deliveries.length === 0) return null;
 
   const list = (

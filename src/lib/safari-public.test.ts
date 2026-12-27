@@ -39,7 +39,7 @@ test("chat no iPad não ignora o teclado por breakpoint de 1024px", () => {
 });
 
 test("layout público não depende de 100vh", () => {
-  const layout = src("app/(site)/layout.tsx");
+  const layout = src("components/site/SiteShell.tsx");
   const offline = src("app/offline/page.tsx");
   assert.match(layout, /min-h-app-screen/);
   assert.doesNotMatch(layout, /min-h-screen/);

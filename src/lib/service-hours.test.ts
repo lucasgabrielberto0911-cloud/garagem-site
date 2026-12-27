@@ -245,7 +245,7 @@ test("VehicleMobileBar e bloco desktop da ficha exibem o aviso de expediente jun
   );
   const desktopBlock = pageSrc.slice(
     pageSrc.indexOf("Falar no WhatsApp"),
-    pageSrc.indexOf("Agendar visita"),
+    pageSrc.indexOf("<VehicleTrustNotes"),
   );
   assert.match(desktopBlock, /<WhatsAppServiceHoursStatus/);
   assert.match(pageSrc, /pickServiceHoursConfig\(publicSite\)/);

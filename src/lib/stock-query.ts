@@ -15,10 +15,10 @@ export const STOCK_PAGE_SIZE = 16;
 
 /**
  * Quantidade de cards carregados cedo na primeira dobra (web.dev/articles/fetch-priority).
- * Celular (2 col): 2 linhas = 4 cards; desktop (4 col): 1ª linha + início da 2ª = 6–8.
- * 6 cobre toda a 1ª dobra móvel e 1,5 linha no desktop sem congestionar 4G lento.
+ * Celular (2 col): até 2 linhas = 4 cards; desktop (4 col): 1ª linha completa = 4 cards.
+ * Os demais cards ficam com `loading="lazy"` e `fetchPriority="low"`.
  */
-export const STOCK_PRIORITY_COUNT = 6;
+export const STOCK_PRIORITY_COUNT = 4;
 /** Home e landings têm hero acima da grade; 4 cards completam a 1ª dobra. */
 export const HOME_PRIORITY_COUNT = 4;
 

@@ -33,7 +33,7 @@ test("ficha: Ajuda para escolher fica abaixo do WhatsApp, discreta (contorno ou 
   assert.match(blocks.join("\n"), /source="ficha"/);
   assert.doesNotMatch(blocks.join("\n"), /source="ficha-header"/);
   assert.ok(page.indexOf("<WhatsAppButton") < page.indexOf("<ChatOpenButton"));
-  assert.ok(page.indexOf("<VehicleQuickActions") < page.indexOf("<ChatOpenButton"));
+  assert.ok(page.indexOf("<VehicleTrustNotes") < page.indexOf("<ChatOpenButton"));
 });
 
 test("home não herda o vermelho sólido da ficha", () => {

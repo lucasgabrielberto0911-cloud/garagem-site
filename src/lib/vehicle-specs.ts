@@ -9,6 +9,7 @@ import {
   isLegacyStoreInspectionCopy,
   withoutInspectionDisclaimer,
 } from "@/lib/vehicle-conditions";
+import { formatFuelLabel } from "@/lib/vehicle-display";
 
 export const SPEC_EMPTY = "Não informado";
 export const SPEC_EMPTY_FEMININE = "Não informada";
@@ -89,7 +90,7 @@ export function buildVehiclePublicSpecs(
 ): VehicleSpecRow[] {
   const yearValue = formatVehicleYearRange(vehicle.year, vehicle.yearModel);
   const transmission = specValue(vehicle.transmission);
-  const fuel = specValue(vehicle.fuel);
+  const fuel = specValue(formatFuelLabel(vehicle.fuel));
   const color = specValue(vehicle.color, SPEC_EMPTY_FEMININE);
 
   const rows: VehicleSpecRow[] = [

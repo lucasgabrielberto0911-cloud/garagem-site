@@ -12,7 +12,7 @@ function readSrc(rel: string) {
 
 test("WCAG 2.4.11: páginas públicas definem scroll-padding coerente com SiteHeader, MobileBottomNav e VehicleMobileBar", () => {
   const css = readSrc("app/globals.css");
-  const siteLayout = readSrc("app/(site)/layout.tsx");
+  const siteLayout = readSrc("components/site/SiteShell.tsx");
   const adminLayout = readSrc("app/admin/layout.tsx");
   const linksLayout = readSrc("app/links/layout.tsx");
 
@@ -65,7 +65,7 @@ test("chat aberto em tela cheia e teclado virtual (data-chat-keyboard) zeram scr
 });
 
 test("skip link único respeita safe-area, alvo mínimo de 44px e mantém foco visível em cards com overflow hidden", () => {
-  const layout = readSrc("app/(site)/layout.tsx");
+  const layout = readSrc("components/site/SiteShell.tsx");
   const css = readSrc("app/globals.css");
 
   // Apenas um skip link para #conteudo, acima do SiteHeader (z-[80]) e com alvo >= 44px.

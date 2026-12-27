@@ -33,7 +33,7 @@ export function FavoritesLink({ className = "" }: { className?: string }) {
         Favoritos
       </span>
       {ready && count > 0 ? (
-        <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-[10px] font-semibold text-white 2xl:static 2xl:ml-0.5">
+        <span className="absolute -right-1 -top-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-brand px-1 text-xs font-semibold text-white 2xl:static 2xl:ml-0.5">
           {count > 9 ? "9+" : count}
         </span>
       ) : null}

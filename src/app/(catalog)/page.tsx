@@ -28,13 +28,14 @@ import {
   IconShieldCheck,
   IconSwap,
 } from "@/components/site/icons";
-import { buildPageMetadata, itemListJsonLd, localBusinessJsonLd, websiteJsonLd } from "@/lib/seo";
+import { SiteBusinessJsonLd } from "@/components/site/SiteBusinessJsonLd";
+import { buildPageMetadata, itemListJsonLd, websiteJsonLd } from "@/lib/seo";
 import { WHATSAPP_MESSAGES, site } from "@/lib/site";
-import { getGoogleReviews, getPublishedFaq } from "@/lib/site-content";
+import { getPublishedFaq } from "@/lib/site-content";
 import { getPublicSite } from "@/lib/site-settings";
 import { enrichFirstPaintVehiclesWithLqip } from "@/lib/photo-lqip";
 import { HOME_PRIORITY_COUNT } from "@/lib/stock-query";
-import { getFeaturedVehicles, getPublicStockBrands, getTestimonials } from "@/lib/vehicles";
+import { getFeaturedVehicles, getTestimonials } from "@/lib/vehicles";
 import { MAX_HOME_FEATURED } from "@/lib/featured";
 import { HOME_SEO_DESCRIPTION, HOME_SEO_TITLE } from "@/lib/seo-local";
 
@@ -81,6 +82,7 @@ export default async function HomePage() {
   return (
     <>
       <JsonLd data={websiteJsonLd()} />
+      <SiteBusinessJsonLd includeReviews />
       {featured.length > 0 ? (
         <JsonLd
           data={itemListJsonLd(featured, {
@@ -270,7 +272,7 @@ export default async function HomePage() {
             ))}
           </div>
         }>
-          <HomeTestimonials publicSite={publicSite} />
+          <HomeTestimonials />
         </Suspense>
         <HomeRecentDeliveriesStrip />
         <div className="mt-5">
@@ -296,7 +298,7 @@ export default async function HomePage() {
         <div className="mt-5 overflow-hidden bg-white/[0.04]">
           <dl className="grid divide-y divide-white/10 sm:grid-cols-3 sm:divide-x sm:divide-y-0">
             <div className="px-4 py-3.5">
-              <dt className="font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 WhatsApp
               </dt>
               <dd className="mt-1 font-display text-base font-semibold text-cream">
@@ -304,14 +306,14 @@ export default async function HomePage() {
               </dd>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 <IconClock className="h-3.5 w-3.5 text-brand-light" />
                 Horário
               </dt>
               <dd className="mt-1 text-sm leading-snug text-cream">{publicSite.hours}</dd>
             </div>
             <div className="px-4 py-3.5">
-              <dt className="flex items-center gap-1.5 font-display text-[11px] font-semibold uppercase tracking-wide text-muted">
+              <dt className="flex items-center gap-1.5 font-display text-xs font-semibold uppercase tracking-wide text-muted">
                 <IconMapPin className="h-3.5 w-3.5 text-brand-light" />
                 Modalidade
               </dt>
@@ -347,7 +349,7 @@ export default async function HomePage() {
             aria-hidden="true"
           />
           <div className="px-5 py-6 sm:px-7 sm:py-7">
-            <p className="font-display text-[11px] font-semibold uppercase tracking-[0.16em] text-brand-light">
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.16em] text-brand-light">
               Avaliação sem compromisso
             </p>
             <h2 className="mt-1 font-display text-xl font-semibold tracking-tight text-cream sm:text-2xl">
@@ -445,27 +447,13 @@ export default async function HomePage() {
 }
 
 // Dados abaixo da dobra não bloqueiam a busca e as capas do estoque.
-async function HomeTestimonials({ publicSite }: { publicSite: Awaited<ReturnType<typeof getPublicSite>> }) {
-  const data = await Promise.all([
-    getTestimonials(6),
-    getGoogleReviews(),
-    getPublicStockBrands(),
-  ]).catch(error => {
+async function HomeTestimonials() {
+  const testimonials = await getTestimonials(6).catch(error => {
     console.error("[home] falha ao carregar depoimentos:", error);
     return null;
   });
-  if (!data) return null;
-  const [testimonials, google, offeredBrands] = data;
-  const reviews = testimonials.filter(item => !String(item.id).startsWith("seed-"));
-  return <>
-    {reviews.length > 0 ? <JsonLd data={localBusinessJsonLd(publicSite, reviews.map(item => ({
-      name: item.name,
-      city: item.city,
-      message: item.message,
-      rating: item.rating,
-    })), google, offeredBrands)} /> : null}
-    <div className="mt-4"><Testimonials items={testimonials} /></div>
-  </>;
+  if (!testimonials) return null;
+  return <div className="mt-4"><Testimonials items={testimonials} /></div>;
 }
 
 async function HomeFaq() {

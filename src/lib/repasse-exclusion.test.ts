@@ -199,6 +199,7 @@ test("guarda estática: rotas públicas, feeds, chat, placar e metas nunca vazam
   for (const routeFile of [
     "src/app/api/foto-jpg/[vehicleId]/[photoId]/route.ts",
     "src/app/api/fotos/story/[vehicleId]/route.ts",
+    "src/app/og/veiculo/[vehicleId]/[photoId]/route.ts",
     "src/app/api/funil/route.ts",
   ]) {
     const src = readSrc(routeFile);

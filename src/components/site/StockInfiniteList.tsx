@@ -2,7 +2,8 @@
 
 import { useSpeculativeLoading } from "./useSpeculativeLoading";
 import {
-  memo,
+  Suspense,
+  lazy,
   useCallback,
   useEffect,
   useRef,
@@ -12,10 +13,9 @@ import {
 import { InfiniteSentinel } from "@/components/InfiniteSentinel";
 import { VehicleCardSkeletonGrid } from "@/components/site/VehicleCardSkeleton";
 import { HideStockCardInterest } from "@/components/site/HideStockCardInterest";
-import { VehicleGrid } from "@/components/site/VehicleGrid";
 import { StockReturnCapture } from "@/components/site/StockReturnCapture";
 import { requestJson } from "@/lib/request-json";
-import { STOCK_PRIORITY_COUNT, type VehicleCardRecord } from "@/lib/stock-query";
+import type { VehicleCardRecord } from "@/lib/stock-query";
 import { clearStockPosition, readStockPosition, restoreStockPosition, type StockPosition } from "@/lib/stock-return";
 
 type StockQuery = Record<string, string | undefined>;
@@ -39,10 +39,15 @@ async function fetchStockVehicles(url: string, signal?: AbortSignal) {
   return data.vehicles;
 }
 
-const MemoVehicleGrid = memo(VehicleGrid);
+const loadExtraGridModule = () => import("./StockExtraGrid");
+const LazyStockExtraGrid = lazy(() =>
+  loadExtraGridModule().then((mod) => ({ default: mod.StockExtraGrid })),
+);
 
 export function StockInfiniteList({
-  initialVehicles,
+  initialGrid,
+  initialIds,
+  initialFeaturedCount = 0,
   total,
   pageSize,
   query,
@@ -50,7 +55,9 @@ export function StockInfiniteList({
   empty,
   paused = false,
 }: {
-  initialVehicles: VehicleCardRecord[];
+  initialGrid: ReactNode;
+  initialIds: string[];
+  initialFeaturedCount?: number;
   total: number;
   pageSize: number;
   query: StockQuery;
@@ -58,7 +65,7 @@ export function StockInfiniteList({
   empty: ReactNode;
   paused?: boolean;
 }) {
-  const [vehicles, setVehicles] = useState(initialVehicles);
+  const [extraVehicles, setExtraVehicles] = useState<VehicleCardRecord[]>([]);
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -67,7 +74,9 @@ export function StockInfiniteList({
   const [positionPath, setPositionPath] = useState<string | null>(null);
   const [exhausted, setExhausted] = useState(false);
   const pageRef = useRef(1);
-  const vehiclesRef = useRef(initialVehicles);
+  const extraVehiclesRef = useRef<VehicleCardRecord[]>([]);
+  const initialIdsRef = useRef(initialIds);
+  initialIdsRef.current = initialIds;
   const listRef = useRef<HTMLDivElement>(null);
   const loadingRef = useRef(false);
   const requestGenerationRef = useRef(0);
@@ -80,7 +89,10 @@ export function StockInfiniteList({
   const queryRef = useRef(query);
   queryRef.current = query;
 
-  const hasMore = !exhausted && vehicles.length < total;
+  const initialCount = initialIds.length;
+  const loadedCount = initialCount + extraVehicles.length;
+  const hasMore = !exhausted && loadedCount < total;
+  const remainingDestaqueLimit = Math.max(0, 3 - initialFeaturedCount);
   const positionReady = positionPath === returnTo;
   const returnPage = position ? Math.min(position.page, Math.max(1, Math.ceil(total / pageSize))) : 1;
 
@@ -174,20 +186,27 @@ export function StockInfiniteList({
     const nextPage = pageRef.current + 1;
     const buffered =
       bufferRef.current?.page === nextPage ? bufferRef.current.vehicles : null;
+    const gridChunkPromise = loadExtraGridModule().catch(() => null);
 
     try {
       let incoming = buffered;
       if (!incoming) {
         setLoading(true);
-        incoming = await loadPage(nextPage);
+        const [rows] = await Promise.all([loadPage(nextPage), gridChunkPromise]);
+        incoming = rows;
+      } else {
+        await gridChunkPromise;
       }
       if (generation !== requestGenerationRef.current) return;
       bufferRef.current = null;
-      const seen = new Set(vehiclesRef.current.map((item) => item.id));
+      const seen = new Set([
+        ...initialIdsRef.current,
+        ...extraVehiclesRef.current.map((item) => item.id),
+      ]);
       const fresh = incoming.filter((item) => !seen.has(item.id));
       if (!fresh.length) setExhausted(true);
-      vehiclesRef.current = [...vehiclesRef.current, ...fresh];
-      setVehicles(vehiclesRef.current);
+      extraVehiclesRef.current = [...extraVehiclesRef.current, ...fresh];
+      setExtraVehicles(extraVehiclesRef.current);
       pageRef.current = nextPage;
       setPage(nextPage);
     } catch (error) {
@@ -218,18 +237,22 @@ export function StockInfiniteList({
     return restoreStockPosition(position, listRef.current, finish);
   }, [position, page, returnPage, hasMore]);
 
-  if (initialVehicles.length === 0) return <>{empty}</>;
+  if (initialCount === 0) return <>{empty}</>;
 
   return (
     <>
       <StockReturnCapture returnTo={returnTo} page={page} containerRef={listRef}>
         <HideStockCardInterest>
-          <MemoVehicleGrid
-            vehicles={vehicles}
-            returnTo={returnTo}
-            priorityCount={STOCK_PRIORITY_COUNT}
-            photoLayout="stock"
-          />
+          {initialGrid}
+          {extraVehicles.length > 0 ? (
+            <Suspense fallback={<VehicleCardSkeletonGrid count={2} largePhoto />}>
+              <LazyStockExtraGrid
+                vehicles={extraVehicles}
+                returnTo={returnTo}
+                destaqueLimit={remainingDestaqueLimit}
+              />
+            </Suspense>
+          ) : null}
         </HideStockCardInterest>
       </StockReturnCapture>
 
@@ -238,7 +261,7 @@ export function StockInfiniteList({
           onVisible={loadMore}
           disabled={paused || !positionReady || loading || failed || Boolean(position)}
           rootMargin={speculativeLoading ? "320px 0px" : "240px 0px"}
-          watchKey={vehicles.length}
+          watchKey={loadedCount}
         >
           {loading ? (
             <div aria-live="polite">
@@ -270,11 +293,11 @@ export function StockInfiniteList({
             </button>
           )}
         </InfiniteSentinel>
-      ) : vehicles.length > 0 ? (
+      ) : loadedCount > 0 ? (
         <p className="mt-6 text-center text-xs uppercase tracking-wider text-cream/80">
           {total === 1
             ? "1 veículo neste filtro"
-            : `Você viu os ${vehicles.length} veículos`}
+            : `Você viu os ${loadedCount} veículos`}
         </p>
       ) : null}
     </>

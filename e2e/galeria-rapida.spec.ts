@@ -1,7 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { PrismaClient } from "@prisma/client";
 
-test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mantém imagem visível durante espera", async ({ page }) => {
+test("galeria prioriza a foto ativa, não dobra download e mantém imagem visível durante espera", async ({ page }) => {
   const db = new PrismaClient();
   const id = `ce2egaleria${Date.now().toString(36).padStart(10, "0")}${Math.random().toString(36).slice(2, 6)}`;
   const photoUrl = (order: number) =>
@@ -67,19 +67,17 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
     const slides = page.locator(".gallery-strip > li");
     await expect(slides).toHaveCount(7);
 
-    // 1ª, 2ª e 3ª fotos já montadas com loading="eager" (sem loading="lazy").
-    for (const idx of [0, 1, 2]) {
-      const imgs = slides.nth(idx).locator("img");
-      await expect(imgs.first()).toHaveAttribute("loading", "eager");
-      const count = await imgs.count();
-      for (let j = 0; j < count; j++) {
-        await expect(imgs.nth(j)).not.toHaveAttribute("loading", "lazy");
-      }
-    }
+    // Capa prioritária e vizinha montada com carregamento sob demanda.
+    const cover = slides.nth(0).locator('img:not([alt=""])');
+    await expect(cover).toHaveAttribute("loading", "eager");
+    await expect(cover).toHaveAttribute("fetchpriority", "high");
+    await expect(slides.nth(1).locator('img:not([alt=""])')).toHaveAttribute("loading", "lazy");
 
-    // Não baixa todas as fotos de uma vez na abertura.
-    for (const idx of [3, 4, 5, 6]) {
+    // Fotos distantes não são montadas nem baixadas na abertura.
+    for (const idx of [2, 3, 4, 5, 6]) {
       await expect(slides.nth(idx).locator("img")).toHaveCount(0);
+      expect(requestCounts.get(previewUrl(idx)) ?? 0).toBe(0);
+      expect(requestCounts.get(photoUrl(idx)) ?? 0).toBe(0);
     }
 
     // Avança rápido até um slide distante (slide 4) enquanto a foto do slide ainda está pendente.
@@ -89,11 +87,10 @@ test("galeria pré-carrega vizinhas sem loading=lazy, não dobra download e mant
     }
     await expect(slides.nth(4)).toBeInViewport({ ratio: 0.8 });
 
-    // Anterior (3), atual (4) e seguinte (5) montados sem loading="lazy".
+    // Foto ativa eager, vizinhas montadas com loading="lazy".
     for (const idx of [3, 4, 5]) {
       const img = slides.nth(idx).locator('img:not([alt=""])');
-      await expect(img).toHaveAttribute("loading", "eager");
-      await expect(img).not.toHaveAttribute("loading", "lazy");
+      await expect(img).toHaveAttribute("loading", idx === 4 ? "eager" : "lazy");
     }
 
     // Enquanto a foto do slide 4 (-g800-preview.webp ou -g800.webp) ainda não terminou,

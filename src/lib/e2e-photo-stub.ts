@@ -13,7 +13,8 @@ export function isE2ePhotoStubUrl(url: string) {
   if (
     path.includes("/fotos/") ||
     path.includes("/api/fotos/") ||
-    path.includes("/api/catalog-jpg/")
+    path.includes("/api/catalog-jpg/") ||
+    path.includes("/og/veiculo/")
   ) {
     return true;
   }

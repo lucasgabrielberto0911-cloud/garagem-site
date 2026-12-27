@@ -42,12 +42,24 @@ function findElements(
 }
 
 function withMockAnalytics(run: (events: { fbq: unknown[][]; gtag: unknown[][] }) => void) {
-  const prevWindow = (globalThis as { window?: unknown }).window;
+  const g = globalThis as {
+    window?: unknown;
+    location?: unknown;
+    document?: unknown;
+    fetch?: unknown;
+  };
+  const prevWindow = g.window;
+  const prevLocation = g.location;
+  const prevDocument = g.document;
+  const prevFetch = g.fetch;
   const fbqCalls: unknown[][] = [];
   const gtagCalls: unknown[][] = [];
 
-  (globalThis as { window?: unknown }).window = {
+  g.window = {
     location: { search: "", pathname: "/estoque" },
+    localStorage: {
+      getItem: (key: string) => (key === "garagem_consent" ? "accepted" : null),
+    },
     fbq: (...args: unknown[]) => {
       fbqCalls.push(args);
     },
@@ -56,15 +68,29 @@ function withMockAnalytics(run: (events: { fbq: unknown[][]; gtag: unknown[][] }
     },
     setTimeout: globalThis.setTimeout.bind(globalThis),
   };
+  g.location = { pathname: "/estoque", search: "", origin: "https://www.suagaragem.net" };
+  g.document = { referrer: "" };
+  g.fetch = async () => new Response(null, { status: 204 });
 
   try {
     run({ fbq: fbqCalls, gtag: gtagCalls });
   } finally {
     if (prevWindow === undefined) {
-      delete (globalThis as { window?: unknown }).window;
+      delete g.window;
     } else {
-      (globalThis as { window?: unknown }).window = prevWindow;
+      g.window = prevWindow;
     }
+    if (prevLocation === undefined) {
+      delete g.location;
+    } else {
+      g.location = prevLocation;
+    }
+    if (prevDocument === undefined) {
+      delete g.document;
+    } else {
+      g.document = prevDocument;
+    }
+    g.fetch = prevFetch;
   }
 }
 

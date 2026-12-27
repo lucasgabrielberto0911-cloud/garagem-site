@@ -290,7 +290,8 @@ test("VehicleGrid entrega o mesmo anúncio em todas as listas, sem uma variante 
   assert.match(readSrc("components/site/VehicleCardSkeleton.tsx"), /lg:grid-cols-4/);
   for (const source of [
     "app/(catalog)/page.tsx",
-    "components/site/StockInfiniteList.tsx",
+    "components/site/EstoqueBrowse.tsx",
+    "components/site/StockExtraGrid.tsx",
     "components/site/FavoritesList.tsx",
     "components/site/SimilarVehicles.tsx",
   ]) assert.match(readSrc(source), /VehicleGrid/);

@@ -45,6 +45,7 @@ import {
   type PromoVehicle,
 } from "./vehicle-promo-kit";
 import { site } from "./site";
+import { PROMO_HOOK_OPTIONS } from "./vehicle-promo-options";
 import { VehiclePromoKitModal } from "@/components/admin/VehiclePromoKitModal";
 import { SheetActions } from "@/components/admin/vehicles-table/SheetActions";
 import type { VehicleRow } from "@/components/admin/VehiclesTable";
@@ -409,8 +410,8 @@ test("textos prontos do Kit de Divulgação (disponível e vendido): usa somente
       );
       assert.doesNotMatch(
         text,
-        /99263|8706/,
-        `${channel} (${label}) não pode conter telefone de outra loja`,
+        /99263|8706|99623|6706/,
+        `${channel} (${label}) não pode conter telefone trocado/de outra loja`,
       );
 
       assert.match(text, /Linhares/);
@@ -1043,4 +1044,32 @@ test("hidratação de fotos do Kit: detecta listagem com apenas 1 foto (take: 1)
     ),
     /^\/api\/fotos\/story\/veh-1\?url=.*&probe=1$/,
   );
+});
+
+test("textos prontos do kit usam exclusivamente o telefone oficial (27) 99633-0706 em todos os ganchos e canais", () => {
+  const builders = [
+    ["WhatsApp", buildWhatsAppPromo],
+    ["Instagram", buildInstagramPromo],
+    ["OLX/Marketplace", buildMarketplacePromo],
+  ] as const;
+
+  for (const { value: hook } of PROMO_HOOK_OPTIONS) {
+    for (const [channel, build] of builders) {
+      const text = build(mockVehicle, { hook });
+      assert.ok(
+        text.includes("(27) 99633-0706"),
+        `${channel} (${hook}) deve exibir (27) 99633-0706`,
+      );
+      assert.doesNotMatch(
+        text,
+        /99623|6706|99263|8706/,
+        `${channel} (${hook}) não pode conter telefone trocado/de outra loja`,
+      );
+      const foundPhones = text.match(/\(27\)\s*9\d{4}-\d{4}/g) ?? [];
+      assert.ok(foundPhones.length >= 1, `${channel} (${hook}) deve conter telefone`);
+      for (const phone of foundPhones) {
+        assert.equal(phone, "(27) 99633-0706", `${channel} (${hook}) telefone inesperado: ${phone}`);
+      }
+    }
+  }
 });

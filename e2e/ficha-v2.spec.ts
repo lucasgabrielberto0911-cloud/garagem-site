@@ -57,7 +57,7 @@ test("celular: garantia e vistoria na primeira tela, acima da barra com preço",
   await expect(page.locator("[data-ficha-page] .ficha-spec-grid >> text=/^(Ano|km|Câmbio|Combustível|Cor)$/")).toHaveCount(0);
 });
 
-test("computador: aviso de cookies fora da galeria e segundo WhatsApp na coluna direita", async ({ page }) => {
+test("computador: aviso de cookies fora da galeria e sem segundo WhatsApp na coluna direita", async ({ page }) => {
   test.skip(page.viewportSize()!.width < 1024, "só computador");
   for (const [width, height] of [[1024, 768], [1366, 768], [1440, 900]]) {
     await page.setViewportSize({ width, height });
@@ -68,9 +68,8 @@ test("computador: aviso de cookies fora da galeria e segundo WhatsApp na coluna 
     const principal = (await page.locator("aside").getByRole("link", { name: "Falar no WhatsApp", exact: true }).boundingBox())!;
     expect(principal.y + principal.height).toBeLessThanOrEqual(aviso.y);
   }
-  const segundo = page.locator("aside [data-ficha-second-cta]").getByRole("link", { name: "Tirar dúvidas no WhatsApp", exact: true });
-  await expect(segundo).toBeVisible();
-  expect(new URL((await segundo.getAttribute("href"))!).hostname).toBe("wa.me");
+  await expect(page.locator("aside [data-ficha-second-cta]")).toHaveCount(0);
+  await expect(page.locator("aside").getByRole("link", { name: "Tirar dúvidas no WhatsApp", exact: true })).toHaveCount(0);
 });
 
 test("textos da ficha têm pelo menos 14px", async ({ page }) => {

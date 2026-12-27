@@ -344,16 +344,32 @@ export function MissingModelForm({
               Política de privacidade
             </Link>
           </p>
-          <label htmlFor={ids.consent} className="mt-3 flex min-h-11 cursor-pointer items-start gap-3 py-1 text-sm leading-snug text-cream">
-            <input
-              id={ids.consent}
-              name="consent"
-              type="checkbox"
-              value="sim"
-              aria-invalid={Boolean(errors.consent) || undefined}
-              aria-describedby={errors.consent ? `${ids.consent}-erro` : undefined}
-              className="mt-0.5 h-5 w-5 shrink-0 accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-            />
+          <label htmlFor={ids.consent} className="mt-3 flex min-h-11 cursor-pointer items-start gap-2 py-1 text-sm leading-snug text-cream">
+            <span className="relative -ml-2 -mt-2 inline-flex h-11 w-11 shrink-0 items-center justify-center">
+              <input
+                id={ids.consent}
+                name="consent"
+                type="checkbox"
+                value="sim"
+                aria-invalid={Boolean(errors.consent) || undefined}
+                aria-describedby={errors.consent ? `${ids.consent}-erro` : undefined}
+                className="peer absolute inset-0 h-11 w-11 cursor-pointer opacity-0 touch-manipulation"
+              />
+              <span
+                aria-hidden="true"
+                className="pointer-events-none flex h-5 w-5 items-center justify-center rounded-[3px] border border-white/40 bg-asphalt text-white transition peer-checked:border-brand peer-checked:bg-brand peer-focus-visible:ring-2 peer-focus-visible:ring-brand peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-ink [&>svg]:opacity-0 peer-checked:[&>svg]:opacity-100"
+              >
+                <svg viewBox="0 0 16 16" fill="none" className="h-3.5 w-3.5">
+                  <path
+                    d="M3.5 8.5 6.5 11.5 12.5 4.5"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              </span>
+            </span>
             <span>
               Autorizo a Garagem a entrar em contato pelo telefone informado quando chegar um veículo compatível.
             </span>

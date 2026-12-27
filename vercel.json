@@ -57,6 +57,36 @@
       "permanent": true
     },
     {
+      "source": "/about",
+      "destination": "/sobre",
+      "statusCode": 301
+    },
+    {
+      "source": "/about/",
+      "destination": "/sobre",
+      "statusCode": 301
+    },
+    {
+      "source": "/contact",
+      "destination": "/contato",
+      "statusCode": 301
+    },
+    {
+      "source": "/contact/",
+      "destination": "/contato",
+      "statusCode": 301
+    },
+    {
+      "source": "/privacy",
+      "destination": "/privacidade",
+      "statusCode": 301
+    },
+    {
+      "source": "/privacy/",
+      "destination": "/privacidade",
+      "statusCode": 301
+    },
+    {
       "source": "/honda-hrv-2020",
       "destination": "/estoque",
       "statusCode": 301

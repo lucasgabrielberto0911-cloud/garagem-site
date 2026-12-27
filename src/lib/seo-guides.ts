@@ -243,7 +243,7 @@ export const SEO_GUIDES: readonly SeoGuide[] = [
       {
         question: "Posso pedir vídeo de dois carros?",
         answer:
-          "Sim. Use “Pedir vídeo” em cada ficha ou chame no WhatsApp.",
+          "Sim. Chame no WhatsApp pelo botão da ficha de cada carro e peça os vídeos.",
       },
       {
         question: "Como funciona para ver o carro ou fazer test-drive?",

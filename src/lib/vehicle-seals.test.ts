@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { test } from "node:test";
 import { VehicleMobileSummary } from "@/components/site/VehicleMobileDossier";
-import { VehicleQuickActions } from "@/components/site/VehicleQuickActions";
 import { VehicleSeals } from "@/components/site/VehicleSeals";
 import { publicDossierChips } from "@/lib/vehicle-dossier";
 import { publicVehicleSeals, dossierSeals } from "./vehicle-seals";
@@ -177,33 +176,4 @@ test("VehicleMobileSummary exibe selos de dossiê apenas quando disponível", ()
   assert.doesNotMatch(soldHtml, /Chave reserva/);
   assert.doesNotMatch(soldHtml, /Manual do proprietário/);
   assert.doesNotMatch(soldHtml, /Vídeo disponível/);
-});
-
-test("VehicleQuickActions muda 'Pedir vídeo' para 'Ver vídeo no WhatsApp' quando hasVideo é true", () => {
-  const baseProps = {
-    contentId: "v-test-1",
-    contentSlug: "honda-fit-2020-v-test-1",
-    contentPath: "/estoque/honda-fit-2020-v-test-1",
-    contentName: "Honda Fit 2020",
-    value: 62900,
-    make: "Honda",
-    model: "Fit",
-    year: 2020,
-    video: "Quero vídeo",
-    finance: "Quero financiar",
-    trade: "Tenho troca",
-  };
-
-  const withoutVideo = renderToStaticMarkup(
-    createElement(VehicleQuickActions, { ...baseProps, hasVideo: false }),
-  );
-  assert.match(withoutVideo, /Pedir vídeo/);
-  assert.doesNotMatch(withoutVideo, /Ver vídeo no WhatsApp/);
-
-  const withVideo = renderToStaticMarkup(
-    createElement(VehicleQuickActions, { ...baseProps, hasVideo: true }),
-  );
-  assert.match(withVideo, /Ver vídeo no WhatsApp/);
-  assert.match(withVideo, /aria-label="Ver vídeo deste veículo no WhatsApp"/);
-  assert.doesNotMatch(withVideo, />Pedir vídeo</);
 });

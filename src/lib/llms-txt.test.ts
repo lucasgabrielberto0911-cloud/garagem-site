@@ -59,6 +59,8 @@ test("buildLlmsTxt traz identidade, páginas atuais, 13 cidades, guias e marcas 
   assert.match(output, /\[Honda\]\(https:\/\/www\.suagaragem\.net\/marca\/honda\)/);
   assert.doesNotMatch(output, /Ignorar modelo aqui/);
   assert.doesNotMatch(output, /Google Maps \/ Perfil da Empresa:/);
+  assert.match(output, /## Quando usar a Garagem \(When to use\)/);
+  assert.match(output, /\/ficha-md\/\[id\]/);
   assertBrandRule(output);
   assert.doesNotMatch(output, FORBIDDEN_COPY);
 });

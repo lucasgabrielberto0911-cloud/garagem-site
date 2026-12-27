@@ -5,7 +5,7 @@ import test from "node:test";
 const read = (path: string) => readFileSync(path, "utf8");
 
 test("Auditoria Fluxo #14: 'Pular para o conteúdo' vem antes do cabeçalho", () => {
-  const layout = read("src/app/(site)/layout.tsx");
+  const layout = read("src/components/site/SiteShell.tsx");
   assert.ok(layout.indexOf("Pular para o conteúdo") < layout.indexOf("<SiteHeader />"));
 });
 

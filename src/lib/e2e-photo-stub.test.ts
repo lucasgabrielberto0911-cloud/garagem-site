@@ -7,6 +7,7 @@ test("intercepta rotas de foto do site, da API e do Storage", () => {
   assert.equal(isE2ePhotoStubUrl("http://127.0.0.1:3362/fotos/v1/abc-card.webp"), true);
   assert.equal(isE2ePhotoStubUrl("http://127.0.0.1:3362/api/fotos/v1/abc.webp"), true);
   assert.equal(isE2ePhotoStubUrl("http://127.0.0.1:3362/api/catalog-jpg/v1/abc.jpg"), true);
+  assert.equal(isE2ePhotoStubUrl("http://127.0.0.1:3362/og/veiculo/v1/abc.jpg"), true);
   assert.equal(
     isE2ePhotoStubUrl("https://xxxx.supabase.co/storage/v1/object/public/veiculos/a.jpg"),
     true,

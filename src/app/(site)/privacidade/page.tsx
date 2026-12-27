@@ -6,11 +6,12 @@ import { PHONES, WHATSAPP_MESSAGES, site } from "@/lib/site";
 
 export const metadata: Metadata = buildPageMetadata({
   title: `Política de privacidade | ${site.name}`,
-  description: `Como a ${site.name} coleta, usa e protege os dados pessoais dos clientes, conforme a LGPD.`,
+  description:
+    "Política de privacidade da Garagem conforme a LGPD: cookies essenciais sem Meta Pixel, envio opcional de placa e fotos no /vender e atendimento via WhatsApp.",
   path: "/privacidade",
 });
 
-const UPDATED_AT = "outubro de 2026";
+const UPDATED_AT = "dezembro de 2026";
 
 export default function PrivacidadePage() {
   return (
@@ -37,7 +38,10 @@ export default function PrivacidadePage() {
                 <strong className="text-cream">Dados que você envia:</strong>{" "}
                 nome, telefone e informações do veículo (marca, modelo, ano,
                 quilometragem e observações) quando você preenche o formulário de
-                avaliação da página Vender/Trocar. No estoque e na ficha, se você
+                avaliação da página Vender/Trocar — incluindo o envio opcional de
+                placa e fotos do veículo no /vender. Se preferir, você pode
+                seguir todo o atendimento via WhatsApp e enviar essas informações
+                e fotos diretamente na conversa. No estoque e na ficha, se você
                 não encontrou o modelo, o formulário pede o modelo, seu nome,
                 telefone e, se quiser, o preço máximo. No assistente, nome e telefone só entram se você
                 pedir contato — o texto da conversa não vai para analytics.
@@ -144,13 +148,14 @@ export default function PrivacidadePage() {
             </p>
             <p>
               O Google Analytics só é carregado se você aceitar. A base legal
-              dessa medição é o consentimento. O Meta Pixel carrega com esse
-              aceite e também quando a visita vem de um anúncio, para o
-              anúncio funcionar — mesmo se a escolha salva for só o essencial.
-              Em uma visita comum, sem anúncio e sem aceite, o pixel não entra.
-              Sem o aceite, o site, o assistente e o WhatsApp continuam
-              funcionando. Vercel Analytics e Speed Insights medem desempenho
-              técnico, sem o conteúdo da conversa.
+              dessa medição é o consentimento. Se você escolher “Só o essencial”,
+              nem o Google Analytics nem o Meta Pixel são carregados ou
+              disparados — inclusive em visitas vindas de anúncio. Enquanto a
+              escolha ainda não for recusada, uma visita originada de anúncio
+              pode carregar o Meta Pixel para atribuição da campanha. Sem o
+              aceite, o site, o assistente e o WhatsApp continuam funcionando.
+              Vercel Analytics e Speed Insights medem desempenho técnico, sem o
+              conteúdo da conversa.
             </p>
             <p>
               O chat não grava o texto da conversa em analytics nem no

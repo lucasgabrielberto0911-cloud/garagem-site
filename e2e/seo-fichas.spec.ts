@@ -3,7 +3,7 @@ import samples from "./public-samples.json";
 import { vehiclePath } from "../src/lib/vehicle-slug";
 import { publicVehiclePhotoSrc } from "../src/lib/public-photo-url";
 import { formatCurrencyBRL } from "../src/lib/format";
-import { buildVehicleFullLabel } from "../src/lib/vehicle-display";
+import { buildVehicleFullLabel, shortVersion } from "../src/lib/vehicle-display";
 import { stockLandingLinks } from "../src/lib/stock-landings";
 
 const origin = "https://www.suagaragem.net";
@@ -35,26 +35,40 @@ test("fichas têm metadados únicos, foto principal, Vehicle/Offer e navegação
     await page.goto(`${path}?utm_source=teste-seo`);
     const title = await page.title();
     const description = (await page.locator('meta[name="description"]').getAttribute("content"))!;
+    const firstVersionToken = shortVersion(car.version, car.model).split(/\s+/).filter(Boolean)[0];
     expect(description).toContain(buildVehicleFullLabel(car));
     expect(title.length).toBeLessThanOrEqual(60);
     expect(title).toContain(car.brand);
     expect(title).toContain(car.model);
     expect(title).toContain(String(car.yearModel));
+    if (firstVersionToken) {
+      expect(title).toContain(firstVersionToken);
+      await expect(page.locator("[data-ficha-page] h1")).toContainText(firstVersionToken);
+    }
     for (const text of [title, description]) {
       expect(text.replace(/\s/g, " ")).toContain(formatCurrencyBRL(car.price).replace(/\s/g, " "));
-      expect(text).toContain("Linhares/ES");
     }
+    expect(description).toContain("Linhares/ES");
     expect(description).toContain("seminovo");
     expect(description).toContain("Combinamos o atendimento pelo WhatsApp.");
     titles.add(title);
     descriptions.add(description);
     await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", origin + path);
     await expect(page.locator('meta[name="robots"]')).toHaveCount(0);
-    for (const selector of ['meta[property="og:image"]', 'meta[name="twitter:image"]']) {
-      await expect(page.locator(selector)).toHaveAttribute("content", origin + publicVehiclePhotoSrc(car.photos[0].url));
-    }
+    const ogImageUrl = (await page.locator('meta[property="og:image"]').getAttribute("content"))!;
+    expect(ogImageUrl).toMatch(new RegExp(`^https://www\\.suagaragem\\.net/og/veiculo/${car.id}/[a-z0-9]{16,40}\\.jpg$`));
+    await expect(page.locator('meta[name="twitter:image"]')).toHaveAttribute("content", ogImageUrl);
+    await expect(page.locator('meta[property="og:image:type"]')).toHaveAttribute("content", "image/jpeg");
     await expect(page.locator('meta[property="og:image:width"]')).toHaveAttribute("content", "1200");
-    await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "800");
+    await expect(page.locator('meta[property="og:image:height"]')).toHaveAttribute("content", "630");
+    const ogRes = await request.get(new URL(ogImageUrl).pathname);
+    expect(ogRes.status()).toBe(200);
+    expect(ogRes.headers()["content-type"]).toBe("image/jpeg");
+    expect(ogRes.headers()["cache-control"]).toContain("s-maxage=2592000");
+    const ogBytes = await ogRes.body();
+    expect(ogBytes.byteLength).toBeGreaterThan(0);
+    expect(ogBytes.byteLength).toBeLessThanOrEqual(150 * 1024);
+    expect([ogBytes[0], ogBytes[1], ogBytes[2]]).toEqual([0xff, 0xd8, 0xff]);
     await expect(page.locator('meta[property="og:url"]')).toHaveAttribute("content", origin + path);
     await expect(page.locator('meta[property="og:title"]')).toHaveAttribute("content", title);
     await expect(page.locator('meta[name="twitter:title"]')).toHaveAttribute("content", title);

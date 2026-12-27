@@ -98,6 +98,34 @@ export function formatTransmissionLabel(value: string) {
   return formatModelName(trimmed);
 }
 
+/** Grafia canônica de combustível compartilhada entre card e ficha pública. */
+export function formatFuelLabel(value: string | null | undefined): string {
+  const trimmed = collapseWhitespace(value ?? "");
+  if (!trimmed) return "";
+  const folded = foldToken(trimmed);
+  if (
+    folded === "flex" ||
+    folded === "flexone" ||
+    folded === "bicombustivel" ||
+    folded === "bi combustivel" ||
+    folded === "alcool gasolina" ||
+    folded === "gasolina alcool" ||
+    folded === "gasolina etanol" ||
+    folded === "etanol gasolina"
+  ) {
+    return "Flex";
+  }
+  if (folded === "gasolina") return "Gasolina";
+  if (folded === "etanol" || folded === "alcool") return "Etanol";
+  if (folded === "diesel") return "Diesel";
+  if (folded === "eletrico" || folded === "eletrica" || folded === "100 eletrico") {
+    return "Elétrico";
+  }
+  if (folded === "hibrido" || folded === "hibrida") return "Híbrido";
+  if (folded === "gnv") return "GNV";
+  return applyPtAccents(trimmed);
+}
+
 export function inferGearFromText(value: string): GearKind | null {
   const text = foldToken(value);
   if (!text) return null;
@@ -911,6 +939,7 @@ export type VehicleDisplayInput = {
   version?: string | null;
   yearModel: number;
   transmission: string;
+  fuel?: string | null;
   km?: number;
   price?: number;
   color?: string | null;
@@ -925,6 +954,7 @@ export type VehicleDisplay = {
   titleWithYear: string;
   version: string;
   transmission: string;
+  fuel: string;
   transmissionConflict: boolean;
   fullLabel: string;
   color: string;
@@ -944,6 +974,7 @@ export function formatVehicleDisplay(vehicle: VehicleDisplayInput): VehicleDispl
     vehicle.version,
     vehicle.transmission,
   );
+  const fuel = formatFuelLabel(vehicle.fuel);
   const color = formatColorLabel(vehicle.color);
   const fullLabel = buildVehicleFullLabel(vehicle);
   const metaParts = [
@@ -958,6 +989,7 @@ export function formatVehicleDisplay(vehicle: VehicleDisplayInput): VehicleDispl
     titleWithYear,
     version,
     transmission,
+    fuel,
     transmissionConflict: gearsConflict(vehicle.version, vehicle.transmission),
     fullLabel,
     color,

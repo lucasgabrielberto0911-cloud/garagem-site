@@ -1,6 +1,6 @@
 import { formatCurrencyBRL, formatKmBR, formatVehicleLabel } from "@/lib/format";
 import { isSoldOrAwaitingDelivery } from "@/lib/public-stock";
-import { resolveTransmission, shortVersion } from "@/lib/vehicle-display";
+import { formatFuelLabel, resolveTransmission, shortVersion } from "@/lib/vehicle-display";
 
 /**
  * Fatos de compra no card público.
@@ -8,7 +8,7 @@ import { resolveTransmission, shortVersion } from "@/lib/vehicle-display";
  * sem laudo e sem a palavra Consignado.
  */
 
-export type PublicCardFactLabel = "Ano" | "Km" | "Câmbio" | "Cidade";
+export type PublicCardFactLabel = "Ano" | "Km" | "Câmbio" | "Combustível" | "Cidade";
 
 export type PublicCardFact = {
   label: PublicCardFactLabel;
@@ -22,6 +22,7 @@ export type PublicCardFactsInput = {
   yearModel?: number | null;
   km?: number | null;
   transmission?: string | null;
+  fuel?: string | null;
   locationCity?: string | null;
   price?: number | null;
   /** Carro vendido ou aguardando entrega nunca mostra preço. */
@@ -67,6 +68,8 @@ export function publicCardFacts(input: PublicCardFactsInput): PublicCardFacts {
   const gear = resolveTransmission(input.version, input.transmission);
   if (gear) facts.push({ label: "Câmbio", value: gear });
 
+  const fuel = formatFuelLabel(input.fuel);
+  if (fuel) facts.push({ label: "Combustível", value: fuel });
 
   return { title, version, priceLabel, facts };
 }

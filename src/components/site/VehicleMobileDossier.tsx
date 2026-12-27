@@ -1,11 +1,9 @@
-import Link from "next/link";
 import type { ReactNode } from "react";
 import { FavoriteButton } from "@/components/site/FavoriteButton";
 import { ShareVehicle } from "@/components/site/ShareVehicle";
 import { VehicleFeatures } from "@/components/site/VehicleFeatures";
 import { VehicleInspectionBadge } from "@/components/site/VehicleInspectionBadge";
 import { VehicleDescription, visibleDescriptionSegments } from "@/components/site/VehicleDescription";
-import { VehicleQuickActions } from "@/components/site/VehicleQuickActions";
 import { VehicleSeals } from "@/components/site/VehicleSeals";
 import { VehicleTrustNotes } from "@/components/site/VehicleTrustNotes";
 import { IconMapPin } from "@/components/site/icons";
@@ -20,13 +18,15 @@ import {
 } from "@/lib/vehicle-specs";
 import { VehicleKeyFacts } from "@/components/site/VehicleKeyFacts";
 import {
+  adaptVehicleConditionsForVehicle,
   publicStoreInspectionText,
   DEFAULT_VEHICLE_CONDITIONS,
+  STORE_WARRANTY_ELECTRIC,
   isPlaceholderCopy,
+  neutralizeVehicleCopy,
   publishedConditionItems,
   type VehicleConditionsContent,
 } from "@/lib/vehicle-conditions";
-import { whatsappContentFromVehicle } from "@/lib/site";
 import { VehicleVerifiedList } from "@/components/site/VehicleVerifiedInfo";
 import type { PublicVerifiedItem } from "@/lib/vehicle-verified";
 import { publicDossierChips } from "@/lib/vehicle-dossier";
@@ -111,6 +111,8 @@ export function VehicleMobileSummary({
   hasManual,
   hasVideo,
   specAnchor = false,
+  isMoto = false,
+  electric = false,
 }: {
   title: string;
   version?: string | null;
@@ -129,37 +131,52 @@ export function VehicleMobileSummary({
   hasVideo?: boolean | null;
   /** Quando a ficha técnica não existe, a âncora aponta para estes fatos. */
   specAnchor?: boolean;
+  isMoto?: boolean;
+  electric?: boolean;
 }) {
   const dossierChips = sold
     ? []
     : publicDossierChips({ hasSpareKey, hasManual, hasVideo });
+  const cleanVersion = version?.trim() ?? "";
+  const h1Title =
+    cleanVersion &&
+    !title.toLocaleLowerCase("pt-BR").includes(cleanVersion.toLocaleLowerCase("pt-BR"))
+      ? `${title} ${cleanVersion}`
+      : title;
+  const kmValue = facts.find((fact) => fact.label === "KM")?.value;
+  const topKmLabel = kmValue
+    ? (/\bkm\b/i.test(kmValue) ? kmValue : `${kmValue} km`)
+    : null;
   return (
     <div className="ficha-mobile-sheet px-4 pb-3 pt-3 sm:px-6">
-      <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-        <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-snug tracking-tight text-cream">
-          {title}
-        </h1>
+      <h1 className="break-normal whitespace-normal font-display text-[1.25rem] font-bold leading-[1.15] tracking-tight text-cream min-[360px]:text-[1.375rem] sm:text-[1.5rem]">
+        {h1Title}{" "}
         {yearLabel ? (
-          <span className="inline-flex shrink-0 items-center border border-white/20 bg-ink px-2 py-0.5 font-display text-sm font-semibold tabular-nums text-cream whitespace-nowrap">
+          <span className="ml-1.5 inline-flex items-center align-middle border border-white/20 bg-ink px-2 py-0.5 font-display text-sm font-semibold leading-none tabular-nums text-cream whitespace-nowrap">
             {yearLabel}
           </span>
         ) : null}
-      </div>
-      {version ? (
-        <p className="mt-1 break-normal whitespace-normal text-sm leading-relaxed text-muted">{version}</p>
-      ) : null}
+      </h1>
       <p
         data-ficha-price=""
-        className="mt-1.5 font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-brand-light"
+        className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 font-display text-[1.75rem] font-bold leading-none tracking-tight tabular-nums text-brand-light"
       >
         {sold ? (
           <span className="text-base text-cream/80">Já vendido</span>
         ) : (
           <span className="ficha-price">{formatCurrencyBRL(price)}</span>
         )}
+        {topKmLabel ? (
+          <span
+            data-ficha-top-km=""
+            className="font-display text-sm font-semibold leading-none tracking-normal tabular-nums text-cream/85 lg:hidden"
+          >
+            {topKmLabel}
+          </span>
+        ) : null}
       </p>
       {/* Logo abaixo do preço: é o que ainda cabe na primeira tela em celular baixo. */}
-      {!sold ? <VehicleTrustNotes warranty={warranty} compact className="mt-2.5" /> : null}
+      {!sold ? <VehicleTrustNotes warranty={warranty} compact electric={electric} isMoto={isMoto} className="mt-2.5" /> : null}
       <VehicleMobileKeyFacts
         facts={facts}
         color={color}
@@ -217,7 +234,6 @@ export function VehicleMobileBlocks({
   path,
   sold,
   catalog = false,
-  status,
   price,
   yearModel,
   make,
@@ -230,10 +246,11 @@ export function VehicleMobileBlocks({
   inspection,
   conditions,
   listedLine,
-  quickActions,
   verified = [],
   verifiedHeading,
   warranty,
+  isMoto = false,
+  electric = false,
   hours,
 }: {
   fullLabel: string;
@@ -241,7 +258,6 @@ export function VehicleMobileBlocks({
   sold: boolean;
   /** `true` só para disponível do estoque próprio (Meta). */
   catalog?: boolean;
-  status?: string;
   price: number;
   yearModel: number;
   make: string;
@@ -258,43 +274,38 @@ export function VehicleMobileBlocks({
   verified?: PublicVerifiedItem[];
   verifiedHeading?: string;
   warranty?: string | null;
+  isMoto?: boolean;
+  electric?: boolean;
   /** Horário do painel (getPublicSite), igual ao rodapé. Não há endereço de loja. */
   hours: string;
-  quickActions?: {
-    contentPath: string;
-    video: string;
-    finance: string;
-    trade: string;
-    visit?: string;
-    hasVideo?: boolean;
-    stateOfVehicle?: string;
-    exteriorColor?: string;
-    transmission?: string;
-    bodyStyle?: string;
-    fuelType?: string;
-    postalCode?: string;
-  };
 }) {
   const extraSpecs = sheetSpecs(specs);
   const inspectionNote = publicInspectionNote(inspection);
-  const conditionItems = publishedConditionItems(conditions.items);
+  const effectiveConditions = adaptVehicleConditionsForVehicle(conditions, {
+    electric,
+    isMoto,
+    vehicleWarranty: warranty,
+  });
+  const normalizedWarranty = warranty?.trim()
+    ? neutralizeVehicleCopy(warranty.trim(), { isMoto })
+    : null;
+  const conditionItems = publishedConditionItems(effectiveConditions.items);
   const vistoria = conditionItems.find(
     (item) => item.label.toLocaleLowerCase("pt-BR") === "vistoria da loja",
   );
   const otherConditions = conditionItems.filter((item) => item !== vistoria);
-  const introText = conditions.intro.trim();
+  const introText = effectiveConditions.intro.trim();
   // O texto padrão repete a garantia/itens abaixo; introdução personalizada fica.
   const intro =
     isPlaceholderCopy(introText) ||
-    (otherConditions.length > 0 && introText === DEFAULT_VEHICLE_CONDITIONS.intro.trim())
+    (otherConditions.length > 0 &&
+      (introText === DEFAULT_VEHICLE_CONDITIONS.intro.trim() ||
+        introText === STORE_WARRANTY_ELECTRIC.body.trim()))
       ? ""
       : introText;
   const hasAbout =
     !!description &&
     visibleDescriptionSegments(description, summaryFacts, specs).length > 0;
-  const hasSteps = !sold && !!quickActions;
-  const hasBaseBeforeDetails =
-    verified.length > 0 || hasAbout || accessories.length > 0;
 
   return (
     <div className="mt-2 pb-6 lg:hidden">
@@ -324,43 +335,10 @@ export function VehicleMobileBlocks({
         </DossierBlock>
       ) : null}
 
-      {hasSteps ? (
-        <DossierBlock title="Próximos passos" id="proximos-passos" surface="alt">
-          <div>
-            <VehicleQuickActions
-              contentId={vehicleId}
-              contentSlug={whatsappContentFromVehicle({ id: vehicleId, path })}
-              contentPath={quickActions.contentPath}
-              contentName={fullLabel}
-              value={price}
-              make={make}
-              model={model}
-              year={yearModel}
-              stateOfVehicle={quickActions.stateOfVehicle}
-              exteriorColor={quickActions.exteriorColor}
-              transmission={quickActions.transmission}
-              bodyStyle={quickActions.bodyStyle}
-              fuelType={quickActions.fuelType}
-              postalCode={quickActions.postalCode}
-              catalog={catalog}
-              status={status}
-              sold={sold}
-              video={quickActions.video}
-              finance={quickActions.finance}
-              trade={quickActions.trade}
-              visit={quickActions.visit}
-              hasVideo={quickActions.hasVideo}
-              variant="secondary"
-              className="grid"
-            />
-          </div>
-        </DossierBlock>
-      ) : null}
-
       {verified.length > 0 ? (
         <DossierBlock
-          title={verifiedHeading ?? "Verificado neste carro"}
-          divider={hasSteps ? "none" : "top"}
+          title={verifiedHeading ?? (isMoto ? "Verificado nesta moto" : "Verificado neste carro")}
+          divider="top"
         >
           <VehicleVerifiedList items={verified} alt={fullLabel} showVideoHint={!sold} />
         </DossierBlock>
@@ -370,7 +348,7 @@ export function VehicleMobileBlocks({
         <DossierBlock
           title="Sobre o veículo"
           section="detalhes"
-          divider={verified.length > 0 || !hasSteps ? "top" : "none"}
+          divider="top"
         >
           <VehicleDescription text={description!} summaryFacts={summaryFacts} specRows={specs} hideEmoji />
         </DossierBlock>
@@ -380,7 +358,7 @@ export function VehicleMobileBlocks({
         <DossierBlock
           title="Itens e acessórios"
           section={hasAbout ? undefined : "detalhes"}
-          divider={hasAbout || verified.length > 0 || !hasSteps ? "top" : "none"}
+          divider="top"
         >
           <div id="opcionais" className="scroll-mt-24">
             <VehicleFeatures items={accessories} />
@@ -390,7 +368,7 @@ export function VehicleMobileBlocks({
 
       {!sold ? (
         <details
-          className={`group${hasBaseBeforeDetails || !hasSteps ? " border-t border-white/[0.12]" : ""}`}
+          className="group border-t border-white/[0.12]"
           data-vistoria-garantia=""
         >
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 py-3 font-display text-[15px] font-semibold text-cream [&::-webkit-details-marker]:hidden">
@@ -409,9 +387,9 @@ export function VehicleMobileBlocks({
             {inspectionNote && inspectionNote !== STORE_INSPECTION_NOTE ? (
               <p className="mt-1.5 text-cream">{inspectionNote}</p>
             ) : null}
-            <p className="mt-1.5">{publicStoreInspectionText(vistoria?.text)}</p>
+            <p className="mt-1.5">{publicStoreInspectionText(vistoria?.text, { electric })}</p>
             {intro || otherConditions.length > 0 ? (
-              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{conditions.title}</h3>
+              <h3 className="mt-4 font-display text-sm font-semibold text-cream">{effectiveConditions.title}</h3>
             ) : null}
             {intro ? <p className="mt-1.5">{intro}</p> : null}
             {otherConditions.length > 0 ? (
@@ -422,8 +400,8 @@ export function VehicleMobileBlocks({
                       {item.label}
                     </p>
                     <p className="mt-1 text-cream/85">
-                      {item.label.toLocaleLowerCase("pt-BR") === "garantia" && warranty
-                        ? warranty
+                      {item.label.toLocaleLowerCase("pt-BR") === "garantia" && normalizedWarranty
+                        ? normalizedWarranty
                         : item.text}
                     </p>
                   </li>
@@ -442,19 +420,6 @@ export function VehicleMobileBlocks({
         <p className="mt-1.5 text-cream/85">
           Combinamos o atendimento pelo WhatsApp. {hours}
         </p>
-        {!sold && path.startsWith("/estoque/") ? (
-          <p className="mt-2.5 text-sm">
-            <Link
-              href={`/troca?carro=${encodeURIComponent(
-                path.slice("/estoque/".length).split(/[?#]/)[0].replace(/\/+$/, ""),
-              )}`}
-              prefetch={false}
-              className="inline-flex min-h-11 items-center text-cream/90 underline decoration-white/35 underline-offset-4 transition hover:text-cream hover:decoration-brand"
-            >
-              Tem carro pra dar na troca?
-            </Link>
-          </p>
-        ) : null}
         {!sold ? (
           <FavoriteButton
             vehicleId={vehicleId}

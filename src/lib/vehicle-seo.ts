@@ -1,5 +1,13 @@
 import type { Metadata } from "next";
+import { isE2ePhotoFixtureEnabled } from "@/lib/e2e-photo-config";
 import { formatCurrencyBRL, formatVehicleLabel, vehicleSeoDescription } from "@/lib/format";
+import {
+  VEHICLE_OG_HEIGHT,
+  VEHICLE_OG_WIDTH,
+  isValidOgPhotoId,
+  vehicleOgPhotoPath,
+} from "@/lib/photo-archive";
+import { isPublicPhotoSource } from "@/lib/public-photo-source";
 import { publicVehiclePhotoSrc } from "@/lib/public-photo-url";
 import { absoluteHttpsUrl, absoluteUrl, pageCanonicalPath } from "@/lib/seo";
 import { SEO_LOCAL_LOCATION } from "@/lib/seo-local";
@@ -23,11 +31,11 @@ type VehicleSeoTitleInput = {
 };
 
 /**
- * Título único para SEO com marca, modelo, ano, preço e cidade:
+ * Título único para SEO com marca, modelo, versão, ano, preço e cidade:
  * "Honda Civic LXR 2015 por R$ 74.900 em Linhares/ES | Garagem".
  *
- * Quando passa do limite (60 caracteres), corta palavras da versão antes do
- * sufixo para evitar que o buscador corte a marca e o contexto regional.
+ * Quando passa do limite (60 caracteres), encurta palavras extras da versão e
+ * depois encurta o sufixo regional antes de descartar o primeiro token da versão.
  * Carro vendido não divulga preço antigo: "Honda Civic LXR 2015 (vendido) em Linhares/ES | Garagem".
  */
 export function vehicleSeoTitle(input: VehicleSeoTitleInput) {
@@ -50,9 +58,11 @@ export function vehicleSeoTitle(input: VehicleSeoTitleInput) {
     ` em ${SEO_LOCAL_LOCATION} | ${siteName}`,
     ` | ${siteName}`,
   ];
+  const minSuffix = suffixes[suffixes.length - 1];
+  const minTokens = versionTokens.length > 0 ? 1 : 0;
 
   for (const suffix of suffixes) {
-    for (let n = versionTokens.length; n >= 0; n--) {
+    for (let n = versionTokens.length; n >= minTokens; n--) {
       const versionPart = versionTokens.slice(0, n).join(" ");
       const label = [base, versionPart, year].filter(Boolean).join(" ");
       const candidate = `${label}${status}${suffix}`;
@@ -60,8 +70,16 @@ export function vehicleSeoTitle(input: VehicleSeoTitleInput) {
     }
   }
 
+  // Mesmo com 1 token da versão + sufixo mínimo estourou o limite: preserva a versão.
+  if (versionTokens.length > 0) {
+    const label = [base, versionTokens[0], year].filter(Boolean).join(" ");
+    const withoutPrice = `${label}${input.sold ? " (vendido)" : ""}${minSuffix}`;
+    if (withoutPrice.length <= max) return withoutPrice;
+    return `${label}${status}${minSuffix}`;
+  }
+
   // Marca + modelo + ano + status já estouram o limite: devolve com sufixo mínimo sem quebrar.
-  return `${[base, year].filter(Boolean).join(" ")}${status}${suffixes[suffixes.length - 1]}`;
+  return `${[base, year].filter(Boolean).join(" ")}${status}${minSuffix}`;
 }
 
 export function inferOpenGraphImageType(url: string) {
@@ -102,6 +120,14 @@ export function vehicleOpenGraphImage(input: {
   };
 }
 
+function isE2eOgFixtureEnabled() {
+  try {
+    return isE2ePhotoFixtureEnabled();
+  } catch {
+    return false;
+  }
+}
+
 export function buildVehicleFichaMetadata(vehicle: {
   id: string;
   brand: string;
@@ -114,7 +140,7 @@ export function buildVehicleFichaMetadata(vehicle: {
   color?: string | null;
   category?: string;
   status: string;
-  photos: Array<{ url: string }>;
+  photos: Array<{ id?: string; url: string }>;
 }): Metadata {
   const sold = isSoldOrAwaitingDelivery(vehicle.status);
   const display = formatVehicleDisplay(vehicle);
@@ -139,8 +165,27 @@ export function buildVehicleFichaMetadata(vehicle: {
     sold,
     siteName: site.name,
   });
-  const rawCover = vehicle.photos[0]?.url?.trim();
-  const cover = rawCover ? vehicleAbsolutePhotoUrl(rawCover) : null;
+  const firstPhoto = vehicle.photos[0];
+  const rawCover = firstPhoto?.url?.trim();
+  const useOgJpeg = Boolean(
+    rawCover &&
+      isValidOgPhotoId(firstPhoto?.id) &&
+      (isPublicPhotoSource(rawCover) || isE2eOgFixtureEnabled()),
+  );
+  const ogImage = useOgJpeg
+    ? vehicleOpenGraphImage({
+        url: absoluteHttpsUrl(vehicleOgPhotoPath(vehicle.id, firstPhoto!.id!)),
+        alt: label,
+        width: VEHICLE_OG_WIDTH,
+        height: VEHICLE_OG_HEIGHT,
+        type: "image/jpeg",
+      })
+    : rawCover
+      ? vehicleOpenGraphImage({
+          url: vehicleAbsolutePhotoUrl(rawCover),
+          alt: label,
+        })
+      : null;
   const fallbackOg = absoluteHttpsUrl("/og.png");
   const path = vehiclePath(vehicle);
 
@@ -156,8 +201,8 @@ export function buildVehicleFichaMetadata(vehicle: {
       title,
       description,
       url: absoluteUrl(path),
-      images: cover
-        ? [vehicleOpenGraphImage({ url: cover, alt: label })]
+      images: ogImage
+        ? [ogImage]
         : [
             {
               url: fallbackOg,
@@ -172,7 +217,7 @@ export function buildVehicleFichaMetadata(vehicle: {
       card: "summary_large_image",
       title,
       description,
-      images: [{ url: cover ?? fallbackOg, alt: label }],
+      images: [{ url: ogImage?.url ?? fallbackOg, alt: label }],
     },
   };
 }

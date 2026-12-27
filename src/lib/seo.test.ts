@@ -454,16 +454,29 @@ test("AutoDealer só inclui hasMap com URL real e nunca inventa geo, CEP ou rua"
   }
 });
 
-test("layout público e home passam marcas cacheadas do estoque público ao JSON-LD AutoDealer", () => {
-  const layout = readSrc("app/(site)/layout.tsx");
+test("layout público, home e estoque emitem um único JSON-LD AutoDealer com marcas cacheadas", () => {
+  const business = readSrc("components/site/SiteBusinessJsonLd.tsx");
+  const shell = readSrc("components/site/SiteShell.tsx");
+  const catalogLayout = readSrc("app/(catalog)/layout.tsx");
   const home = readSrc("app/(catalog)/page.tsx");
+  const estoque = readSrc("app/(catalog)/estoque/page.tsx");
   const vehicles = readSrc("lib/vehicles.ts");
 
-  assert.match(layout, /getPublicStockBrands\(\)/);
-  assert.match(layout, /localBusinessJsonLd\(publicSite,\s*undefined,\s*google,\s*offeredBrands\)/);
+  assert.match(business, /getPublicStockBrands\(\)/);
+  assert.match(business, /localBusinessJsonLd\(/);
+  assert.match(business, /includeReviews \? getTestimonials\(6\)/);
+  assert.match(business, /reviews && reviews\.length > 0 \? reviews : undefined/);
 
-  assert.match(home, /getPublicStockBrands\(\)/);
-  assert.match(home, /localBusinessJsonLd\([\s\S]*google,\s*offeredBrands\)/);
+  assert.match(shell, /\{includeBusinessJsonLd \? <SiteBusinessJsonLd \/> : null\}/);
+  assert.doesNotMatch(shell, /<Suspense/);
+
+  assert.match(catalogLayout, /<SiteShell includeBusinessJsonLd=\{false\}>/);
+
+  assert.match(home, /<SiteBusinessJsonLd includeReviews \/>/);
+  assert.doesNotMatch(home, /localBusinessJsonLd/);
+
+  assert.match(estoque, /<SiteBusinessJsonLd \/>/);
+  assert.doesNotMatch(estoque, /localBusinessJsonLd/);
 
   // getPublicStockBrands reaproveita o cache de getStockCatalogLinks (PUBLIC_SITEMAP_VEHICLE_WHERE + PUBLIC_CACHE)
   const helperBlock = vehicles.slice(
