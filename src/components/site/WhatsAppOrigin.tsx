@@ -12,7 +12,7 @@ const EVENTS = ["click", "auxclick", "contextmenu", "pointerdown", "focusin"] as
 export function WhatsAppOrigin() {
   const pathname = usePathname();
   useEffect(() => {
-    if (pathname.startsWith("/admin")) return;
+    if (pathname.startsWith("/admin") || document.querySelector("[data-videos-app]")) return;
     let recorded = false;
     function record() {
       if (recorded || !hasMarketingConsent()) return;
@@ -25,7 +25,7 @@ export function WhatsAppOrigin() {
     return () => window.removeEventListener(CONSENT_EVENT, record);
   }, [pathname]);
   useEffect(() => {
-    if (window.location.pathname.startsWith("/admin")) return;
+    if (window.location.pathname.startsWith("/admin") || document.querySelector("[data-videos-app]")) return;
     const landing = classifyLeadOrigin(window.location.search, document.referrer, window.location.origin);
     function readOrigin(): LeadOrigin | null {
       if (!hasMarketingConsent()) {

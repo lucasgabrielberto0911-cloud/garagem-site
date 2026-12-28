@@ -30,8 +30,19 @@ export async function createSessionToken(adminId: string, email: string) {
   );
 }
 
+export function isVideosScopedPayload(payload: JWTPayload): boolean {
+  if (payload.purpose === "videos") return true;
+  if (payload.aud === "videos") return true;
+  if (Array.isArray(payload.aud) && payload.aud.includes("videos")) return true;
+  return false;
+}
+
 export async function readSessionToken(token: string) {
-  return verifyToken<SessionPayload>(token);
+  const payload = await verifyToken<SessionPayload>(token);
+  if (isVideosScopedPayload(payload)) {
+    throw new Error("Token de vídeos não é válido no painel admin.");
+  }
+  return payload;
 }
 
 export function sessionCookieOptions(maxAge = SESSION_MAX_AGE) {

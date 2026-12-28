@@ -71,6 +71,12 @@ const nextConfig = {
       "./node_modules/sharp/**",
       "./node_modules/heic-convert/**",
     ],
+    "/api/videos/**": [
+      "./node_modules/sharp/**",
+      "./node_modules/heic-convert/**",
+      "./node_modules/heic-decode/**",
+      "./node_modules/libheif-js/**",
+    ],
   },
   async headers() {
     const security = [
@@ -143,7 +149,24 @@ const nextConfig = {
         source: "/atalho/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
+      {
+        source: "/videos-app",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/videos-app/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+      {
+        source: "/api/videos/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-store" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
       { source: "/sw.js", headers: sw },
+      { source: "/videos-sw.js", headers: sw },
+      { source: "/videos-icons/:path*", headers: immutable },
       {
         source: "/manifest.webmanifest",
         headers: [
@@ -157,6 +180,35 @@ const nextConfig = {
       { source: "/og.png", headers: immutable },
       { source: "/screenshots/:path*", headers: immutable },
     ];
+  },
+  async rewrites() {
+    // Rewrites internos do subdomínio isolado Garagem Vídeos.
+    // Executam em `beforeFiles` (depois de `src/proxy.ts`, antes do filesystem/App Router):
+    // - `src/proxy.ts` valida host, bloqueia rotas do site (404) e exige sessão JWT em `/`.
+    // - O rewrite aqui é sempre interno (sem depender de `initUrl`/`NextURL`), funcionando
+    //   tanto na Vercel (`videos.suagaragem.net`) quanto em `next start --hostname 127.0.0.1`
+    //   (`videos.localhost`), e sem conflitar com `/manifest.webmanifest` do site principal.
+    const videosRoutes = [
+      { source: "/", destination: "/videos-app" },
+      { source: "/login", destination: "/videos-app/login" },
+      {
+        source: "/manifest.webmanifest",
+        destination: "/videos-app/manifest.webmanifest",
+      },
+      {
+        source: "/apple-touch-icon.png",
+        destination: "/videos-icons/apple-touch-icon.png",
+      },
+      { source: "/favicon.png", destination: "/videos-icons/icon-192.png" },
+      { source: "/favicon.ico", destination: "/videos-icons/icon-192.png" },
+    ];
+    return {
+      beforeFiles: videosRoutes.map(({ source, destination }) => ({
+        source,
+        has: [{ type: "header", key: "x-garagem-videos-rewrite", value: "1" }],
+        destination,
+      })),
+    };
   },
   async redirects() {
     // Anúncios apagados do banco (antes do fluxo "vendido").

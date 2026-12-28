@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 if (process.env.E2E_TEST !== "1") throw new Error("Use E2E_TEST=1 com o banco local de testes.");
 const database = new URL(process.env.DATABASE_URL ?? "postgresql://invalid/");
@@ -8,6 +9,12 @@ if (process.env.LEAD_WEBHOOK_URL || process.env.RESEND_API_KEY || process.env.LE
 const port = Number(process.env.E2E_PORT || 3362);
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error("E2E_PORT deve ser uma porta entre 1024 e 65535.");
 const baseURL = `http://127.0.0.1:${port}`;
+const videosMockStateFile = process.env.E2E_VIDEOS_MOCK_STATE_FILE || join(tmpdir(), `garagem-e2e-videos-mock-${port}.json`);
+const nodeRequireFlags = [
+  process.env.NODE_OPTIONS ?? "",
+  `--require=${resolve("e2e/videos-drive-provider.cjs")}`,
+  ...(process.env.E2E_ADMIN_AI_MOCK === "1" ? [`--require=${resolve("e2e/admin-ai-provider.cjs")}`] : []),
+].filter(Boolean).join(" ");
 
 export default defineConfig({
   testDir: "./e2e",
@@ -37,8 +44,18 @@ export default defineConfig({
     // Segredo exclusivo do servidor E2E, limitado ao banco local acima.
     env: {
       JWT_SECRET: "garagem-e2e-local-sem-acesso-externo", PURCHASE_EVALUATOR_ENABLED: "1", PURCHASE_FIPE_HISTORY_ENABLED: "0",
+      NODE_OPTIONS: nodeRequireFlags,
+      VIDEOS_APP_HOSTS: "videos.localhost,preview.example.test",
+      GOOGLE_DRIVE_CLIENT_ID: "e2e-fake-client-id",
+      GOOGLE_DRIVE_CLIENT_SECRET: "e2e-fake-client-secret",
+      GOOGLE_DRIVE_REFRESH_TOKEN: "e2e-fake-refresh-token",
+      GOOGLE_OAUTH_TOKEN_URL: "http://mock-videos-drive.invalid/token",
+      GOOGLE_DRIVE_API_BASE: "http://mock-videos-drive.invalid",
+      GOOGLE_DRIVE_UPLOAD_BASE: "http://mock-videos-drive.invalid/upload",
+      VIDEOS_WEBHOOK_URL: "http://mock-videos-webhook.invalid/hook",
+      VIDEOS_WEBHOOK_SECRET: "e2e-videos-webhook-secret",
+      E2E_VIDEOS_MOCK_STATE_FILE: videosMockStateFile,
       ...(process.env.E2E_ADMIN_AI_MOCK === "1" ? {
-        NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --require=${resolve("e2e/admin-ai-provider.cjs")}`,
         ADMIN_AI_NVIDIA_API_KEY: "e2e-admin-ia-sem-valor",
       } : {}),
     },
