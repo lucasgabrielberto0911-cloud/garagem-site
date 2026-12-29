@@ -121,16 +121,16 @@ export function VehicleCardWhatsApp({
         aria-label={`Tenho interesse em ${label} pelo WhatsApp`}
         className={
           compact
-            ? `relative z-[1] pointer-events-auto mt-1.5 inline-flex h-8 items-center gap-1.5 rounded-full bg-brand px-3 font-display text-[12px] font-semibold text-white transition hover:bg-brand/90 before:absolute before:-inset-x-1 before:-inset-y-1.5 before:content-[''] touch-manipulation ${className}`
+            ? `relative z-[1] pointer-events-auto mt-1.5 inline-flex h-7 items-center gap-1.5 rounded-full border border-white/[0.14] bg-white/[0.04] px-2.5 font-display text-[11.5px] font-semibold text-cream/90 transition hover:border-[#25D366]/45 hover:bg-[#25D366]/[0.1] hover:text-cream before:absolute before:-inset-x-1 before:-inset-y-2 before:content-[''] touch-manipulation ${className}`
             : chat
             ? `relative z-[1] inline-flex min-h-11 shrink-0 items-center justify-center gap-2 px-4 text-[13px] font-medium text-cream/85 transition touch-manipulation hover:bg-[#25D366]/[0.08] hover:text-cream ${className}`
             : `inline-flex min-h-[44px] w-full items-center justify-center gap-2 border-t border-white/10 bg-[#25D366] px-2 font-display text-[14px] font-semibold text-asphalt transition touch-manipulation hover:bg-[#1fbe5a] ${className}`
         }
       >
         <IconWhatsApp
-          className={compact ? "h-3.5 w-3.5 shrink-0 text-white" : chat ? "h-[18px] w-[18px] shrink-0 text-[#25D366]" : "h-4 w-4 shrink-0 text-asphalt"}
+          className={compact ? "h-3.5 w-3.5 shrink-0 text-[#25D366]" : chat ? "h-[18px] w-[18px] shrink-0 text-[#25D366]" : "h-4 w-4 shrink-0 text-asphalt"}
         />
-        {compact ? "Falar no WhatsApp" : chat ? "WhatsApp" : "Tenho interesse"}
+        {compact ? "WhatsApp" : chat ? "WhatsApp" : "Tenho interesse"}
       </a>
     </VehicleLeadHit>
   );

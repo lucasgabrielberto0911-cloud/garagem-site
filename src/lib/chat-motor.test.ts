@@ -30,7 +30,8 @@ for (const mensagem of ["quero um carro turbo", "tem carro turbo?", "tem turbo?"
     const resposta = await perguntar(mensagem);
     assert.equal(resposta.meta?.policy, "inventory-search");
     assert.deepEqual(resposta.vehicles.map(v => v.id), ["hb20s", "nivus"]);
-    assert.match(resposta.reply, /turbo.*ficha/);
+    assert.match(resposta.reply, /Motor 1,0 turbo, bom pra acompanhar sua rotina\./);
+    assert.doesNotMatch(resposta.reply, /na ficha/i);
     assert.doesNotMatch(resposta.reply, /não temos|lista atual|fontes|Sua Garagem/i);
   });
 }

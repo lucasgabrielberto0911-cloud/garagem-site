@@ -6,7 +6,13 @@ import { ChatBubbleBody } from "../components/site/ChatBubbleBody";
 import { combinedChatRanking, formatChatCarBlocks } from "./chat-multicriterio";
 import { vehiclePath } from "./vehicle-slug";
 import { toChatVehicleCard } from "./chat-cards";
-import { searchChatInventory, type ChatVehicleRecord } from "./chat-stock";
+import {
+  cleanChatAccessoriesForProse,
+  formatAccessoryForProse,
+  searchChatInventory,
+  stripAccessoryCategoryPrefix,
+  type ChatVehicleRecord,
+} from "./chat-stock";
 import { runChatTurn, formatChatResult } from "./chat-turn";
 import { findVehicleSpec, specMaxCv, specCityKmL } from "./chat-specs";
 
@@ -214,6 +220,88 @@ test("fechamento usa feminino quando todas as sugestões são motos", () => {
     bikes,
   );
   assert.match(result.reply, /Qual delas você quer conhecer melhor\?/);
+});
+
+test("acessórios em prosa removem prefixos de categoria, deduplicam e preservam siglas", () => {
+  assert.equal(stripAccessoryCategoryPrefix("Conforto: Ar-condicionado"), "Ar-condicionado");
+  assert.equal(stripAccessoryCategoryPrefix("segurança: Freios ABS"), "Freios ABS");
+  assert.equal(stripAccessoryCategoryPrefix("Outros opcionais: Multimídia"), "Multimídia");
+  assert.equal(formatAccessoryForProse("Conforto: Ar-condicionado"), "ar-condicionado");
+  assert.equal(formatAccessoryForProse("Segurança: Freios abs"), "freios ABS");
+  assert.equal(formatAccessoryForProse("Tecnologia: apple carplay e android auto"), "Apple CarPlay e Android Auto");
+  assert.equal(formatAccessoryForProse("Multimídia: Bluetooth e usb"), "Bluetooth e USB");
+  assert.equal(formatAccessoryForProse("Performance: Tração 4x4"), "tração 4x4");
+  assert.deepEqual(
+    cleanChatAccessoriesForProse([
+      "Conforto: Ar-condicionado",
+      "Ar-condicionado",
+      "Aceitamos troca",
+      "Conforto: Direção elétrica",
+      "Segurança: Freios ABS",
+    ], 3),
+    ["ar-condicionado", "direção elétrica", "freios ABS"],
+  );
+  assert.deepEqual(
+    cleanChatAccessoriesForProse(["Tecnologia: ISOFIX e gps", "Estética: Faróis de led"], 3),
+    ["ISOFIX e GPS", "faróis de LED"],
+  );
+});
+
+test("acessórios proibidos em prosa (marchas, cv, parcelas/R$) não vazam", () => {
+  assert.deepEqual(
+    cleanChatAccessoriesForProse([
+      "Câmbio automático de 6 marchas",
+      "Motor 130 cv",
+      "Parcelas de R$ 999",
+      "Entrada de 10%",
+      "Conforto: Ar-condicionado",
+    ], 5),
+    ["ar-condicionado"],
+  );
+  const blocked: ChatVehicleRecord = {
+    ...car("b1", "VW", "T-Cross", "Comfortline 1.0 Turbo", 2022, 112900, "Automático"),
+    km: 32000,
+    accessories: [
+      "Câmbio automático de 6 marchas",
+      "Motor 130 cv",
+      "Parcelas de R$ 999",
+      "Conforto: Ar-condicionado digital",
+    ],
+  };
+  const reply = formatChatCarBlocks([blocked], "quero um carro 1.0 turbo");
+  assert.doesNotMatch(reply, /6 marchas|130 cv|parcelas?|R\$\s*999|na ficha/i);
+  assert.match(reply, /Motor 1,0 turbo, bom pra acompanhar sua rotina\./);
+  assert.match(reply, /ar-condicionado digital/i);
+});
+
+test("formatChatCarBlocks usa prosa natural de vendedor sem prefixos crus nem cacoetes", () => {
+  const suvs: ChatVehicleRecord[] = [
+    {
+      ...car("s1", "Jeep", "Renegade", "Sport 1.8", 2020, 89900, "Automático"),
+      km: 79000,
+      accessories: ["Aceitamos troca", "Conforto: Ar-condicionado", "ar-condicionado", "Conforto: Direção elétrica"],
+    },
+    {
+      ...car("s2", "Hyundai", "Creta", "Action 1.6", 2018, 84900, "Automático"),
+      km: 70000,
+      accessories: ["Segurança: Freios ABS", "Tecnologia: Câmera de ré"],
+    },
+    {
+      ...car("s3", "Nissan", "Kicks", "S 1.6", 2019, 86900, "Automático"),
+      km: 78000,
+      accessories: ["Interior: Direção elétrica", "Multimídia: Multimídia"],
+    },
+  ];
+  const reply = formatChatCarBlocks(suvs, "quero ver SUVs");
+  assert.doesNotMatch(reply, /Conforto:|Segurança:|Tecnologia:|Interior:|Multimídia:/i);
+  assert.doesNotMatch(reply, /Aceitamos troca/i);
+  assert.doesNotMatch(reply, /A unidade é de|em uma unidade|é uma unidade|na ficha\./i);
+  assert.match(reply, /ar-condicionado e direção elétrica/);
+  assert.match(reply, /freios ABS e câmera de ré/);
+  assert.match(reply, /direção elétrica e multimídia/);
+  assert.match(reply, /79\.000 km/);
+  assert.match(reply, /70\.000 km/);
+  assert.match(reply, /78\.000 km/);
 });
 
 test("LLM: troca abertura de contagem e faixa de preço não solicitada", () => {

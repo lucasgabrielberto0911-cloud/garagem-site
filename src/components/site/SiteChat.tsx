@@ -296,16 +296,16 @@ function ChatWhatsAppButton({
         rel="noopener noreferrer"
         {...whatsappPreconnectHandlers(href)}
         onClick={() => trackWhatsAppClick(trackingLabel, chatFunnelRef(vehicle))}
-        className="group flex min-h-14 w-full items-center gap-3 rounded-2xl bg-brand py-2.5 pl-2.5 pr-4 text-left text-white transition hover:bg-brand/90 active:bg-brand/80 touch-manipulation"
+        className="group flex min-h-[52px] w-full items-center gap-3 rounded-2xl bg-brand py-2 pl-2.5 pr-4 text-left text-white shadow-[0_10px_24px_-12px_rgba(232,24,28,0.85)] transition hover:bg-[#F0282C] active:bg-[#C8121A] touch-manipulation"
       >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/10">
-          <IconWhatsApp className="h-5 w-5" />
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black/15">
+          <IconWhatsApp className="h-[18px] w-[18px]" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-display text-[14px] font-semibold leading-5">
+          <span className="block font-display text-[13.5px] font-semibold leading-5">
             {label}
           </span>
-          <span className="block font-body text-[12px] leading-4 text-white/85">
+          <span className="block font-body text-[11.5px] leading-4 text-white/85">
             {benefit}
           </span>
         </span>
@@ -315,7 +315,7 @@ function ChatWhatsAppButton({
   );
 }
 
-const QUICK_ACTION_CLASS = "inline-flex h-10 lg:h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.04] px-3.5 font-display text-[13px] font-semibold leading-none text-cream/90 transition hover:border-white/25 hover:bg-white/[0.08] active:bg-white/[0.12] touch-manipulation";
+const QUICK_ACTION_CLASS = "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-white/[0.1] bg-white/[0.035] px-3 font-display text-[12px] font-medium leading-none text-cream/85 transition hover:border-white/[0.2] hover:bg-white/[0.08] hover:text-cream active:bg-white/[0.12] touch-manipulation";
 
 function ChatVehicleMini({
   vehicle,
@@ -363,11 +363,11 @@ function ChatVehicleMini({
       });
 
   return (
-    <article data-chat-vehicle={vehicle.id} className="group relative flex items-center gap-3 rounded-xl border border-white/20 bg-white/[0.04] p-2 transition hover:border-white/20 hover:bg-white/[0.07]">
-      <Link href={vehicle.href} prefetch={false} onClick={() => onVehicleClick?.(vehicle)} aria-label={`${label} — ${chatVehiclePrice(vehicle)}. Abrir ficha`} className="absolute inset-0 rounded-xl touch-manipulation" />
-      <span className="pointer-events-none relative aspect-[4/3] w-[72px] shrink-0 overflow-hidden rounded-lg bg-asphalt max-[359px]:w-16">
+    <article data-chat-vehicle={vehicle.id} className="group relative flex items-center gap-3 rounded-2xl border border-white/[0.09] bg-white/[0.035] p-2.5 transition hover:border-white/[0.18] hover:bg-white/[0.06]">
+      <Link href={vehicle.href} prefetch={false} onClick={() => onVehicleClick?.(vehicle)} aria-label={`${label} — ${chatVehiclePrice(vehicle)}. Abrir ficha`} className="absolute inset-0 rounded-2xl touch-manipulation" />
+      <span className="pointer-events-none relative aspect-[4/3] w-[84px] shrink-0 overflow-hidden rounded-xl bg-asphalt ring-1 ring-inset ring-white/[0.08] max-[359px]:w-[72px]">
         {/* eslint-disable-next-line @next/next/no-img-element -- capa remota, sem cota /_next/image */}
-        <img src={publicVehiclePhotoSrc(photo)} alt="" width={144} height={108} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" onError={(event) => {
+        <img src={publicVehiclePhotoSrc(photo)} alt="" width={168} height={126} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-[1.03]" onError={(event) => {
           const image = event.currentTarget;
           if (image.dataset.fallbackUsed === "1") return;
           image.dataset.fallbackUsed = "1"; image.src = VEHICLE_PLACEHOLDER;
@@ -375,13 +375,13 @@ function ChatVehicleMini({
       </span>
       <div className="pointer-events-none min-w-0 flex-1">
         <h3 className="truncate font-display text-[14px] font-semibold leading-5 text-cream">{vehicle.title}</h3>
-        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 text-[12px] leading-4 text-cream/80 tabular-nums">
-          <span>{vehicle.year} · {vehicle.km.toLocaleString("pt-BR")} km ·</span>{" "}
-          <span className="whitespace-nowrap font-display text-[13px] font-bold text-brand-light">{chatVehiclePrice(vehicle)}</span>
+        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-[12px] leading-4 text-cream/75 tabular-nums">
+          <span>{vehicle.year} · {vehicle.km.toLocaleString("pt-BR")} km</span>
+          <span className="whitespace-nowrap font-display text-[13.5px] font-bold text-cream">{chatVehiclePrice(vehicle)}</span>
         </p>
         <VehicleCardWhatsApp variant="chat-compact" vehicleId={vehicle.id} catalog={!vehicle.sold && vehicle.catalog === true} label={label} message={whatsappMessage} value={vehicle.sold ? 0 : vehicle.price} make={vehicle.brand} model={vehicle.model} year={vehicle.year} path={vehicle.href} showOnStockList trackingLabel="chat-card" campaign="chat" />
       </div>
-      <IconArrowRight className="pointer-events-none h-4 w-4 shrink-0 text-cream/40 max-[419px]:hidden" />
+      <IconArrowRight className="pointer-events-none h-4 w-4 shrink-0 text-cream/35 transition group-hover:translate-x-0.5 group-hover:text-cream/75 max-[419px]:hidden" />
     </article>
   );
 }
@@ -538,7 +538,7 @@ function ChatText({
           href={stockHref}
           prefetch={false}
           onClick={onStockExplore}
-          className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-white/20 px-4 text-[13px] font-semibold text-cream transition hover:border-white/20 hover:bg-white/[0.03] touch-manipulation"
+          className="group flex min-h-10 items-center justify-between gap-2 rounded-xl border border-white/[0.1] bg-white/[0.025] px-3.5 text-[13px] font-medium text-cream/90 transition hover:border-white/[0.2] hover:bg-white/[0.06] hover:text-cream touch-manipulation"
         >
           {chatStockExploreLabel(stockHref)}
           <IconArrowRight className="h-4 w-4 shrink-0 text-cream/80 transition group-hover:translate-x-0.5 group-hover:text-cream" />
@@ -1264,31 +1264,31 @@ export function SiteChat() {
           role="dialog"
           aria-labelledby="site-chat-title"
           aria-modal={mobileDialog || undefined}
-          className="site-chat-panel pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-[20px] border border-white/20 bg-asphalt shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85),0_0_0_1px_rgba(0,0,0,0.5)]"
+          className="site-chat-panel pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-[22px] border border-white/[0.1] bg-asphalt shadow-[0_32px_90px_-16px_rgba(0,0,0,0.88),0_0_0_1px_rgba(255,255,255,0.04)]"
           aria-busy={pending}
         >
-          <header role="presentation" className="relative shrink-0 border-b border-white/20 bg-asphalt">
+          <header role="presentation" className="relative shrink-0 border-b border-white/[0.08] bg-asphalt/95 backdrop-blur-sm">
             <div
-              className="absolute inset-x-0 top-0 h-0.5 bg-brand-gradient"
+              className="absolute inset-x-0 top-0 h-[2px] bg-brand-gradient"
               aria-hidden="true"
             />
-            <div className="flex items-center gap-2.5 py-2 pl-3.5 pr-1.5 sm:pl-4 sm:pr-2">
+            <div className="flex items-center gap-2.5 py-2.5 pl-3.5 pr-2 sm:pl-4 sm:pr-2.5">
               <ChatLogo />
               <div className="min-w-0 flex-1">
                 <p
                   id="site-chat-title"
-                  className="truncate font-display text-[15px] font-semibold leading-5 tracking-[-0.01em] text-cream"
+                  className="truncate font-display text-[15px] font-semibold leading-5 tracking-[-0.015em] text-cream"
                 >
                   {ASSISTANT_NAME}
                 </p>
                 <p
-                  className="mt-0.5 truncate text-xs leading-4 text-cream/80"
+                  className="mt-0.5 truncate text-[11.5px] leading-4 text-cream/65"
                   title="Assistente virtual"
                 >
                   Assistente virtual
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <ChatVehicleLeadWrapper vehicle={headerLeadVehicle} vehicles={headerLeadVehicles}>
                   <a
                     href={headerWhatsAppHref}
@@ -1296,29 +1296,29 @@ export function SiteChat() {
                     rel="noopener noreferrer"
                     {...whatsappPreconnectHandlers(headerWhatsAppHref)}
                     onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))}
-                    className="relative flex h-10 w-10 items-center justify-center rounded-full before:absolute before:-inset-0.5 before:content-[''] bg-[#25D366]/[0.12] text-[#25D366] ring-1 ring-inset ring-[#25D366]/25 transition hover:bg-[#25D366]/20 active:bg-[#25D366]/25 touch-manipulation"
+                    className="relative flex h-9 w-9 items-center justify-center rounded-full before:absolute before:-inset-1 before:content-[''] bg-[#25D366]/[0.1] text-[#25D366] ring-1 ring-inset ring-[#25D366]/25 transition hover:bg-[#25D366]/20 active:bg-[#25D366]/25 touch-manipulation"
                     aria-label="Falar com um vendedor no WhatsApp"
                   >
-                    <IconWhatsApp className="h-5 w-5" />
+                    <IconWhatsApp className="h-[18px] w-[18px]" />
                   </a>
                 </ChatVehicleLeadWrapper>
-                {started ? <button type="button" onClick={resetConversation} disabled={pending} aria-label="Nova conversa" title="Nova conversa" className="relative flex h-10 w-10 items-center justify-center rounded-full text-cream/80 transition hover:bg-white/[0.08] before:absolute before:-inset-0.5 before:content-['']"><IconRefresh className="h-4 w-4" /></button> : null}
+                {started ? <button type="button" onClick={resetConversation} disabled={pending} aria-label="Nova conversa" title="Nova conversa" className="relative flex h-9 w-9 items-center justify-center rounded-full text-cream/70 transition hover:bg-white/[0.08] hover:text-cream before:absolute before:-inset-1 before:content-['']"><IconRefresh className="h-4 w-4" /></button> : null}
                 <button
                   type="button"
                   onClick={closeChat}
-                  className="relative flex h-10 w-10 items-center justify-center rounded-full before:absolute before:-inset-0.5 before:content-[''] text-cream/80 transition hover:bg-white/[0.08] hover:text-cream active:bg-white/[0.12] touch-manipulation"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full before:absolute before:-inset-1 before:content-[''] text-cream/70 transition hover:bg-white/[0.08] hover:text-cream active:bg-white/[0.12] touch-manipulation"
                   aria-label="Fechar chat"
                 >
-                  <IconClose className="h-5 w-5" />
+                  <IconClose className="h-[18px] w-[18px]" />
                 </button>
               </div>
             </div>
 
             {vehicleContext ? (
-              <div className="flex items-center gap-3 border-t border-white/20 py-2 pl-4 pr-2.5">
+              <div className="flex items-center gap-3 border-t border-white/[0.07] bg-white/[0.02] py-2 pl-4 pr-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 truncate text-[13px] font-medium leading-5 text-cream">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${vehicleContext.sold ? "bg-cream/70" : "bg-brand"}`} aria-hidden="true" />
+                  <p className="flex items-center gap-1.5 truncate text-[12.5px] font-medium leading-5 text-cream/95">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${vehicleContext.sold ? "bg-cream/60" : "bg-brand"}`} aria-hidden="true" />
                     {vehicleContext.sold ? "Vendido · " : ""}
                     {vehicleContext.label}
                     {vehicleContext.year ? ` ${vehicleContext.year}` : ""}
@@ -1335,10 +1335,10 @@ export function SiteChat() {
                       "suggestion",
                     )
                   }
-                  className={`relative inline-flex h-8 shrink-0 items-center rounded-full px-3 text-[12px] before:absolute before:-inset-y-1.5 before:content-[''] font-semibold transition disabled:opacity-50 touch-manipulation ${
+                  className={`relative inline-flex h-7 shrink-0 items-center rounded-full px-3 text-[11.5px] before:absolute before:-inset-y-2 before:content-[''] font-semibold transition disabled:opacity-50 touch-manipulation ${
                     vehicleContext.sold
-                      ? "bg-white/10 text-cream/80 ring-1 ring-inset ring-white/25 hover:bg-white/15"
-                      : "bg-white/[0.07] text-cream ring-1 ring-inset ring-white/25 hover:bg-white/[0.12]"
+                      ? "bg-white/[0.08] text-cream/80 ring-1 ring-inset ring-white/[0.15] hover:bg-white/[0.14]"
+                      : "bg-brand/15 text-brand-light ring-1 ring-inset ring-brand/35 hover:bg-brand/25"
                   }`}
                 >
                   {vehicleContext.sold
@@ -1378,7 +1378,7 @@ export function SiteChat() {
                   className="flex justify-end pl-10"
                   data-chat-latest={latest ? "1" : undefined}
                 >
-                  <p className="whitespace-pre-wrap rounded-[18px] rounded-tr-md bg-brand/90 ring-0 px-4 py-2.5 text-[14px] leading-[1.5] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] [overflow-wrap:anywhere]">
+                  <p className="whitespace-pre-wrap rounded-[18px] rounded-tr-md bg-brand px-3.5 py-2.5 text-[14px] leading-[1.48] text-white shadow-[0_8px_20px_-12px_rgba(232,24,28,0.85),inset_0_1px_0_rgba(255,255,255,0.16)] [overflow-wrap:anywhere]">
                     {message.content}
                   </p>
                 </div>
@@ -1386,18 +1386,18 @@ export function SiteChat() {
                 <AssistantRow key={`assistant-${index}`} latest={latest} enter={index >= enterFromRef.current}>
                   {index === 0 && message.content === OPENING.content ? (
                     started ? (
-                      <p className="text-[13px] leading-[1.5] text-cream/80">
+                      <p className="text-[13px] leading-[1.5] text-cream/70">
                         {OPENING.content}
                       </p>
                     ) : (
-                      <div className="rounded-2xl border border-white/20 bg-white/[0.04] p-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.13em] text-[#ff7378]">
+                      <div className="rounded-2xl border border-white/[0.09] bg-gradient-to-b from-brand/[0.08] via-white/[0.035] to-white/[0.02] p-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-brand-light">
                           Ajuda para escolher
                         </p>
-                        <h2 className="mt-1.5 font-display text-[18px] font-semibold leading-[1.2] tracking-[-0.025em] text-cream">
+                        <h2 className="mt-1.5 font-display text-[19px] font-semibold leading-[1.2] tracking-[-0.025em] text-cream">
                           Vamos encontrar o seu próximo veículo.
                         </h2>
-                        <p className="mt-2 text-[13px] leading-[1.5] text-cream/80">
+                        <p className="mt-2 text-[13.5px] leading-[1.52] text-cream/78">
                           {OPENING.content}
                         </p>
                       </div>
@@ -1460,7 +1460,7 @@ export function SiteChat() {
             ) : null}
             {showSuggestions ? (
               <div className="!mt-4">
-                <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-[0.12em] text-cream/80">
+                <p className="mb-2.5 px-0.5 text-[11px] font-semibold uppercase tracking-[0.13em] text-cream/60">
                   Por onde você quer começar?
                 </p>
                 <ul className="grid grid-cols-2 gap-2">
@@ -1475,9 +1475,9 @@ export function SiteChat() {
                             "suggestion",
                           )
                         }
-                        className="group flex h-full min-h-[64px] w-full flex-col items-start justify-between gap-2 rounded-xl border border-white/20 bg-white/[0.04] p-3 text-left text-[13px] leading-snug text-cream/90 transition hover:border-white/20 hover:bg-white/[0.05] hover:text-cream active:bg-white/[0.06] touch-manipulation"
+                        className="group flex h-full min-h-[70px] w-full flex-col items-start justify-between gap-2.5 rounded-2xl border border-white/[0.09] bg-white/[0.03] p-3 text-left text-[13px] font-medium leading-snug text-cream/90 transition hover:border-brand/40 hover:bg-white/[0.06] hover:text-cream active:bg-white/[0.08] touch-manipulation"
                       >
-                        <span className="text-cream/50" aria-hidden="true">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/[0.06] text-cream/70 transition group-hover:bg-brand/15 group-hover:text-brand-light" aria-hidden="true">
                           <SuggestionIcon text={suggestion} index={index} />
                         </span>
                         <span>{suggestion}</span>
@@ -1498,18 +1498,18 @@ export function SiteChat() {
           }}><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button> : null}
           </div>
           {visitOpen ? <ChatVisitPanel initialVehicle={vehicleContext && !vehicleContext.sold ? [vehicleContext.label, vehicleContext.year].filter(Boolean).join(" ") : lastChatCards?.[0]?.title} funnel={vehicleContext && !vehicleContext.sold ? chatFunnelRef() : undefined} onClose={() => setVisitOpen(false)} /> : null}
-          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 gap-2 overflow-x-auto px-3 pb-1.5 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 gap-1.5 overflow-x-auto border-t border-white/[0.06] bg-asphalt/95 px-3 py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <button type="button" aria-pressed={visitOpen} aria-expanded={visitOpen} aria-controls="chat-visit-panel" onClick={() => setVisitOpen(!visitOpen)} className={`${QUICK_ACTION_CLASS} ${visitOpen ? "border-brand/60 bg-brand/15 text-cream" : ""}`}>Marcar visita</button>
             <ChatVehicleLeadWrapper vehicle={headerLeadVehicle} vehicles={headerLeadVehicles}>
-              <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))} className={QUICK_ACTION_CLASS}><IconWhatsApp className="h-4 w-4 text-[#25D366]" />Falar no WhatsApp</a>
+              <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))} className={QUICK_ACTION_CLASS}><IconWhatsApp className="h-3.5 w-3.5 text-[#25D366]" />Falar no WhatsApp</a>
             </ChatVehicleLeadWrapper>
-            <Link href="/estoque" prefetch={false} onClick={() => trackChatEvent("ChatStockExplore", { source: sourceRef.current, intent: lastIntentRef.current, message_count: messageCountRef.current })} className={QUICK_ACTION_CLASS}>Ver estoque<IconArrowRight className="h-4 w-4" /></Link>
+            <Link href="/estoque" prefetch={false} onClick={() => trackChatEvent("ChatStockExplore", { source: sourceRef.current, intent: lastIntentRef.current, message_count: messageCountRef.current })} className={QUICK_ACTION_CLASS}>Ver estoque<IconArrowRight className="h-3.5 w-3.5 text-cream/55" /></Link>
             {vehicleContext && started ? activeSuggestions.slice(0, 2).map(suggestion => <button key={suggestion} type="button" disabled={pending} onClick={() => void send(resolveSuggestionPrompt(suggestion, vehicleContext), "suggestion")} className={QUICK_ACTION_CLASS}>{suggestion}</button>) : null}
           </div>
           {failure ? (
             <div
               role="alert"
-              className="mx-3 mb-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl border border-white/20 bg-white/[0.05] px-4 py-3 text-[12px] leading-5 text-cream/85"
+              className="mx-3 mb-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl border border-white/[0.12] bg-white/[0.045] px-3.5 py-2.5 text-[12px] leading-5 text-cream/85"
             >
               <p>{failure}</p>
               <div className="mt-1 flex flex-wrap gap-x-4">
@@ -1548,7 +1548,7 @@ export function SiteChat() {
           ) : null}
           <form
             data-chat-composer=""
-            className="shrink-0 border-t border-white/20 bg-asphalt px-3 pb-1 pt-2"
+            className="shrink-0 bg-asphalt px-3 pb-1 pt-1"
             onSubmit={(event) => {
               event.preventDefault();
               void send(draft);
@@ -1557,7 +1557,7 @@ export function SiteChat() {
             <label htmlFor="site-chat-input" className="sr-only">
               Mensagem
             </label>
-            <div className="flex items-end gap-2 rounded-2xl border border-white/20 bg-white/[0.05] p-1.5 pl-4 transition focus-within:border-brand/50 focus-within:shadow-[0_0_0_3px_rgba(232,24,28,0.15)]">
+            <div className="flex items-end gap-2 rounded-2xl border border-white/[0.12] bg-white/[0.045] p-1.5 pl-3.5 transition focus-within:border-brand/55 focus-within:bg-white/[0.06] focus-within:shadow-[0_0_0_3px_rgba(232,24,28,0.14)]">
               <textarea
                 ref={inputRef}
                 id="site-chat-input"
@@ -1617,7 +1617,7 @@ export function SiteChat() {
               </button>
               )}
             </div>
-            <div data-chat-footer="" className="flex h-7 items-center justify-between gap-2 px-1 text-xs text-cream/80">
+            <div data-chat-footer="" className="flex h-6 items-center justify-between gap-2 px-1 text-[11px] text-cream/55">
               <p>Respostas automáticas · confirme no WhatsApp</p>
             </div>
           </form>

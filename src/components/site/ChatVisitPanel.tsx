@@ -13,7 +13,7 @@ import { queueWhatsAppIfOffline } from "@/lib/offline-whatsapp";
 import { trackEvent } from "@/lib/track-event";
 
 const FIELD =
-  "w-full rounded-xl border border-white/10 bg-white/[0.05] px-3 py-2 text-base text-cream placeholder:text-cream/60 lg:text-[13px] focus:border-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-brand";
+  "mt-1 w-full rounded-xl border border-white/[0.12] bg-white/[0.045] px-3 py-2 text-base text-cream placeholder:text-cream/50 lg:text-[13px] focus:border-brand/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40";
 
 /** Coleta carro, dúvidas e horário e abre o WhatsApp com a mensagem pronta. */
 export function ChatVisitPanel({
@@ -42,15 +42,15 @@ export function ChatVisitPanel({
       id="chat-visit-panel"
       role="group"
       aria-label="Marcar visita"
-      className="max-h-[min(55%,50dvh)] shrink-0 overflow-y-auto space-y-2 border-t border-white/[0.07] bg-asphalt px-3 pb-2 pt-3"
+      className="max-h-[min(55%,50dvh)] shrink-0 space-y-2.5 overflow-y-auto border-t border-white/[0.08] bg-asphalt/95 px-3.5 pb-2.5 pt-3 backdrop-blur-sm"
     >
       <div className="flex items-center justify-between">
-        <p className="text-[12px] font-semibold text-cream">Marcar visita</p>
+        <p className="font-display text-[13px] font-semibold text-cream">Marcar visita</p>
         <button
           type="button"
           onClick={onClose}
           aria-label="Fechar"
-          className="relative h-8 w-8 text-xl text-cream/70 before:absolute before:-inset-1.5 before:content-['']"
+          className="relative flex h-8 w-8 items-center justify-center rounded-full text-xl text-cream/70 transition hover:bg-white/[0.08] hover:text-cream before:absolute before:-inset-1.5 before:content-['']"
         >
           ×
         </button>

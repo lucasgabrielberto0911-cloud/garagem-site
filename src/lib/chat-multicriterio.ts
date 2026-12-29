@@ -1,7 +1,7 @@
 import { findVehicleSpec, specMaxCv, specCityKmL } from "./chat-specs";
 import { vehiclePath } from "./vehicle-slug";
 import { parseBodyStyleFilter } from "./chat-prompt";
-import { parseTransmissionFilter } from "./chat-stock";
+import { cleanChatAccessoriesForProse, parseTransmissionFilter } from "./chat-stock";
 import type { ChatVehicleRecord } from "./chat-stock";
 
 export function chatCriteria(message: string) {
@@ -112,25 +112,39 @@ export function formatChatCarBlocks(picks: ChatVehicleRecord[], message: string)
       const registeredMotor = `${v.engine ?? ""} ${v.version ?? ""}`;
       const displacement = registeredMotor.match(/\b\d[.,]\d\b/)?.[0]?.replace(".", ",");
       const turbo = /turbo|tsi|\btb\b|tgdi|t-gdi|t200|t270|tfsi|thp|t-jet|ecoboost/i.test(registeredMotor);
-      if (displacement || turbo) reasons.unshift(`Motor${displacement ? ` ${displacement}` : ""}${turbo ? " turbo" : ""} na ficha, pra acompanhar sua rotina.`);
+      if (displacement || turbo) reasons.unshift(`Motor${displacement ? ` ${displacement}` : ""}${turbo ? " turbo" : ""}, bom pra acompanhar sua rotina.`);
     }
-    const items = [...new Set((v.accessories ?? []).map(item => item.replace(/\s+/g, " ").trim()).filter(item => item && item.length < 55))].slice(0, 2);
+    const kmStr = Number.isFinite(v.km) ? v.km.toLocaleString("pt-BR") : "";
+    const gear = v.transmission.toLowerCase();
+    const items = cleanChatAccessoriesForProse(v.accessories ?? [], 2);
+    const itemsText = items.length
+      ? choose(v, "items", [
+          `Equipado com ${items.join(" e ")}.`,
+          `Já vem com ${items.join(" e ")}.`,
+          `Traz ${items.join(" e ")}.`,
+        ])
+      : "";
     const details = [
-      !criteria.cheap && Number.isFinite(v.km) ? { key: "km", text: `Está com ${v.km.toLocaleString("pt-BR")} km rodados.` } : null,
-      items.length ? { key: "items", text: `Vem com ${items.join(" e ")} na ficha.` } : null,
-      { key: "gear", text: `Câmbio ${v.transmission.toLowerCase()}, pra acompanhar sua rotina.` },
-      v.color ? { key: "year", text: `É uma unidade ${v.yearModel}, na cor ${v.color.toLowerCase()}.` } : null,
+      itemsText ? { key: "items", text: itemsText } : null,
+      !criteria.cheap && kmStr ? { key: "km", text: `Tem ${kmStr} km rodados.` } : null,
+      { key: "gear", text: `Câmbio ${gear}, ótimo pro dia a dia.` },
+      v.color ? { key: "color", text: `Na cor ${v.color.toLowerCase()}.` } : null,
     ].filter((d): d is { key: string; text: string } => d != null);
-    const first = reasons[0] ?? choose(v, "fallback", [
-      `É uma unidade ${v.yearModel} com câmbio ${v.transmission.toLowerCase()}.`,
-      `Câmbio ${v.transmission.toLowerCase()} em uma unidade ${v.yearModel}.`,
-      `A unidade é de ${v.yearModel} e tem ${v.km.toLocaleString("pt-BR")} km rodados.`,
-      `Com ${v.km.toLocaleString("pt-BR")} km rodados, é uma unidade ${v.yearModel}.`,
+    const first = reasons[0] ?? choose(v, "fallback", kmStr ? [
+      `Modelo ${v.yearModel} com ${kmStr} km e câmbio ${gear}.`,
+      `${v.yearModel} com câmbio ${gear} e ${kmStr} km.`,
+      `${v.yearModel} com ${kmStr} km e câmbio ${gear}.`,
+      `Com ${kmStr} km e câmbio ${gear}, é modelo ${v.yearModel}.`,
+    ] : [
+      `Modelo ${v.yearModel} com câmbio ${gear}.`,
+      `${v.yearModel}, câmbio ${gear}.`,
     ]);
     const repeats = (d: { key: string; text: string }) =>
-      (d.key === "km" && first.includes(v.km.toLocaleString("pt-BR"))) ||
-      (d.key === "gear" && first.toLowerCase().includes(v.transmission.toLowerCase())) || d.text === first;
-    const detail = details.find(d => d.key !== previousDetail && !repeats(d)) ?? details.find(d => !repeats(d));
+      (d.key === "km" && kmStr !== "" && first.includes(kmStr)) ||
+      (d.key === "gear" && first.toLowerCase().includes(gear)) ||
+      (d.key === "color" && v.color != null && first.toLowerCase().includes(v.color.toLowerCase())) ||
+      d.text === first;
+    const detail = details.find(d => (d.key === "items" || d.key !== previousDetail) && !repeats(d)) ?? details.find(d => !repeats(d));
     // Um segundo critério documentado tem prioridade sobre um detalhe genérico.
     const second = reasons[1] ?? detail?.text;
     if (!reasons[1] && detail) previousDetail = detail.key;
