@@ -713,13 +713,14 @@ test("HomeRecentDeliveriesStrip e VehicleModelDeliveries renderizam conforme reg
   assert.match(homeHtml, /snap-x snap-mandatory/);
   assert.match(homeHtml, /lg:grid-cols-4/);
 
-  // Ficha com modelo presente nas entregas (Toyota Corolla -> 2 itens)
+  // Ficha com modelo presente nas entregas (Toyota Corolla -> 1 item após remover 2026-10-corolla-2018)
   const corollaMatches = getRecentDeliveriesForVehicle({
     brand: "Toyota",
     model: "Corolla XEi 2.0",
   });
-  assert.ok(corollaMatches.length >= 2);
+  assert.ok(corollaMatches.length >= 1);
   assert.ok(corollaMatches.length <= RECENT_DELIVERIES_FICHA_LIMIT);
+  assert.ok(corollaMatches.every((it) => it.id !== "2026-10-corolla-2018"));
 
   const fichaCorollaHtml = renderToStaticMarkup(
     createElement(VehicleModelDeliveries, {

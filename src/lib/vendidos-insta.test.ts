@@ -143,11 +143,11 @@ test("sliceInstaDeliveries, nextInstaDeliveriesCount, buildInstaSrcSet, sizes, a
   );
 });
 
-test("manifesto vendidos-insta.json tem 275 itens válidos com campo art, src (600x750), srcSmall (360x450), lqip compacto e arquivos sem sobras", () => {
+test("manifesto vendidos-insta.json tem 255 itens válidos com campo art, src (600x750), srcSmall (360x450), lqip compacto e arquivos sem sobras", () => {
   const data = JSON.parse(
     readRepoFile("src/data/vendidos-insta.json"),
   ) as InstaDeliveryItem[];
-  assert.equal(data.length, 275);
+  assert.equal(data.length, 255);
 
   const webpFiles = new Set(
     readdirSync(join(repoRoot, "public/vendidos-insta")).filter((name) =>
