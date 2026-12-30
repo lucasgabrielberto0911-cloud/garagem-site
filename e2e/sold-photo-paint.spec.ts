@@ -34,7 +34,7 @@ test("ficha vendida: WhatsApp convida para similares sem o preço antigo",async(
   if(page.viewportSize()!.width<1024){
     await page.getByRole("button",{name:"Ajuda para escolher",exact:true}).first().click();
     const chat=page.getByRole("dialog",{name:"Garagem",exact:true});
-    const chatContact=chat.getByRole("link",{name:"Falar com um vendedor no WhatsApp",exact:true});
+    const chatContact=chat.locator("[data-chat-quick-actions]").getByRole("link",{name:"Falar no WhatsApp",exact:true});
     const chatMessage=new URL((await chatContact.getAttribute("href"))!).searchParams.get("text");
     expect(chatMessage).toMatch(/já foi vendido.*opções parecidas no estoque/);
     expect(chatMessage).not.toMatch(/R\$|74[.,]?900/);

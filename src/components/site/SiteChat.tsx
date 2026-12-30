@@ -272,9 +272,9 @@ function ChatVehicleLeadWrapper({
   return <>{children}</>;
 }
 
-const QUICK_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/[0.12] bg-white/[0.045] px-2.5 font-display text-[11.5px] font-medium leading-none text-cream/90 transition hover:border-white/[0.24] hover:bg-white/[0.09] hover:text-cream active:bg-white/[0.13] max-[359px]:px-2 max-[359px]:text-[11px] touch-manipulation";
+const QUICK_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.045] px-2.5 font-display text-[11.5px] font-medium leading-none text-cream/90 transition hover:border-white/[0.24] hover:bg-white/[0.09] hover:text-cream active:bg-white/[0.13] max-[359px]:gap-1 max-[359px]:px-1.5 max-[359px]:text-[10px] touch-manipulation";
 
-const PRIMARY_WA_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#25D366]/45 bg-[#25D366]/[0.14] px-3 font-display text-[11.5px] font-semibold leading-none text-white shadow-[0_4px_14px_-8px_rgba(37,211,102,0.75)] transition hover:border-[#25D366]/70 hover:bg-[#25D366]/[0.22] active:bg-[#25D366]/[0.28] max-[359px]:px-2 max-[359px]:text-[11px] touch-manipulation";
+const PRIMARY_WA_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#25D366]/45 bg-[#25D366]/[0.14] px-3 font-display text-[11.5px] font-semibold leading-none text-white shadow-[0_4px_14px_-8px_rgba(37,211,102,0.75)] transition hover:border-[#25D366]/70 hover:bg-[#25D366]/[0.22] active:bg-[#25D366]/[0.28] max-[359px]:gap-1 max-[359px]:px-1.5 max-[359px]:text-[10px] touch-manipulation";
 
 function isEmptyResultText(text: string): boolean {
   return /n[aã]o (?:encontrei|temos|est[aá] no estoque|tenho an[uú]ncio)|ainda n[aã]o tem|nessa combina[cç][aã]o|n[aã]o est[aá] na lista/i.test(text);
@@ -1497,7 +1497,7 @@ export function SiteChat() {
             <button type="button" aria-pressed={visitOpen} aria-expanded={visitOpen} aria-controls="chat-visit-panel" onClick={() => setVisitOpen(!visitOpen)} className={`${QUICK_ACTION_CLASS} ${visitOpen ? "border-brand/60 bg-brand/15 text-cream" : ""}`}>Marcar visita</button>
             {!visitOpen && !failure ? (
               <ChatVehicleLeadWrapper vehicle={primaryLeadVehicle} vehicles={primaryLeadVehicles}>
-                <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" {...whatsappPreconnectHandlers(headerWhatsAppHref)} onClick={() => trackWhatsAppClick(primaryWhatsAppTracking, chatFunnelRef(primaryLeadVehicle))} className={PRIMARY_WA_ACTION_CLASS}><IconWhatsApp className="h-3.5 w-3.5 shrink-0 text-[#25D366]" />Falar no WhatsApp</a>
+                <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" {...whatsappPreconnectHandlers(headerWhatsAppHref)} onClick={() => trackWhatsAppClick(primaryWhatsAppTracking, chatFunnelRef(primaryLeadVehicle))} className={PRIMARY_WA_ACTION_CLASS}><IconWhatsApp className="h-3.5 w-3.5 shrink-0 text-[#25D366] max-[359px]:h-3 max-[359px]:w-3" />Falar no WhatsApp</a>
               </ChatVehicleLeadWrapper>
             ) : null}
             <Link href={currentStockHref} title={currentStockTitle} prefetch={false} onClick={() => trackChatEvent("ChatStockExplore", { source: sourceRef.current, intent: lastIntentRef.current, result_count: lastChatCards?.length ?? 0, message_count: messageCountRef.current })} className={QUICK_ACTION_CLASS}>Ver estoque<IconArrowRight className="h-3 w-3 shrink-0 text-cream/55 max-[359px]:hidden" /></Link>
