@@ -3427,7 +3427,7 @@ export function findMotoAlternatives(
   }
 
   const listing = picks.map(formatVehicleLine).join("\n");
-  const whatsappCta = `Se preferir, o consultor anota e te avisa no WhatsApp assim que entrar uma opção exatamente como você procura: ${waitlistUrl}`;
+  const whatsappCta = `Se quiser ver alternativas parecidas, fale no WhatsApp: ${waitlistUrl}`;
   const question = picks.length === 1 ? "Quer conhecer melhor essa moto?" : "Qual dessas motos você quer conhecer melhor?";
 
   const reply = `${intro}\n\n${listing}\n\n${whatsappCta}\n\n${question}`;
@@ -3641,7 +3641,7 @@ export function emptyFilterReply(
     const offer = noneTurbo && liters == null ? " Separei os mais fortes que temos." : " Separei as opções mais próximas da Garagem.";
     return `${head}${similar.length ? offer : ""}`;
   }
-  const wait = `Se quiser, o consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`;
+  const wait = `Se quiser consultar novidades ou encomenda, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`;
   // "Tem moto automática?": as Biz são semiautomáticas (sem embreagem) — dizer isso, não "não tem anúncio".
   if (resolveChatCategory(mensagem) === "moto" && parseTransmissionFilter(mensagem) === "automatico" && !singleMentionedModelPool(stock, mensagem)) {
     const semi = stock.filter((vehicle) => vehicle.category === "moto" && /semi/.test(normalize(vehicle.transmission ?? "")));
@@ -3670,9 +3670,9 @@ export function emptyFilterReply(
       : `${label} não temos agora. ${wait}`;
   }
   if (similar.length === 0) {
-    return `Nessa combinação${recorte} ainda não tem anúncio agora. ${wait}`;
+    return `Não encontrei veículo com essa combinação${recorte} no estoque agora. ${wait}`;
   }
-  return `Nessa combinação${recorte} ainda não tem anúncio agora. Na mesma ideia, olha o que tem no estoque. ${wait}`;
+  return `Não encontrei exatamente essa combinação${recorte} agora, mas separei opções próximas que temos. ${wait}`;
 }
 
 /**
@@ -3696,7 +3696,7 @@ export function budgetFallbackReply(
     const picks = closest.slice(0, 3);
     const cheapest = closest[0]!;
     return {
-      reply: `Moto até ${formatChatPrice(limit)} não temos agora; a mais próxima é ${talkName(cheapest).labeled} ${cheapest.yearModel} (${formatChatPrice(cheapest.price)}). Separei alternativas na mesma faixa para você conhecer, ou se preferir o consultor te avisa no WhatsApp assim que chegar uma no seu valor: ${chatWaitlistWhatsAppUrl(mensagem)}`,
+      reply: `Moto até ${formatChatPrice(limit)} não temos agora; a mais próxima é ${talkName(cheapest).labeled} ${cheapest.yearModel} (${formatChatPrice(cheapest.price)}). Separei alternativas na mesma faixa para você conhecer, ou fale com a gente no WhatsApp para consultar novidades: ${chatWaitlistWhatsAppUrl(mensagem)}`,
       vehicles: picks,
     };
   }
@@ -3764,7 +3764,7 @@ export function enrichMissingModelReply(
   if (similar.length === 0) {
     if (!/whatsapp|wa\.me/i.test(reply)) {
       return {
-        reply: `${reply.trim()} O consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`,
+        reply: `${reply.trim()} Se quiser ver opções parecidas, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`,
         vehicles: [],
       };
     }
@@ -3776,7 +3776,7 @@ export function enrichMissingModelReply(
   if (alreadyLists) return { reply, vehicles: similar };
   const wait = /whatsapp|wa\.me/i.test(reply)
     ? reply
-    : `${reply.trim()} O consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`;
+    : `${reply.trim()} Se quiser ver opções parecidas, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`;
   return { reply: wait, vehicles: similar };
 }
 
@@ -4018,7 +4018,7 @@ export function formatTransmissionCompareReply(
   if (autos.length === 0 && manuals.length === 0) {
     return (
       emptyFilterReply(mensagem, stock) ??
-      `Agora não tenho automático nem manual nessa recorte. O consultor anota e te avisa no WhatsApp quando chegar: ${CHAT_WHATSAPP_URL}`
+      `Agora não tenho automático nem manual nesse recorte. Se quiser ver alternativas, fale no WhatsApp: ${CHAT_WHATSAPP_URL}`
     );
   }
 

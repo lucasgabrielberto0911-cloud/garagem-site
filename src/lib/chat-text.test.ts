@@ -334,3 +334,50 @@ test("follow-up sem card usa o carro do card anterior só pra parcela/troca/visi
   // Pergunta geral não vira “Perguntar sobre o HB20S”.
   assert.equal(chatWhatsAppCta(reply, null, { userText: "vocês abrem domingo?", contextVehicle: prev })?.label, "Chamar consultor");
 });
+
+test("resposta de modelo ausente ('não está no estoque agora') mantém lista de espera com o modelo pedido", () => {
+  const reply =
+    "Corolla não está no estoque agora. Separei opções próximas que temos, ou fale com a gente no WhatsApp para consultar novidades: https://wa.me/5527996330706?text=Oi%21%20Procurei%20Corolla%20no%20site";
+  const cta = chatWhatsAppCta(reply, null, {
+    userText: "tem corolla?",
+    handoff: {
+      vehicles: [
+        {
+          id: "civic-1",
+          brand: "Honda",
+          model: "Civic",
+          year: 2020,
+          href: "/estoque/honda-civic-2020",
+        },
+      ],
+    },
+  });
+  assert.equal(cta?.label, "Avisar quando chegar");
+  assert.equal(cta?.vehicle, null);
+  assert.equal(cta?.vehicles, undefined);
+  assert.match(decodeURIComponent(cta?.href ?? ""), /Procurei Corolla/);
+  assert.doesNotMatch(decodeURIComponent(cta?.href ?? ""), /Civic/);
+
+  // 'não temos agora' genérico com alternativas não deve virar lista de espera
+  const altReply =
+    "Moto até R$ 10.000 não temos agora; a mais próxima é Honda Biz 125 2022 (R$ 13.900). Separei alternativas na mesma faixa para você conhecer, ou fale com a gente no WhatsApp para consultar novidades: https://wa.me/5527996330706?text=Oi%21%20Procurei%20moto%20at%C3%A9%2010%20mil";
+  const altCta = chatWhatsAppCta(altReply, null, {
+    userText: "moto ate 10 mil",
+    handoff: {
+      vehicles: [
+        {
+          id: "biz-1",
+          brand: "Honda",
+          model: "Biz 125",
+          year: 2022,
+          price: 13900,
+          href: "/estoque/honda-biz-125-2022",
+        },
+      ],
+      priceLimit: 10000,
+    },
+  });
+  assert.equal(altCta?.label, "Chamar consultor");
+  assert.equal(altCta?.vehicles?.length, 1);
+  assert.match(decodeURIComponent(altCta?.href ?? ""), /Biz 125/);
+});

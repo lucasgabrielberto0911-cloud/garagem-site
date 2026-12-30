@@ -256,7 +256,7 @@ test("turno com carro do estoque, carro inexistente e lead", async () => {
       throw new Error("modelo fora do estoque não deve ir ao Gemini");
     },
   });
-  assert.match(textoVisivelChat(missing.reply), /não está na lista atual/i);
+  assert.match(textoVisivelChat(missing.reply), /não está no estoque agora/i);
   assert.match(textoVisivelChat(missing.reply), /wa\.me\/5527996330706/);
   assert.match(decodeURIComponent(missing.reply), /porsche cayenne/i);
   assert.equal(missing.vehicles[0]?.id, hb20.id);

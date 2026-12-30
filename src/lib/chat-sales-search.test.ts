@@ -93,11 +93,12 @@ test("sem veículos na faixa não usa fallback acima do teto ou abaixo do piso",
   assert.equal(formatChatWaitlistQuery("manual de 45 a 50 mil"), "manual de R$ 45.000 a R$ 50.000");
 });
 
-test("sem motos informa ausência, sem mostrar carros e com convite final", async () => {
+test("sem motos informa ausência, sem mostrar carros e sem pergunta incoerente", async () => {
   const result = await runChatTurn({ mensagem: "tem moto?", historico: [], stock: stock.filter(v => v.category !== "moto"), generate });
   assert.deepEqual(result.vehicles, []);
-  assert.match(result.reply, /moto.*ainda não tem anúncio/);
-  assert.match(result.reply.trim(), /\?$/);
+  assert.match(result.reply, /moto.*no estoque agora/);
+  assert.doesNotMatch(result.reply, /Qual outro detalhe você quer conhecer\?/i);
+  assert.match(result.reply, /https:\/\/wa\.me\//);
 });
 
 test("convite fecha políticas, comparações e respostas geradas após o polimento", async () => {

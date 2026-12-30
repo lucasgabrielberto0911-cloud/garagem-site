@@ -170,7 +170,8 @@ test("pergunta de potência responde o dado antes do card e WhatsApp oficial", a
   await expect(answer).not.toContainText(/qual é o mais potente|No estoque:|Achei|\bcv\b/i);
   await expect(answer.locator("[data-chat-vehicle]")).toHaveCount(1);
   expect(await answer.evaluate(element => element.textContent!.indexOf("motor 2.0") < element.textContent!.indexOf("R$"))).toBe(true);
-  await expect(answer.getByRole("link", { name: /^Tenho interesse/ })).toHaveAttribute("href", /^https:\/\/wa\.me\/5527996330706\?/);
+  await expect(answer.locator('[data-chat-vehicle] a[href*="wa.me"]')).toHaveCount(0);
+  await expect(dialog.locator("[data-chat-quick-actions]").getByRole("link", { name: "Falar no WhatsApp" })).toHaveAttribute("href", /^https:\/\/wa\.me\/5527996330706\?/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await dialog.getByRole("button", { name: "Nova conversa", exact: true }).click();
   await dialog.locator("textarea").fill("quantos cv tem a Duster ano 2014?");

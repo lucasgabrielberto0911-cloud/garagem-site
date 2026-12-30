@@ -26,12 +26,12 @@ test("chat-replies: respostas de estoque vazio e fallbacks", () => {
   assert.ok(EMPTY_STOCK_REPLIES.zeroKm.includes("seminovos"));
 
   const replySemSimilar = EMPTY_STOCK_REPLIES.missingModel("Civic", "https://wa.me/123", false);
-  assert.ok(replySemSimilar.includes("Civic não está na lista atual"));
-  assert.ok(replySemSimilar.includes("Posso olhar outro na mesma ideia"));
+  assert.ok(replySemSimilar.includes("Civic não está no estoque agora"));
+  assert.ok(replySemSimilar.includes("Posso procurar outro parecido"));
 
   const replyComSimilar = EMPTY_STOCK_REPLIES.missingModel(null, "https://wa.me/123", true);
-  assert.ok(replyComSimilar.includes("Esse modelo não está na lista atual"));
-  assert.ok(replyComSimilar.includes("Separei parecidos"));
+  assert.ok(replyComSimilar.includes("Esse modelo não está no estoque agora"));
+  assert.ok(replyComSimilar.includes("Separei opções próximas"));
 });
 
 test("chat-replies: avisos de veículo vendido nunca mostram preço", () => {

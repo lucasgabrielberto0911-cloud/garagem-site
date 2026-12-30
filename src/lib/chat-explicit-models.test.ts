@@ -73,9 +73,9 @@ test("abertura da busca usa SUVs, sedãs, hatches e picapes", async () => {
     ["quero uma picape", "picapes", "tipo-hilux"],
     ["quero uma picape automática", "picapes automáticas", "tipo-hilux"],
   ]) {
-    assert.ok(searchChatInventory(mensagem!, stock)?.reply.startsWith(`Olha o que tenho de ${label}`));
+    assert.match(searchChatInventory(mensagem!, stock)?.reply ?? "", new RegExp(`^(?:Separei estes|Separei estas|Olha o que tenho de) ${label}`));
     const result = await ask(mensagem!, stock);
-    assert.ok(result.reply.startsWith(`Olha o que tenho de ${label}`), result.reply);
+    assert.match(result.reply, new RegExp(`^(?:Separei estes|Separei estas|Olha o que tenho de) ${label}`), result.reply);
     assert.deepEqual(result.vehicles.map(vehicle => vehicle.id), [id]);
   }
 });

@@ -37,7 +37,7 @@ test("bateria de 25 perguntas: comparação, mídia, vendidos, preço, pagamento
     ["Kicks ou HR-V, qual tem mais espaço?", /porta-malas/],
     ["tem o Pulse?", /já foi vendido/],
     ["e o Corolla Altis?", /já foi vendido/],
-    ["tem o Onix?", /não está na lista atual/],
+    ["tem o Onix?", /não está no estoque agora/],
     ["tem mais fotos dele?", /mais fotos do City/, { vehicleId: "lote-city" }],
     ["tem vídeo dele?", /um vídeo do City/, { vehicleId: "lote-city" }],
     ["manda mais fotos", /De qual deles: .*City.*Kicks.*HR-V/, { previousVehicleIds: ["lote-city", "lote-kicks", "lote-hrv"] }],

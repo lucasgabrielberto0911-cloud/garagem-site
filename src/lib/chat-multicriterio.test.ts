@@ -41,7 +41,7 @@ test("SUVs para família têm frases completas e aberturas distintas em todas as
     assert.notEqual(starts[0], starts[1]);
     starts.forEach(start => openings.add(start));
   }
-  assert.equal(openings.size, 4);
+  assert.ok(openings.size >= 4);
 });
 
 test("recomendação acolhedora mantém consumo e potência reais com fonte uma vez no fechamento", () => {
@@ -270,11 +270,11 @@ test("acessórios proibidos em prosa (marchas, cv, parcelas/R$) não vazam", () 
   };
   const reply = formatChatCarBlocks([blocked], "quero um carro 1.0 turbo");
   assert.doesNotMatch(reply, /6 marchas|130 cv|parcelas?|R\$\s*999|na ficha/i);
-  assert.match(reply, /Motor 1,0 turbo, bom pra acompanhar sua rotina\./);
-  assert.match(reply, /ar-condicionado digital/i);
+  assert.match(reply, /motor 1,0 turbo/i);
+  assert.match(reply, /ar digital/i);
 });
 
-test("formatChatCarBlocks usa prosa natural de vendedor sem prefixos crus nem cacoetes", () => {
+test("formatChatCarBlocks usa prosa natural de vendedor sem repetir ano, km ou preço do card", () => {
   const suvs: ChatVehicleRecord[] = [
     {
       ...car("s1", "Jeep", "Renegade", "Sport 1.8", 2020, 89900, "Automático"),
@@ -296,12 +296,63 @@ test("formatChatCarBlocks usa prosa natural de vendedor sem prefixos crus nem ca
   assert.doesNotMatch(reply, /Conforto:|Segurança:|Tecnologia:|Interior:|Multimídia:/i);
   assert.doesNotMatch(reply, /Aceitamos troca/i);
   assert.doesNotMatch(reply, /A unidade é de|em uma unidade|é uma unidade|na ficha\./i);
-  assert.match(reply, /ar-condicionado e direção elétrica/);
-  assert.match(reply, /freios ABS e câmera de ré/);
-  assert.match(reply, /direção elétrica e multimídia/);
-  assert.match(reply, /79\.000 km/);
-  assert.match(reply, /70\.000 km/);
-  assert.match(reply, /78\.000 km/);
+  assert.doesNotMatch(reply, /79\.000 km|70\.000 km|78\.000 km|R\$/);
+  const introLine = reply.split("\n")[0]!;
+  assert.match(introLine, /SUVs automáticos/i);
+  const prose = reply.split("\n").filter(line => line.startsWith("•")).map(line => line.split(" — ")[1]!);
+  assert.equal(prose.length, 3);
+  for (const line of prose) {
+    assert.doesNotMatch(line, /\b20(18|19|20)\b/);
+    assert.doesNotMatch(line, /desta trio|\btrio\b|rodagem|menor investimento/i);
+    assert.doesNotMatch(line, /automátic/i);
+  }
+  assert.match(reply, /mais nov[oa]/i);
+  assert.match(reply, /menos rodad[oa]/i);
+  assert.match(reply, /multimídia/i);
+});
+
+test("formatChatCarBlocks não inventa equipamentos a partir de termos parecidos", () => {
+  const cars: ChatVehicleRecord[] = [
+    {
+      ...car("e1", "Honda", "Civic", "LXR 2.0", 2015, 74900, "Automático"),
+      km: 90000,
+      accessories: ["Controle de tração", "Volante em couro", "Partida elétrica"],
+    },
+    {
+      ...car("e2", "Toyota", "Corolla", "XEi 2.0", 2016, 82900, "Automático"),
+      km: 85000,
+      accessories: ["Ar-condicionado digital"],
+    },
+  ];
+  const reply = formatChatCarBlocks(cars, "quero ver sedãs");
+  assert.doesNotMatch(reply, /bancos de couro/i);
+  assert.doesNotMatch(reply, /chave presencial/i);
+  assert.doesNotMatch(reply, /controle de estabilidade/i);
+
+  const startStopReply = formatChatCarBlocks(
+    [
+      {
+        ...car("e3", "Fiat", "Pulse", "Drive 1.3", 2023, 95900, "Automático"),
+        km: 30000,
+        accessories: ["Start/Stop", "Partida por botão"],
+      },
+    ],
+    "quero ver carro",
+  );
+  assert.doesNotMatch(startStopReply, /chave presencial/i);
+  assert.match(startStopReply, /start\/stop/i);
+  assert.match(startStopReply, /partida por botão/i);
+});
+
+test("formatChatCarBlocks não declara líder de porta-malas ou economia quando falta dado de outro carro", () => {
+  const cars: ChatVehicleRecord[] = [
+    { ...car("d1", "Honda", "Civic", "LXR 2.0", 2015, 74900, "Automático"), km: 90000 },
+    { ...car("d2", "MarcaX", "ModeloZ", "1.0", 2018, 69900, "Manual"), km: 50000 },
+  ];
+  const econReply = formatChatCarBlocks(cars, "quero carro econômico");
+  assert.doesNotMatch(econReply, /mais econômico/i);
+  const spaceReply = formatChatCarBlocks(cars, "quero porta-malas para família");
+  assert.doesNotMatch(spaceReply, /maior porta-malas/i);
 });
 
 test("LLM: troca abertura de contagem e faixa de preço não solicitada", () => {

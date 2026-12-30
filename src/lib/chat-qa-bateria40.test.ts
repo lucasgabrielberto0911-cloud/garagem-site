@@ -789,7 +789,7 @@ test("QA Motos: busca geral de motos retorna até 3 unidades do estoque", async 
   });
   assert.equal(res.vehicles.length, 3);
   assert.ok(res.vehicles.every(v => v.category === "moto"));
-  assert.match(res.reply, /motos pro seu pedido/i);
+  assert.match(res.reply, /motos (?:para você comparar|pro seu pedido)/i);
 });
 
 test("QA Motos: motos disponíveis com seus respectivos valores nos cards", async () => {
