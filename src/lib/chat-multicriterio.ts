@@ -134,8 +134,9 @@ export function formatChatCarBlocks(picks: ChatVehicleRecord[], message: string)
   const bodyLabel = body ? { suv: "SUVs", sedan: "sedãs", hatch: "hatches", pickup: "picapes", wagon: "peruas" }[body] : null;
   const isMoto = picks.length > 0 && (picks.every(v => v.category === "moto") || /\bmotos?\b/.test(fold(message)));
   const isFeminine = isMoto || body === "pickup" || body === "wagon";
-  const allAuto = picks.length >= 2 && picks.every(v => /autom|cvt/i.test(v.transmission));
-  const allManual = picks.length >= 2 && picks.every(v => /manual/i.test(v.transmission) && !/autom|cvt/i.test(v.transmission));
+  const isAutoTx = (transmission?: string) => Boolean(transmission && /autom|cvt/i.test(transmission) && !/semi/i.test(transmission));
+  const allAuto = picks.length >= 2 && picks.every(v => isAutoTx(v.transmission));
+  const allManual = picks.length >= 2 && picks.every(v => /manual/i.test(v.transmission) && !isAutoTx(v.transmission));
   const groupNoun = bodyLabel
     ? isFeminine
       ? `destas ${bodyLabel}`
@@ -151,8 +152,8 @@ export function formatChatCarBlocks(picks: ChatVehicleRecord[], message: string)
   const uniqueCheapest = picks.length >= 2 && picks.filter(p => p.price === minPrice).length === 1;
   const uniqueNewest = picks.length >= 2 && picks.filter(p => p.yearModel === maxYear).length === 1;
   const uniqueLowestKm = picks.length >= 2 && picks.filter(p => p.km === minKm).length === 1;
-  const autoCount = picks.filter(p => /autom|cvt/i.test(p.transmission)).length;
-  const manualCount = picks.filter(p => /manual/i.test(p.transmission) && !/autom|cvt/i.test(p.transmission)).length;
+  const autoCount = picks.filter(p => isAutoTx(p.transmission)).length;
+  const manualCount = picks.filter(p => /manual/i.test(p.transmission) && !isAutoTx(p.transmission)).length;
   // Só declara líder de porta-malas ou consumo quando TODOS os carros mostrados têm esse dado.
   const trunkValues = picks
     .map(p => ({ id: p.id, n: findVehicleSpec(p)?.portaMalas }))
@@ -173,7 +174,7 @@ export function formatChatCarBlocks(picks: ChatVehicleRecord[], message: string)
   const lines = picks.map(v => {
     const others = picks.filter(other => other.id !== v.id);
     const spec = findVehicleSpec(v);
-    const isAuto = /autom|cvt/i.test(v.transmission);
+    const isAuto = isAutoTx(v.transmission);
     const isManual = /manual/i.test(v.transmission) && !isAuto;
     const isCheapest = uniqueCheapest && v.price === minPrice;
     const isNewest = uniqueNewest && v.yearModel === maxYear;
@@ -357,7 +358,7 @@ export function formatChatCarBlocks(picks: ChatVehicleRecord[], message: string)
 export function combinedChatRanking(stock: ChatVehicleRecord[], message: string) {
   const criteria = chatCriteria(message);
   if ([criteria.power, criteria.economy, criteria.space, criteria.cheap].filter(Boolean).length < 2 && !(criteria.automatic && criteria.economy) && !(/\bsuv\b/.test(fold(message)) && criteria.space)) return null;
-  const pool = criteria.automatic ? stock.filter(v => /autom|cvt/i.test(v.transmission)) : stock;
+  const pool = criteria.automatic ? stock.filter(v => /autom|cvt/i.test(v.transmission) && !/semi/i.test(v.transmission)) : stock;
   const dimensions: Array<(v: ChatVehicleRecord) => number | undefined> = [];
   if (criteria.power) dimensions.push(v => { const spec = findVehicleSpec(v); return spec ? specMaxCv(spec) : undefined; });
   if (criteria.economy) dimensions.push(v => { const spec = findVehicleSpec(v); return spec ? specCityKmL(spec) ?? undefined : undefined; });

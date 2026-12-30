@@ -505,7 +505,7 @@ export function chatWhatsAppCta(
     };
   }
   const isWaitlistReply =
-    /nao esta na lista|nao esta no estoque agora|nao tem anuncio|nessa combinacao|quando chegar/.test(
+    /nao esta na lista|nao esta no estoque agora|nao temos\b.{0,80}\bno estoque agora|nao tem anuncio|nessa combinacao|quando chegar/.test(
       folded,
     );
   const handoffVehicles = opts.handoff?.vehicles?.filter(

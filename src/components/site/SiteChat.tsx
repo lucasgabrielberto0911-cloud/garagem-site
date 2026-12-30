@@ -284,10 +284,6 @@ function emptyResultFollowups(text: string, userText = ""): string[] {
   if (!isEmptyResultText(text)) return [];
   const lower = userText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const options: string[] = [];
-  if (/\bpicape|caminhonete\b/.test(lower)) options.push("Picapes disponíveis");
-  else if (/\bsuv\b/.test(lower)) options.push("Ver SUVs disponíveis");
-  else if (/\bseda|sedan\b/.test(lower)) options.push("Sedãs disponíveis");
-  else if (/\bmoto\b/.test(lower)) options.push("Motos disponíveis");
   const priceMatch = lower.match(/\b(\d{2,3})\s*(?:mil|k)\b/);
   if (priceMatch) {
     const num = Number(priceMatch[1]);
@@ -296,12 +292,11 @@ function emptyResultFollowups(text: string, userText = ""): string[] {
       options.push(`Carros até ${raised} mil`);
     }
   }
-  if (!/automatic/.test(lower)) options.push("Ver automáticos");
-  if (options.length < 3 && !options.includes("Ver SUVs disponíveis")) {
-    options.push("Ver SUVs disponíveis");
-  }
   if (options.length < 3 && !options.includes("Carros até 80 mil")) {
     options.push("Carros até 80 mil");
+  }
+  if (options.length < 3) {
+    options.push("Ver estoque disponível");
   }
   return [...new Set(options)].slice(0, 3);
 }
@@ -408,6 +403,17 @@ function ChatText({
         };
   const hasUnifiedCards =
     vehicles.length > 0 && Object.keys(split.explanationsById).length > 0;
+  const closingText =
+    hasUnifiedCards &&
+    followups.length > 0 &&
+    /^(?:Qual (?:deles|delas|desses|dessas(?: motos)?|detalhe dess[ea](?: moto| carro)?) você quer conhecer(?: melhor)?\?|Quer conhecer(?: melhor)? ess[ea](?: moto| carro)?\?)$/i.test(
+      split.closingText.trim(),
+    )
+      ? "Quer refinar a busca?"
+      : split.closingText;
+  const closingHasMarkdown =
+    /^•\s+/m.test(closingText) ||
+    /\[[^\]]+\]\([^)]+\)|\*\*/.test(closingText);
 
   return (
     <>
@@ -440,10 +446,14 @@ function ChatText({
           ))}
         </div>
       ) : null}
-      {split.closingText ? (
-        <p className="px-0.5 text-[12.5px] leading-[1.45] text-cream/68 lg:text-[13px]">
-          {split.closingText}
-        </p>
+      {closingText ? (
+        closingHasMarkdown ? (
+          <ChatBubbleBody text={closingText} />
+        ) : (
+          <p className="px-0.5 text-[12.5px] leading-[1.45] text-cream/68 lg:text-[13px]">
+            {closingText}
+          </p>
+        )
       ) : null}
       {followups.length > 0 && onFollowup ? (
         <div className="flex flex-wrap gap-1.5 pt-1">
@@ -1159,7 +1169,10 @@ export function SiteChat() {
       : headerLeadVehicle;
   const primaryLeadVehicles =
     contextualCta?.vehicles ??
-    (!primaryLeadVehicle && !vehicleContext?.sold && !latestIsEmptyResult
+    (!primaryLeadVehicle &&
+    contextualCta?.vehicle !== null &&
+    !vehicleContext?.sold &&
+    !latestIsEmptyResult
       ? lastChatCards
       : undefined);
   const primaryWhatsAppTracking = contextualCta?.trackingLabel ?? "chat";
@@ -1379,10 +1392,7 @@ export function SiteChat() {
                         className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-brand/25 blur-3xl"
                         aria-hidden="true"
                       />
-                      <p className="relative font-display text-[11px] font-semibold uppercase tracking-[0.12em] text-brand-light">
-                        Atendimento rápido
-                      </p>
-                      <h2 className="relative mt-1.5 font-display text-[21px] font-semibold leading-[1.15] tracking-[-0.025em] text-cream max-[359px]:text-[19px] lg:text-[24px]">
+                      <h2 className="relative font-display text-[21px] font-semibold leading-[1.15] tracking-[-0.025em] text-cream max-[359px]:text-[19px] lg:text-[24px]">
                         Vamos encontrar o seu próximo veículo.
                       </h2>
                       <p className="relative mt-2 max-w-[38ch] text-[13.5px] leading-[1.48] text-cream/78 lg:text-[14px]">
@@ -1493,7 +1503,7 @@ export function SiteChat() {
             followScrollRef.current = true; userScrolledUpRef.current = false; setShowLatest(false); scrollToLatest(true); listRef.current?.focus({ preventScroll: true });
           }}><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button> : null}
           </div>
-          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-white/[0.08] bg-asphalt/95 px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[359px]:gap-1 max-[359px]:px-1.5">
+          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-white/[0.08] bg-asphalt/95 px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[359px]:gap-1 max-[359px]:px-1.5 lg:justify-start lg:gap-2">
             <button type="button" aria-pressed={visitOpen} aria-expanded={visitOpen} aria-controls="chat-visit-panel" onClick={() => setVisitOpen(!visitOpen)} className={`${QUICK_ACTION_CLASS} ${visitOpen ? "border-brand/60 bg-brand/15 text-cream" : ""}`}>Marcar visita</button>
             {!visitOpen && !failure ? (
               <ChatVehicleLeadWrapper vehicle={primaryLeadVehicle} vehicles={primaryLeadVehicles}>

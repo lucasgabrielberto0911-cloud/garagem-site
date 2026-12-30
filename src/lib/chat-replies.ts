@@ -112,8 +112,9 @@ function formatCardGear(vehicle: CardFormatterVehicle) {
   const raw = vehicle.transmission?.trim();
   if (!raw) return null;
   const folded = fold(raw);
+  if (/semi/.test(folded)) return "Semiautomático";
   if (/cvt/.test(folded) && !/automatic/.test(folded)) return "CVT";
-  if (/automatic|cvt/.test(folded)) return "Auto";
+  if (/automatic|cvt/.test(folded)) return "Automático";
   if (/manual/.test(folded)) return "Manual";
   return raw;
 }

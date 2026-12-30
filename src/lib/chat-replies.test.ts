@@ -63,11 +63,11 @@ test("chat-replies: CARD_FORMATTERS formata dados de veículo com precisão", ()
   };
 
   assert.equal(CARD_FORMATTERS.km(v1), "45 mil km");
-  assert.equal(CARD_FORMATTERS.gear(v1), "Auto");
+  assert.equal(CARD_FORMATTERS.gear(v1), "Automático");
   assert.equal(CARD_FORMATTERS.price(v1), formatCurrencyBRL(115000));
   assert.equal(CARD_FORMATTERS.version(v1), "EXL 2.0 Flex");
   assert.equal(CARD_FORMATTERS.label(v1), "Honda Civic EXL 2.0 Flex 2020");
-  assert.equal(CARD_FORMATTERS.meta(v1), "2020 · 45 mil · Auto");
+  assert.equal(CARD_FORMATTERS.meta(v1), "2020 · 45 mil · Automático");
 
   const v2 = {
     km: 8500,

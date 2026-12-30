@@ -48,7 +48,9 @@ test("contato principal do WhatsApp leva contexto e links dos carros sem duplica
   await expect(answer.getByRole("link", { name: /Chamar consultor/ })).toHaveCount(0);
   const mainButton = dialog.locator("[data-chat-quick-actions]").getByRole("link", { name: "Falar no WhatsApp" });
   await expect(mainButton).toBeVisible();
-  const finalMessage = new URL((await mainButton.getAttribute("href"))!).searchParams.get("text")!;
+  const href = (await mainButton.getAttribute("href"))!;
+  expect(href).toMatch(/^https:\/\/wa\.me\/5527996330706\?/);
+  const finalMessage = new URL(href).searchParams.get("text")!;
   for (const vehicle of vehicles) {
     expect(finalMessage).toContain(`${vehicle.brand} ${vehicle.model}`);
     expect(finalMessage).toContain(String(vehicle.year));
