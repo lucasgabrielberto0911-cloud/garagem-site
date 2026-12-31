@@ -76,16 +76,15 @@ async function formatAcceptance(answer: Locator, expected: number) {
   }
   expect(firstSentences[0]).not.toBe(firstSentences[1]);
   expect(firstSentences[0]!.split(/\s+/).slice(0, 2).join(" ")).not.toBe(firstSentences[1]!.split(/\s+/).slice(0, 2).join(" "));
-  const stockLink = answer.locator('a[href^="/estoque"]').filter({ hasText: /^Ver (todos|o estoque)/ });
-  if (await stockLink.count()) {
-    const href = await stockLink.first().getAttribute("href");
-    const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
-    if (cap) {
-      for (const card of await cards.all()) {
-        const id = await card.getAttribute("data-chat-vehicle");
-        const unit = stock.find(v => v.id === id);
-        expect(unit!.price).toBeLessThanOrEqual(Number(cap));
-      }
+  const stockLink = answer.page().locator('[data-chat-quick-actions] a[href^="/estoque"]');
+  await expect(stockLink).toHaveCount(1);
+  const href = await stockLink.first().getAttribute("href");
+  const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
+  if (cap) {
+    for (const card of await cards.all()) {
+      const id = await card.getAttribute("data-chat-vehicle");
+      const unit = stock.find(v => v.id === id);
+      expect(unit!.price).toBeLessThanOrEqual(Number(cap));
     }
   }
   await expect(answer).not.toContainText(/Linhares|simulador|simula[cç][aã]o|parcel|taxa|juros|entrada m[ií]nima|cidade de|faixa de|abaixo de R\$/i);
@@ -285,5 +284,35 @@ test.describe("assistente: critérios C da especificação", () => {
     const answer = await ask(dialog, "quero estas unidades");
     await expect(answer.locator(`[data-chat-vehicle="${one.id}"]`)).not.toContainText(/R\$/);
     await expect(answer.locator("[data-chat-vehicle]").last()).not.toContainText(/cv|cavalos|pot[eê]ncia/i);
+  });
+
+  test("link da barra rápida respeita o teto de preço explícito", async ({ page }) => {
+    test.skip(live, "Teto controlado usa fixtures isoladas do estoque publicado");
+    const cappedStock: ChatVehicleRecord[] = [
+      ...stock,
+      { ...stock[0]!, id: "ce2ecap0000000000000000001", price: 62900 },
+      { ...stock[1]!, id: "ce2ecap0000000000000000002", price: 69900 },
+    ];
+    const dialog = await openChat(page);
+    await page.route("**/api/chat", async route => {
+      const { mensagem } = route.request().postDataJSON();
+      const result = await runChatTurn({ mensagem, historico: [], stock: cappedStock, readIntent: async () => null, generate: async () => { throw new Error("Local"); } });
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(result) });
+    });
+    const answer = await ask(dialog, "carro até 80 mil");
+    const stockLink = page.locator('[data-chat-quick-actions] a[href^="/estoque"]');
+    await expect(stockLink).toHaveCount(1);
+    const href = await stockLink.first().getAttribute("href");
+    expect(href).toBeTruthy();
+    const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
+    expect(cap).toBe("80000");
+    const cards = await answer.locator("[data-chat-vehicle]").all();
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      const id = await card.getAttribute("data-chat-vehicle");
+      const unit = cappedStock.find(v => v.id === id);
+      expect(unit).toBeDefined();
+      expect(unit!.price).toBeLessThanOrEqual(Number(cap));
+    }
   });
 });

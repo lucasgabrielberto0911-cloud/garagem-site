@@ -505,7 +505,7 @@ export function chatWhatsAppCta(
     };
   }
   const isWaitlistReply =
-    /nao esta na lista|nao esta no estoque agora|nao temos\b.{0,80}\bno estoque agora|nao tem anuncio|nessa combinacao|quando chegar/.test(
+    /nao esta na lista|nao esta no estoque agora|nao temos\b.{0,80}\bno estoque agora|nao tem anuncio|nessa combinacao|quando chegar|se preferir outro cambio.{0,60}consultar novidades|se quiser consultar novidades ou encomenda|se quiser ver opcoes parecidas|se quiser ver alternativas parecidas|nao tenho automatico nem manual nesse recorte/.test(
       folded,
     );
   const handoffVehicles = opts.handoff?.vehicles?.filter(
@@ -697,6 +697,43 @@ export function namedShownChatVehicleId(
   ];
   if (uniqueModels.length === 1) return hits[0]?.id;
   return undefined;
+}
+
+/** Chips de refinamento após exibir cards. Só oferece "Só automáticos" com confirmação no estoque. */
+export function chatRefinementFollowups(
+  userText: string,
+  vehicles: Array<{ transmission?: string | null }>,
+  hasAutomaticInStock?: boolean,
+): string[] {
+  if (vehicles.length === 0) return [];
+  const lower = fold(userText);
+  const suggestions: string[] = [];
+  const allAuto = vehicles.every((v) => /autom|cvt/i.test(v.transmission ?? ""));
+  if (hasAutomaticInStock === true && !allAuto && !/automatic/.test(lower)) {
+    suggestions.push("Só automáticos");
+  }
+  if (!/barat|menor preco|em conta/.test(lower)) suggestions.push("Mais barato");
+  if (!/menor km|menos rodad|km/.test(lower)) suggestions.push("Menor km");
+  if (suggestions.length < 3 && !/financ/.test(lower)) {
+    suggestions.push("Financiamento em até 60x");
+  }
+  return suggestions.slice(0, 3);
+}
+
+const GENERIC_CLOSING_QUESTION_RE =
+  /(?:^|\n+)(?:Qual (?:deles|delas|desses|dessas(?: motos)?|detalhe dess[ea](?: moto| carro)?) você quer conhecer(?: melhor)?\?|Quer conhecer(?: melhor)? ess[ea](?: moto| carro)?\?)$/i;
+
+/** Troca a pergunta genérica de fechamento quando há chips, preservando o texto anterior (ex.: aviso de consumo). */
+export function formatChatClosingText(
+  closingText: string,
+  hasRefinementChips: boolean,
+): string {
+  if (!hasRefinementChips) return closingText;
+  const trimmed = closingText.trim();
+  if (!GENERIC_CLOSING_QUESTION_RE.test(trimmed)) return closingText;
+  return trimmed.replace(GENERIC_CLOSING_QUESTION_RE, (match) =>
+    match.startsWith("\n") ? "\n\nQuer refinar a busca?" : "Quer refinar a busca?",
+  );
 }
 
 export function resolveChatRequestVehicleId(opts: {

@@ -10,6 +10,7 @@ export type ChatReplyPayload = {
   reply?: string;
   vehicles?: unknown;
   stockHref?: unknown;
+  hasAutomaticInStock?: unknown;
   leadCreated?: unknown;
   research?: unknown;
 };

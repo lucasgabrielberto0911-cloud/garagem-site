@@ -64,10 +64,12 @@ import { readChatResearch } from "@/lib/chat-research-data";
 import {
   chatHeaderWhatsAppMessage,
   chatLiveAnnouncement,
+  chatRefinementFollowups,
   chatSessionHints,
   chatWhatsAppCta,
   chatReplyCtaIntent,
   displayChatText,
+  formatChatClosingText,
   lastShownChatVehicles,
   lastSingleChatVehicleId,
   resolveChatRequestVehicleId,
@@ -301,20 +303,6 @@ function emptyResultFollowups(text: string, userText = ""): string[] {
   return [...new Set(options)].slice(0, 3);
 }
 
-function refinementFollowups(userText: string, vehicles: ChatVehicleCard[]): string[] {
-  if (vehicles.length === 0) return [];
-  const lower = userText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const suggestions: string[] = [];
-  const allAuto = vehicles.every((v) => /autom|cvt/i.test(v.transmission ?? ""));
-  if (!allAuto && !/automatic/.test(lower)) suggestions.push("Só automáticos");
-  if (!/barat|menor preco|em conta/.test(lower)) suggestions.push("Mais barato");
-  if (!/menor km|menos rodad|km/.test(lower)) suggestions.push("Menor km");
-  if (suggestions.length < 3 && !/financ/.test(lower)) {
-    suggestions.push("Financiamento em até 60x");
-  }
-  return suggestions.slice(0, 3);
-}
-
 
 function ChatCardsSkeleton() {
   return (
@@ -403,14 +391,10 @@ function ChatText({
         };
   const hasUnifiedCards =
     vehicles.length > 0 && Object.keys(split.explanationsById).length > 0;
-  const closingText =
-    hasUnifiedCards &&
-    followups.length > 0 &&
-    /^(?:Qual (?:deles|delas|desses|dessas(?: motos)?|detalhe dess[ea](?: moto| carro)?) você quer conhecer(?: melhor)?\?|Quer conhecer(?: melhor)? ess[ea](?: moto| carro)?\?)$/i.test(
-      split.closingText.trim(),
-    )
-      ? "Quer refinar a busca?"
-      : split.closingText;
+  const closingText = formatChatClosingText(
+    split.closingText,
+    hasUnifiedCards && followups.length > 0,
+  );
   const closingHasMarkdown =
     /^•\s+/m.test(closingText) ||
     /\[[^\]]+\]\([^)]+\)|\*\*/.test(closingText);
@@ -905,6 +889,7 @@ export function SiteChat() {
       reply?: string;
       vehicles?: unknown;
       stockHref?: unknown;
+      hasAutomaticInStock?: unknown;
       leadCreated?: unknown;
       research?: unknown;
     },
@@ -944,6 +929,9 @@ export function SiteChat() {
       content: data.reply?.trim() || CHAT_FALLBACK_REPLY,
       vehicles,
       stockHref,
+      ...(typeof data.hasAutomaticInStock === "boolean"
+        ? { hasAutomaticInStock: data.hasAutomaticInStock }
+        : {}),
       leadCreated,
       research: readChatResearch(data.research),
     };
@@ -1410,7 +1398,11 @@ export function SiteChat() {
                         latest && !pending
                           ? (message.vehicles?.length ?? 0) === 0
                             ? emptyResultFollowups(message.content, userPrompt)
-                            : refinementFollowups(userPrompt, message.vehicles ?? [])
+                            : chatRefinementFollowups(
+                                userPrompt,
+                                message.vehicles ?? [],
+                                message.hasAutomaticInStock,
+                              )
                           : []
                       }
                       onFollowup={(item) => void send(item, "followup")}

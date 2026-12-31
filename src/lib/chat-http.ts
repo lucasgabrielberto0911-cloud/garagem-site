@@ -69,6 +69,9 @@ function publicResult(result: ChatTurnResult) {
     leadCreated: result.leadCreated,
     vehicles: result.vehicles,
     stockHref: result.stockHref,
+    ...(typeof result.hasAutomaticInStock === "boolean"
+      ? { hasAutomaticInStock: result.hasAutomaticInStock }
+      : {}),
     ...(research ? { research } : {}),
   };
 }

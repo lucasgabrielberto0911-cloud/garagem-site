@@ -6,6 +6,7 @@ export type ChatMessage = {
   content: string;
   vehicles?: ChatVehicleCard[];
   stockHref?: string | null;
+  hasAutomaticInStock?: boolean;
   leadCreated?: boolean;
   research?: ChatResearch;
   searchContext?: ChatSearchContext;
@@ -149,6 +150,9 @@ export function parseChatHistory(
                   /^\/estoque(?:\?|$)/.test(row.stockHref)
                     ? row.stockHref.slice(0, 800)
                     : null,
+                ...(typeof row.hasAutomaticInStock === "boolean"
+                  ? { hasAutomaticInStock: row.hasAutomaticInStock }
+                  : {}),
                 leadCreated: row.leadCreated === true,
               }
             : {}),

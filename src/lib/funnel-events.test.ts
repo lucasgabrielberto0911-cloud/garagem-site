@@ -578,7 +578,9 @@ test("Favoritos, Comparador e SiteChat usam os helpers de catálogo nos CTAs de 
   assert.doesNotMatch(chat, /Picapes disponíveis/);
   assert.doesNotMatch(chat, /Ver SUVs disponíveis/);
   assert.match(chat, /data-chat-quick-actions=""[\s\S]*lg:justify-start/);
-  assert.match(chat, /Quer refinar a busca\?/);
+  assert.match(chat, /formatChatClosingText\(/);
+  const chatText = readFileSync("src/lib/chat-text.ts", "utf8");
+  assert.match(chatText, /Quer refinar a busca\?/);
 });
 
 test("trackVehicleLeadHit: reservado, vendido ou sem catalog=true nunca mandam content_ids nem AddToCart", () => {

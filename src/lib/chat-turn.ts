@@ -176,6 +176,7 @@ export type ChatTurnResult = {
   leadCreated: boolean;
   vehicles: ChatVehicleCard[];
   stockHref: string | null;
+  hasAutomaticInStock?: boolean;
   research?: ChatResearch;
   meta?: {
     finishReason?: string | null;
@@ -401,10 +402,16 @@ async function runChatTurnInternal(input: {
     // Estes atalhos já trazem texto conferido da ficha; só recebem a formatação comum.
     if (["opinion", "sold", "media", "media-ask", "seven-seats", "stock-equipment", "similar-to", "stock-color", "diesel", "zero", "budget", "waitlist", "inventory-search"].includes(opts.policy ?? "")) guarded = reply;
     const vehicles = picked.map(toChatVehicleCard);
+    const hasAutomaticInStock = input.stock.some(
+      (vehicle) =>
+        /autom|cvt/i.test(vehicle.transmission ?? "") &&
+        !/semi/i.test(vehicle.transmission ?? ""),
+    );
     const result = formatChatResult({
       reply: guarded,
       leadCreated,
       vehicles,
+      hasAutomaticInStock,
       ...(research && !research.unavailable ? { research } : {}),
       stockHref: allowCards
         ? chatStockExploreHref(scopedMessage, input.stock, vehicles.length)
