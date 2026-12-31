@@ -121,7 +121,7 @@ test("modelo que não temos: diz o nome e mostra parecidos da mesma carroceria",
   ];
   const run = (mensagem: string) => runChatTurn({ mensagem, historico: [], stock: mixed, readIntent: async () => null, generate: noModel });
   const corolla = await run("tem corolla?");
-  assert.match(textoVisivelChat(corolla.reply), /^Corolla não está na lista atual\. Separei parecidos/);
+  assert.match(textoVisivelChat(corolla.reply), /^Corolla não está no estoque agora\. Separei opções próximas/);
   assert.deepEqual(corolla.vehicles.map((v) => v.model), ["Civic", "Ka Sedan"]);
   const tcross = await run("tem t-cross?");
   assert.match(textoVisivelChat(tcross.reply), /^T-Cross não está/);
@@ -373,9 +373,9 @@ test("PCD, recall e horário: respostas da loja; 'tem Corolla 2018?' não casa c
   assert.match((await ask7("o carro tem recall?")).reply, /consultor confere pelo chassi/);
   assert.match((await ask7("vcs abrem domingo?")).reply, /^Atendemos todos os dias, das 8h às 23h/);
   const corolla = await ask7("tem corolla 2018?");
-  assert.match(textoVisivelChat(corolla.reply), /^Corolla não está na lista atual/);
+  assert.match(textoVisivelChat(corolla.reply), /^Corolla não está no estoque agora/);
   const onix = await ask7("tem onix plus?");
-  assert.match(textoVisivelChat(onix.reply), /^Onix Plus não está na lista atual/);
+  assert.match(textoVisivelChat(onix.reply), /^Onix Plus não está no estoque agora/);
 });
 
 test("comparação de 2: ficha de cada um em uma linha, sem 'Vou te ajudar a escolher', e '3.200 km' não é cortado", async () => {

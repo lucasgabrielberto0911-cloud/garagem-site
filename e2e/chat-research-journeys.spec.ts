@@ -26,7 +26,9 @@ test("Civic: pergunta técnica, continuidade do torque e nova busca", async ({pa
   await expect(answer).not.toContainText("No estoque");
   await expect(answer).not.toContainText(/cv\b|Duster/i);
   await expect(answer.locator("[data-chat-vehicle]")).toHaveCount(1);
-  await expect(answer.getByRole("link",{name:/^Tenho interesse/})).toHaveAttribute("href",/^https:\/\/wa\.me\/5527996330706\?/);
+  const mainWa = dialog.locator("[data-chat-quick-actions]").getByRole("link", { name: "Falar no WhatsApp" });
+  await expect(mainWa).toHaveAttribute("href", /^https:\/\/wa\.me\/5527996330706\?/);
+  expect(new URL((await mainWa.getAttribute("href"))!).searchParams.get("text")).toMatch(/Civic/i);
   answer=await send("e o torque?");
   await expect(answer).toContainText("19,5 kgfm no etanol e 19,3 kgfm na gasolina");
   await expect(answer).not.toContainText(/cv\b/i);

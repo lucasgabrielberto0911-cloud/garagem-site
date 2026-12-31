@@ -3,6 +3,7 @@ export type ChatStreamDone = {
   leadCreated: boolean;
   vehicles: unknown[];
   stockHref: string | null;
+  hasAutomaticInStock?: boolean;
   research?: unknown;
 };
 
@@ -117,6 +118,9 @@ export function readChatStreamFrame(
     leadCreated: row.leadCreated === true,
     vehicles: Array.isArray(row.vehicles) ? row.vehicles : [],
     stockHref,
+    ...(typeof row.hasAutomaticInStock === "boolean"
+      ? { hasAutomaticInStock: row.hasAutomaticInStock }
+      : {}),
     ...(row.research ? { research: row.research } : {}),
   };
   if (event === "done") return { type: "done", ...payload };

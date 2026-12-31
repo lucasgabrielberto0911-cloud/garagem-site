@@ -2,16 +2,18 @@
 
 import Link from "next/link";
 import { ChatBubbleBody } from "./ChatBubbleBody";
-import { publicVehiclePhotoSrc } from "@/lib/public-photo-url";
+import { ChatVehicleCard as UnifiedChatVehicleCard } from "./ChatVehicleCard";
+import { splitReplyForVehicleCards } from "@/lib/chat-unified-cards";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChatVisitPanel } from "@/components/site/ChatVisitPanel";
 import { SiteSupportFloat } from "@/components/site/SiteSupportFloat";
 import { trackEvent } from "@/lib/track-event";
-import { VehicleCardWhatsApp } from "@/components/site/VehicleCardWhatsApp";
 import {
   IconArrowRight,
+  IconCar,
   IconFileText,
+  IconFuel,
   IconGearShift,
   IconPlay,
   IconShieldCheck,
@@ -23,8 +25,6 @@ import {
 } from "@/components/site/icons";
 import {
   chatStockExploreLabel,
-  chatVehicleLabel,
-  chatVehiclePrice,
   polishChatReplyWithCards,
   type ChatVehicleCard,
 } from "@/lib/chat-cards";
@@ -64,18 +64,17 @@ import { readChatResearch } from "@/lib/chat-research-data";
 import {
   chatHeaderWhatsAppMessage,
   chatLiveAnnouncement,
+  chatRefinementFollowups,
   chatSessionHints,
   chatWhatsAppCta,
   chatReplyCtaIntent,
   displayChatText,
-  formatChatHandoffMessage,
+  formatChatClosingText,
   lastShownChatVehicles,
   lastSingleChatVehicleId,
   resolveChatRequestVehicleId,
   resolveChatWhatsAppVehicle,
-  type ChatHandoffContext,
 } from "@/lib/chat-text";
-import { buildWhatsAppCarMessage } from "@/lib/whatsapp-car-message";
 import { pageWhatsAppMessage } from "@/lib/whatsapp-cta";
 import { whatsappPreconnectHandlers } from "@/lib/whatsapp-preconnect";
 import {
@@ -104,19 +103,25 @@ import type { ChatWhatsAppVehicle } from "@/lib/chat-text";
 
 
 const ASSISTANT_NAME = "Garagem";
-const VEHICLE_PLACEHOLDER = "/branding/placeholder-car.png";
 
 const OPENING: ChatMessage = {
   role: "assistant",
   content:
-    "Me conta o modelo, o câmbio ou quanto você quer investir. Eu comparo as opções do estoque com você.",
+    "Diga o modelo, câmbio ou quanto quer investir que eu comparo as opções reais do estoque.",
 };
 
 const SUGGESTIONS = [
-  "Carros até 70 mil?",
-  "Automático até 80 mil?",
-  "Como funciona o financiamento?",
-  "Aceita troca?",
+  "Carros até 70 mil",
+  "Automáticos até 80 mil",
+  "SUVs disponíveis",
+  "Financiamento em até 60x",
+];
+
+const SECONDARY_SUGGESTIONS = [
+  "Espaço para família",
+  "Econômico no dia a dia",
+  "Aceita usado na troca?",
+  "Como funciona a garantia?",
 ];
 
 const VEHICLE_SUGGESTIONS = [
@@ -126,22 +131,20 @@ const VEHICLE_SUGGESTIONS = [
   "Falar com um consultor",
 ];
 
-function SuggestionIcon({ text, index }: { text: string; index: number }) {
+function SuggestionIcon({ text }: { text: string }) {
   const kind = suggestionIconKind(text);
-  if (kind === "gear") return <IconGearShift className="h-4 w-4" />;
-  if (kind === "finance") return <IconFileText className="h-4 w-4" />;
+  if (kind === "gear") return <IconGearShift className="h-[18px] w-[18px]" />;
+  if (kind === "finance") return <IconFileText className="h-[18px] w-[18px]" />;
   if (kind === "price") {
-    return <span className="font-display text-[15px] font-semibold">R$</span>;
+    return <span className="font-display text-[14px] font-bold leading-none">R$</span>;
   }
-  if (kind === "video") return <IconPlay className="h-4 w-4" />;
-  if (kind === "trade") return <IconSwap className="h-4 w-4" />;
-  if (kind === "warranty") return <IconShieldCheck className="h-4 w-4" />;
-  if (kind === "whatsapp") return <IconWhatsApp className="h-4 w-4" />;
-  return index === 0 ? (
-    <span className="font-display text-[15px] font-semibold">R$</span>
-  ) : (
-    <IconRefresh className="h-4 w-4" />
-  );
+  if (kind === "family") return <IconCar className="h-[18px] w-[18px]" />;
+  if (kind === "economy") return <IconFuel className="h-[18px] w-[18px]" />;
+  if (kind === "video") return <IconPlay className="h-[18px] w-[18px]" />;
+  if (kind === "trade") return <IconSwap className="h-[18px] w-[18px]" />;
+  if (kind === "warranty") return <IconShieldCheck className="h-[18px] w-[18px]" />;
+  if (kind === "whatsapp") return <IconWhatsApp className="h-[18px] w-[18px]" />;
+  return <IconCar className="h-[18px] w-[18px]" />;
 }
 
 const CHAT_STORAGE_OPEN_KEY = "garagem_site_chat_is_open_v1";
@@ -271,121 +274,55 @@ function ChatVehicleLeadWrapper({
   return <>{children}</>;
 }
 
-function ChatWhatsAppButton({
-  href,
-  label,
-  benefit,
-  trackingLabel = "chat",
-  vehicle: resolvedVehicle,
-  vehicles,
-}: {
-  href: string;
-  label: string;
-  benefit: string;
-  trackingLabel?: string;
-  vehicle?: ChatWhatsAppVehicle | ChatVehicleContext | null;
-  vehicles?: readonly CatalogVehicleCandidate[];
-}) {
-  const vehicle =
-    resolvedVehicle !== undefined ? resolvedVehicle : getChatVehicleContext();
-  return (
-    <ChatVehicleLeadWrapper vehicle={vehicle} vehicles={vehicles}>
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        {...whatsappPreconnectHandlers(href)}
-        onClick={() => trackWhatsAppClick(trackingLabel, chatFunnelRef(vehicle))}
-        className="group flex min-h-14 w-full items-center gap-3 rounded-2xl bg-brand py-2.5 pl-2.5 pr-4 text-left text-white transition hover:bg-brand/90 active:bg-brand/80 touch-manipulation"
-      >
-        <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-black/10">
-          <IconWhatsApp className="h-5 w-5" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block font-display text-[14px] font-semibold leading-5">
-            {label}
-          </span>
-          <span className="block font-body text-[12px] leading-4 text-white/85">
-            {benefit}
-          </span>
-        </span>
-        <IconArrowRight className="h-4 w-4 shrink-0 transition group-hover:translate-x-0.5" />
-      </a>
-    </ChatVehicleLeadWrapper>
-  );
+const QUICK_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-white/[0.12] bg-white/[0.045] px-2.5 font-display text-[11.5px] font-medium leading-none text-cream/90 transition hover:border-white/[0.24] hover:bg-white/[0.09] hover:text-cream active:bg-white/[0.13] max-[359px]:gap-1 max-[359px]:px-1.5 max-[359px]:text-[10px] touch-manipulation";
+
+const PRIMARY_WA_ACTION_CLASS = "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#25D366]/45 bg-[#25D366]/[0.14] px-3 font-display text-[11.5px] font-semibold leading-none text-white shadow-[0_4px_14px_-8px_rgba(37,211,102,0.75)] transition hover:border-[#25D366]/70 hover:bg-[#25D366]/[0.22] active:bg-[#25D366]/[0.28] max-[359px]:gap-1 max-[359px]:px-1.5 max-[359px]:text-[10px] touch-manipulation";
+
+function isEmptyResultText(text: string): boolean {
+  return /n[aã]o (?:encontrei|temos|est[aá] no estoque|tenho an[uú]ncio)|ainda n[aã]o tem|nessa combina[cç][aã]o|n[aã]o est[aá] na lista/i.test(text);
 }
 
-const QUICK_ACTION_CLASS = "inline-flex h-10 lg:h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/20 bg-white/[0.04] px-3.5 font-display text-[13px] font-semibold leading-none text-cream/90 transition hover:border-white/25 hover:bg-white/[0.08] active:bg-white/[0.12] touch-manipulation";
-
-function ChatVehicleMini({
-  vehicle,
-  onVehicleClick,
-  handoff,
-}: {
-  vehicle: ChatVehicleCard;
-  onVehicleClick?: (vehicle: ChatVehicleCard) => void;
-  handoff?: ChatHandoffContext;
-}) {
-  const photo = vehicle.photo || VEHICLE_PLACEHOLDER;
-  const label = chatVehicleLabel(vehicle);
-
-  const sessionContext =
-    handoff?.priceLimit != null || handoff?.transmission != null;
-  const whatsappMessage = sessionContext
-    ? formatChatHandoffMessage({
-        vehicles: [
-          {
-            brand: vehicle.brand,
-            model: vehicle.model,
-            version: vehicle.version,
-            year: vehicle.year,
-            label,
-            category: vehicle.category,
-            href: vehicle.href,
-            transmission: vehicle.transmission,
-            price: vehicle.sold ? null : vehicle.price,
-          },
-        ],
-        priceLimit: handoff?.priceLimit,
-        transmission: handoff?.transmission,
-      })
-    : buildWhatsAppCarMessage({
-        id: vehicle.id,
-        brand: vehicle.brand,
-        model: vehicle.model,
-        version: vehicle.version,
-        yearModel: vehicle.year,
-        price: vehicle.sold ? undefined : vehicle.price,
-        status: vehicle.sold ? "vendido" : undefined,
-        path: vehicle.href,
-        isMoto: vehicle.category === "moto",
-        pageOrigin: "chat",
-      });
-
-  return (
-    <article data-chat-vehicle={vehicle.id} className="group relative flex items-center gap-3 rounded-xl border border-white/20 bg-white/[0.04] p-2 transition hover:border-white/20 hover:bg-white/[0.07]">
-      <Link href={vehicle.href} prefetch={false} onClick={() => onVehicleClick?.(vehicle)} aria-label={`${label} — ${chatVehiclePrice(vehicle)}. Abrir ficha`} className="absolute inset-0 rounded-xl touch-manipulation" />
-      <span className="pointer-events-none relative aspect-[4/3] w-[72px] shrink-0 overflow-hidden rounded-lg bg-asphalt max-[359px]:w-16">
-        {/* eslint-disable-next-line @next/next/no-img-element -- capa remota, sem cota /_next/image */}
-        <img src={publicVehiclePhotoSrc(photo)} alt="" width={144} height={108} loading="lazy" decoding="async" className="absolute inset-0 h-full w-full object-cover" onError={(event) => {
-          const image = event.currentTarget;
-          if (image.dataset.fallbackUsed === "1") return;
-          image.dataset.fallbackUsed = "1"; image.src = VEHICLE_PLACEHOLDER;
-        }} />
-      </span>
-      <div className="pointer-events-none min-w-0 flex-1">
-        <h3 className="truncate font-display text-[14px] font-semibold leading-5 text-cream">{vehicle.title}</h3>
-        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-1 text-[12px] leading-4 text-cream/80 tabular-nums">
-          <span>{vehicle.year} · {vehicle.km.toLocaleString("pt-BR")} km ·</span>{" "}
-          <span className="whitespace-nowrap font-display text-[13px] font-bold text-brand-light">{chatVehiclePrice(vehicle)}</span>
-        </p>
-        <VehicleCardWhatsApp variant="chat-compact" vehicleId={vehicle.id} catalog={!vehicle.sold && vehicle.catalog === true} label={label} message={whatsappMessage} value={vehicle.sold ? 0 : vehicle.price} make={vehicle.brand} model={vehicle.model} year={vehicle.year} path={vehicle.href} showOnStockList trackingLabel="chat-card" campaign="chat" />
-      </div>
-      <IconArrowRight className="pointer-events-none h-4 w-4 shrink-0 text-cream/40 max-[419px]:hidden" />
-    </article>
-  );
+function emptyResultFollowups(text: string, userText = ""): string[] {
+  if (!isEmptyResultText(text)) return [];
+  const lower = userText.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const options: string[] = [];
+  const priceMatch = lower.match(/\b(\d{2,3})\s*(?:mil|k)\b/);
+  if (priceMatch) {
+    const num = Number(priceMatch[1]);
+    if (num > 0 && num < 200) {
+      const raised = Math.min(200, Math.round((num + 20) / 10) * 10);
+      options.push(`Carros até ${raised} mil`);
+    }
+  }
+  if (options.length < 3 && !options.includes("Carros até 80 mil")) {
+    options.push("Carros até 80 mil");
+  }
+  if (options.length < 3) {
+    options.push("Ver estoque disponível");
+  }
+  return [...new Set(options)].slice(0, 3);
 }
 
+
+function ChatCardsSkeleton() {
+  return (
+    <div className="space-y-2" aria-hidden="true">
+      {[0, 1].map((key) => (
+        <div
+          key={key}
+          className="flex animate-pulse items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-2.5"
+        >
+          <span className="aspect-[4/3] w-[96px] shrink-0 rounded-xl bg-white/[0.07]" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <span className="block h-3.5 w-3/4 rounded bg-white/[0.08]" />
+            <span className="block h-3 w-1/2 rounded bg-white/[0.06]" />
+            <span className="block h-4 w-1/3 rounded bg-white/[0.08]" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 function ChatResearchDetails({ research }: {
   research: import("@/lib/chat-research-data").ChatResearch;
@@ -424,90 +361,47 @@ function ChatResearchDetails({ research }: {
 function ChatText({
   text,
   vehicles = [],
-  stockHref = null,
   leadCreated = false,
-  showWhatsApp = true,
+  isStreaming = false,
   followups = [],
   onFollowup,
   onVehicleClick,
-  onStockExplore,
-  vehicleContext,
-  handoff,
   research,
-  userText,
-  contextCards = [],
 }: {
   text: string;
-  userText?: string | null;
-  contextCards?: ChatVehicleCard[];
   vehicles?: ChatVehicleCard[];
-  stockHref?: string | null;
   leadCreated?: boolean;
-  showWhatsApp?: boolean;
+  isStreaming?: boolean;
   followups?: string[];
   onFollowup?: (text: string) => void;
   onVehicleClick?: (vehicle: ChatVehicleCard) => void;
-  onStockExplore?: () => void;
-  vehicleContext?: ChatVehicleContext | null;
-  handoff?: ChatHandoffContext;
   research?: import("@/lib/chat-research-data").ChatResearch;
 }) {
   const source =
     vehicles.length > 0 ? polishChatReplyWithCards(text, vehicles) : text;
   const visible = displayChatText(source);
-  const ctaVehicle = resolveChatWhatsAppVehicle(
-    vehicleContext && !(vehicles.length === 1 && ["photos", "video"].includes(chatReplyCtaIntent(text, userText ?? "") ?? ""))
-      ? {
-          id: vehicleContext.id,
-          label: vehicleContext.label,
-          brand: vehicleContext.brand,
-          model: vehicleContext.model,
-          version: vehicleContext.version,
-          year: vehicleContext.year,
-          price: vehicleContext.price,
-          path: vehicleContext.path,
-          category: vehicleContext.category,
-          sold: vehicleContext.sold,
-          catalog: chatVehicleCatalogFlag(vehicleContext),
-        }
-      : null,
-    vehicles,
+  const split =
+    vehicles.length > 0 || isStreaming
+      ? splitReplyForVehicleCards(visible, vehicles)
+      : {
+          introText: visible,
+          closingText: "",
+          explanationsById: {},
+          streamingCarBlocks: false,
+        };
+  const hasUnifiedCards =
+    vehicles.length > 0 && Object.keys(split.explanationsById).length > 0;
+  const closingText = formatChatClosingText(
+    split.closingText,
+    hasUnifiedCards && followups.length > 0,
   );
-  const cta = showWhatsApp
-    ? chatWhatsAppCta(text, ctaVehicle, {
-        force: vehicles.length > 0,
-        userText: userText ?? "",
-        contextVehicle:
-          vehicles.length === 0 && contextCards.length === 1
-            ? resolveChatWhatsAppVehicle(null, contextCards)
-            : null,
-        handoff: {
-          vehicles:
-            vehicles.length > 0
-              ? vehicles.map((vehicle) => ({
-                  id: vehicle.id,
-                  brand: vehicle.brand,
-                  model: vehicle.model,
-                  version: vehicle.version,
-                  year: vehicle.year,
-                  label: vehicle.title,
-                  category: vehicle.category,
-                  href: vehicle.href,
-                  transmission: vehicle.transmission,
-                  price: vehicle.sold ? null : vehicle.price,
-                  sold: vehicle.sold,
-                  catalog: vehicle.catalog,
-                }))
-              : handoff?.vehicles,
-          priceLimit: handoff?.priceLimit,
-          transmission: handoff?.transmission,
-        },
-      })
-    : null;
+  const closingHasMarkdown =
+    /^•\s+/m.test(closingText) ||
+    /\[[^\]]+\]\([^)]+\)|\*\*/.test(closingText);
 
   return (
     <>
-      {visible ? <ChatBubbleBody text={visible} /> : null}
+      {split.introText ? <ChatBubbleBody text={split.introText} /> : null}
       {research ? <ChatResearchDetails research={research} /> : null}
       {leadCreated ? (
         <div
@@ -521,47 +415,38 @@ function ChatText({
           Contato registrado. A equipe continua com você no WhatsApp.
         </div>
       ) : null}
+      {split.streamingCarBlocks && vehicles.length === 0 ? (
+        <ChatCardsSkeleton />
+      ) : null}
       {vehicles.length > 0 ? (
-        <div className="space-y-1.5">
+        <div className="space-y-3">
           {vehicles.map((vehicle) => (
-            <ChatVehicleMini
+            <UnifiedChatVehicleCard
               key={vehicle.id}
               vehicle={vehicle}
+              explanation={hasUnifiedCards ? split.explanationsById[vehicle.id] : null}
               onVehicleClick={onVehicleClick}
-              handoff={handoff}
             />
           ))}
         </div>
       ) : null}
-      {stockHref ? (
-        <Link
-          href={stockHref}
-          prefetch={false}
-          onClick={onStockExplore}
-          className="group flex min-h-11 items-center justify-between gap-2 rounded-xl border border-white/20 px-4 text-[13px] font-semibold text-cream transition hover:border-white/20 hover:bg-white/[0.03] touch-manipulation"
-        >
-          {chatStockExploreLabel(stockHref)}
-          <IconArrowRight className="h-4 w-4 shrink-0 text-cream/80 transition group-hover:translate-x-0.5 group-hover:text-cream" />
-        </Link>
-      ) : null}
-      {cta ? (
-        <ChatWhatsAppButton
-          href={cta.href}
-          label={cta.label}
-          benefit={cta.benefit}
-          trackingLabel={cta.trackingLabel}
-          vehicle={cta.vehicle !== undefined ? cta.vehicle : ctaVehicle}
-          vehicles={cta.vehicles}
-        />
+      {closingText ? (
+        closingHasMarkdown ? (
+          <ChatBubbleBody text={closingText} />
+        ) : (
+          <p className="px-0.5 text-[12.5px] leading-[1.45] text-cream/68 lg:text-[13px]">
+            {closingText}
+          </p>
+        )
       ) : null}
       {followups.length > 0 && onFollowup ? (
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="flex flex-wrap gap-1.5 pt-1">
           {followups.map((item) => (
             <button
               key={item}
               type="button"
               onClick={() => onFollowup(item)}
-              className="min-h-11 rounded-full border border-white/20 px-4 text-[13px] font-medium text-cream/90 transition hover:border-white/25 hover:bg-white/[0.04] hover:text-cream active:bg-white/[0.06] touch-manipulation"
+              className="min-h-9 rounded-full border border-white/15 bg-white/[0.035] px-3.5 text-[12.5px] font-medium text-cream/90 transition hover:border-brand/50 hover:bg-brand/10 hover:text-cream active:bg-brand/15 touch-manipulation"
             >
               {item}
             </button>
@@ -842,6 +727,13 @@ export function SiteChat() {
   function scrollToLatest(smooth = false) {
     const node = listRef.current;
     if (!node) return;
+    // Na tela inicial (sem conversa iniciada), mantém o topo do hero visível.
+    if (messagesRef.current.length <= 1) {
+      programmaticUntilRef.current = performance.now() + 120;
+      node.scrollTo({ top: 0, behavior: "instant" });
+      lastTopRef.current = 0;
+      return;
+    }
     const animate =
       smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     programmaticUntilRef.current = performance.now() + (animate ? 500 : 120);
@@ -997,6 +889,7 @@ export function SiteChat() {
       reply?: string;
       vehicles?: unknown;
       stockHref?: unknown;
+      hasAutomaticInStock?: unknown;
       leadCreated?: unknown;
       research?: unknown;
     },
@@ -1036,6 +929,9 @@ export function SiteChat() {
       content: data.reply?.trim() || CHAT_FALLBACK_REPLY,
       vehicles,
       stockHref,
+      ...(typeof data.hasAutomaticInStock === "boolean"
+        ? { hasAutomaticInStock: data.hasAutomaticInStock }
+        : {}),
       leadCreated,
       research: readChatResearch(data.research),
     };
@@ -1188,12 +1084,27 @@ export function SiteChat() {
 
   const started = messages.length > 1;
   const sessionHints = chatSessionHints(messages);
-  const lastChatCards = [...messages]
+  const latestAssistantMessage = [...messages]
     .reverse()
-    .find(
-      (message) =>
-        message.role === "assistant" && (message.vehicles?.length ?? 0) > 0,
-    )?.vehicles;
+    .find((message) => message.role === "assistant");
+  const latestUserMessage = [...messages]
+    .reverse()
+    .find((message) => message.role === "user");
+  const latestIsEmptyResult = Boolean(
+    started &&
+      latestAssistantMessage &&
+      (latestAssistantMessage.vehicles?.length ?? 0) === 0 &&
+      isEmptyResultText(latestAssistantMessage.content),
+  );
+  // Não reutiliza cards antigos quando a última busca não encontrou veículo.
+  const lastChatCards = latestIsEmptyResult
+    ? undefined
+    : [...messages]
+        .reverse()
+        .find(
+          (message) =>
+            message.role === "assistant" && (message.vehicles?.length ?? 0) > 0,
+        )?.vehicles;
   const pageCatalogContext = vehicleContext
     ? {
         ...vehicleContext,
@@ -1201,34 +1112,92 @@ export function SiteChat() {
       }
     : null;
   const headerLeadVehicle = resolveChatWhatsAppVehicle(
-    pageCatalogContext,
+    pageCatalogContext &&
+      !(
+        (latestAssistantMessage?.vehicles?.length ?? 0) === 1 &&
+        ["photos", "video"].includes(
+          chatReplyCtaIntent(
+            latestAssistantMessage?.content ?? "",
+            latestUserMessage?.content ?? "",
+          ) ?? "",
+        )
+      )
+      ? pageCatalogContext
+      : null,
     lastChatCards ?? [],
   );
-  const headerLeadVehicles =
-    !headerLeadVehicle && !vehicleContext?.sold ? lastChatCards : undefined;
-  const headerWhatsAppHref = whatsappUrl(
-    chatHeaderWhatsAppMessage({
-      cards: lastChatCards,
-      pageMessage: vehicleContext ? pageWhatsAppMessage(vehicleContext) : null,
-      priceLimit: sessionHints.priceLimit,
-      transmission: sessionHints.transmission,
-    }),
-    {
-      campaign: "chat",
-      content: whatsappContentFromVehicle({
-        id: lastChatCards?.[0]?.id ?? vehicleContext?.id,
-        path: lastChatCards?.[0]?.href ?? vehicleContext?.path,
+  const contextualCta =
+    started && latestAssistantMessage
+      ? chatWhatsAppCta(latestAssistantMessage.content, headerLeadVehicle, {
+          force:
+            latestIsEmptyResult ||
+            Boolean(vehicleContext?.sold) ||
+            ["finance", "trade", "visit", "photos", "video"].includes(
+              chatReplyCtaIntent(
+                latestAssistantMessage.content,
+                latestUserMessage?.content ?? "",
+              ) ?? "",
+            ),
+          userText: latestUserMessage?.content ?? "",
+          contextVehicle:
+            (latestAssistantMessage.vehicles?.length ?? 0) === 0 &&
+            (lastChatCards?.length ?? 0) === 1
+              ? resolveChatWhatsAppVehicle(null, lastChatCards ?? [])
+              : null,
+          handoff: {
+            vehicles: lastChatCards,
+            priceLimit: sessionHints.priceLimit,
+            transmission: sessionHints.transmission,
+          },
+        })
+      : null;
+  const primaryLeadVehicle =
+    contextualCta?.vehicle !== undefined
+      ? contextualCta.vehicle
+      : headerLeadVehicle;
+  const primaryLeadVehicles =
+    contextualCta?.vehicles ??
+    (!primaryLeadVehicle &&
+    contextualCta?.vehicle !== null &&
+    !vehicleContext?.sold &&
+    !latestIsEmptyResult
+      ? lastChatCards
+      : undefined);
+  const primaryWhatsAppTracking = contextualCta?.trackingLabel ?? "chat";
+  const headerWhatsAppHref =
+    contextualCta?.href ??
+    whatsappUrl(
+      chatHeaderWhatsAppMessage({
+        cards: lastChatCards,
+        pageMessage: vehicleContext ? pageWhatsAppMessage(vehicleContext) : null,
+        priceLimit: sessionHints.priceLimit,
+        transmission: sessionHints.transmission,
       }),
-      car: headerLeadVehicle
-        ? {
-            id: headerLeadVehicle.id,
-            path: headerLeadVehicle.path,
-            brand: headerLeadVehicle.brand,
-            model: headerLeadVehicle.model || headerLeadVehicle.label,
-          }
-        : undefined,
-    },
-  );
+      {
+        campaign: "chat",
+        content: whatsappContentFromVehicle({
+          id: lastChatCards?.[0]?.id ?? vehicleContext?.id,
+          path: lastChatCards?.[0]?.href ?? vehicleContext?.path,
+        }),
+        car: headerLeadVehicle
+          ? {
+              id: headerLeadVehicle.id,
+              path: headerLeadVehicle.path,
+              brand: headerLeadVehicle.brand,
+              model: headerLeadVehicle.model || headerLeadVehicle.label,
+            }
+          : undefined,
+      },
+    );
+  const currentStockHref =
+    latestAssistantMessage?.stockHref &&
+    latestAssistantMessage.stockHref.startsWith("/estoque")
+      ? latestAssistantMessage.stockHref
+      : "/estoque";
+  const currentStockTitle =
+    currentStockHref !== "/estoque"
+      ? chatStockExploreLabel(currentStockHref)
+      : "Ver estoque";
   const showSuggestions = !started && !pending;
   const canSend = !pending && !sendingRef.current && draft.trim().length >= 2;
   const lastIsAssistant = messages[messages.length - 1]?.role === "assistant";
@@ -1260,65 +1229,64 @@ export function SiteChat() {
       }`}
     >
       {open ? (
+        <style>{`
+          @media (min-width: 1024px) {
+            .site-chat.is-open {
+              width: min(35rem, calc(100vw - 3rem));
+            }
+            .site-chat.is-open .site-chat-panel {
+              height: min(780px, calc(100svh - 2.25rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
+            }
+          }
+        `}</style>
+      ) : null}
+      {open ? (
         <section
           role="dialog"
           aria-labelledby="site-chat-title"
           aria-modal={mobileDialog || undefined}
-          className="site-chat-panel pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-[20px] border border-white/20 bg-asphalt shadow-[0_32px_80px_-16px_rgba(0,0,0,0.85),0_0_0_1px_rgba(0,0,0,0.5)]"
+          className="site-chat-panel pointer-events-auto flex min-h-0 w-full flex-col overflow-hidden rounded-[22px] border border-white/[0.11] bg-asphalt shadow-[0_32px_90px_-16px_rgba(0,0,0,0.88),0_0_0_1px_rgba(255,255,255,0.04)]"
           aria-busy={pending}
         >
-          <header role="presentation" className="relative shrink-0 border-b border-white/20 bg-asphalt">
+          <header role="presentation" className="relative shrink-0 border-b border-white/[0.08] bg-asphalt/95 backdrop-blur-sm">
             <div
-              className="absolute inset-x-0 top-0 h-0.5 bg-brand-gradient"
+              className="absolute inset-x-0 top-0 h-[2px] bg-brand-gradient"
               aria-hidden="true"
             />
-            <div className="flex items-center gap-2.5 py-2 pl-3.5 pr-1.5 sm:pl-4 sm:pr-2">
+            <div className="flex items-center gap-2.5 py-2.5 pl-3.5 pr-2 sm:pl-4 sm:pr-2.5">
               <ChatLogo />
               <div className="min-w-0 flex-1">
                 <p
                   id="site-chat-title"
-                  className="truncate font-display text-[15px] font-semibold leading-5 tracking-[-0.01em] text-cream"
+                  className="truncate font-display text-[15px] font-semibold leading-5 tracking-[-0.015em] text-cream"
                 >
                   {ASSISTANT_NAME}
                 </p>
                 <p
-                  className="mt-0.5 truncate text-xs leading-4 text-cream/80"
+                  className="mt-0.5 truncate text-[11.5px] leading-4 text-cream/65"
                   title="Assistente virtual"
                 >
                   Assistente virtual
                 </p>
               </div>
-              <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
-                <ChatVehicleLeadWrapper vehicle={headerLeadVehicle} vehicles={headerLeadVehicles}>
-                  <a
-                    href={headerWhatsAppHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    {...whatsappPreconnectHandlers(headerWhatsAppHref)}
-                    onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))}
-                    className="relative flex h-10 w-10 items-center justify-center rounded-full before:absolute before:-inset-0.5 before:content-[''] bg-[#25D366]/[0.12] text-[#25D366] ring-1 ring-inset ring-[#25D366]/25 transition hover:bg-[#25D366]/20 active:bg-[#25D366]/25 touch-manipulation"
-                    aria-label="Falar com um vendedor no WhatsApp"
-                  >
-                    <IconWhatsApp className="h-5 w-5" />
-                  </a>
-                </ChatVehicleLeadWrapper>
-                {started ? <button type="button" onClick={resetConversation} disabled={pending} aria-label="Nova conversa" title="Nova conversa" className="relative flex h-10 w-10 items-center justify-center rounded-full text-cream/80 transition hover:bg-white/[0.08] before:absolute before:-inset-0.5 before:content-['']"><IconRefresh className="h-4 w-4" /></button> : null}
+              <div className="flex shrink-0 items-center gap-1">
+                {started ? <button type="button" onClick={resetConversation} disabled={pending} aria-label="Nova conversa" title="Nova conversa" className="relative flex h-9 w-9 items-center justify-center rounded-full text-cream/70 transition hover:bg-white/[0.08] hover:text-cream before:absolute before:-inset-1 before:content-['']"><IconRefresh className="h-4 w-4" /></button> : null}
                 <button
                   type="button"
                   onClick={closeChat}
-                  className="relative flex h-10 w-10 items-center justify-center rounded-full before:absolute before:-inset-0.5 before:content-[''] text-cream/80 transition hover:bg-white/[0.08] hover:text-cream active:bg-white/[0.12] touch-manipulation"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full before:absolute before:-inset-1 before:content-[''] text-cream/70 transition hover:bg-white/[0.08] hover:text-cream active:bg-white/[0.12] touch-manipulation"
                   aria-label="Fechar chat"
                 >
-                  <IconClose className="h-5 w-5" />
+                  <IconClose className="h-[18px] w-[18px]" />
                 </button>
               </div>
             </div>
 
             {vehicleContext ? (
-              <div className="flex items-center gap-3 border-t border-white/20 py-2 pl-4 pr-2.5">
+              <div className="flex items-center gap-3 border-t border-white/[0.07] bg-white/[0.02] py-2 pl-4 pr-2.5">
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-1.5 truncate text-[13px] font-medium leading-5 text-cream">
-                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${vehicleContext.sold ? "bg-cream/70" : "bg-brand"}`} aria-hidden="true" />
+                  <p className="flex items-center gap-1.5 truncate text-[12.5px] font-medium leading-5 text-cream/95">
+                    <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${vehicleContext.sold ? "bg-cream/60" : "bg-brand"}`} aria-hidden="true" />
                     {vehicleContext.sold ? "Vendido · " : ""}
                     {vehicleContext.label}
                     {vehicleContext.year ? ` ${vehicleContext.year}` : ""}
@@ -1335,10 +1303,10 @@ export function SiteChat() {
                       "suggestion",
                     )
                   }
-                  className={`relative inline-flex h-8 shrink-0 items-center rounded-full px-3 text-[12px] before:absolute before:-inset-y-1.5 before:content-[''] font-semibold transition disabled:opacity-50 touch-manipulation ${
+                  className={`relative inline-flex h-7 shrink-0 items-center rounded-full px-3 text-[11.5px] before:absolute before:-inset-y-2 before:content-[''] font-semibold transition disabled:opacity-50 touch-manipulation ${
                     vehicleContext.sold
-                      ? "bg-white/10 text-cream/80 ring-1 ring-inset ring-white/25 hover:bg-white/15"
-                      : "bg-white/[0.07] text-cream ring-1 ring-inset ring-white/25 hover:bg-white/[0.12]"
+                      ? "bg-white/[0.08] text-cream/80 ring-1 ring-inset ring-white/[0.15] hover:bg-white/[0.14]"
+                      : "bg-brand/15 text-brand-light ring-1 ring-inset ring-brand/35 hover:bg-brand/25"
                   }`}
                 >
                   {vehicleContext.sold
@@ -1350,12 +1318,23 @@ export function SiteChat() {
           </header>
 
           <div className="relative flex min-h-0 flex-1">
+          {visitOpen ? (
+            <ChatVisitPanel
+              initialVehicle={
+                vehicleContext && !vehicleContext.sold
+                  ? [vehicleContext.label, vehicleContext.year].filter(Boolean).join(" ")
+                  : lastChatCards?.[0]?.title
+              }
+              funnel={vehicleContext && !vehicleContext.sold ? chatFunnelRef() : undefined}
+              onClose={() => setVisitOpen(false)}
+            />
+          ) : (
           <div
             tabIndex={-1}
             role="region"
             aria-label="Conversa"
             ref={listRef}
-            className="site-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-4"
+            className="site-chat-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain px-3.5 py-4 lg:px-5 lg:py-5"
             onWheel={(event) => { if (event.deltaY < 0) programmaticUntilRef.current = 0; }}
             onTouchStart={() => { programmaticUntilRef.current = 0; }}
             onScroll={(event) => {
@@ -1372,59 +1351,60 @@ export function SiteChat() {
             <div ref={contentRef} className="space-y-4">
             {messages.map((message, index) => {
               const latest = index === messages.length - 1;
+              if (index === 0 && message.content === OPENING.content && started) {
+                return null;
+              }
+              const userPrompt =
+                messages
+                  .slice(0, index)
+                  .reverse()
+                  .find((item) => item.role === "user")?.content ?? "";
               return message.role === "user" ? (
                 <div
                   key={`user-${index}`}
                   className="flex justify-end pl-10"
                   data-chat-latest={latest ? "1" : undefined}
                 >
-                  <p className="whitespace-pre-wrap rounded-[18px] rounded-tr-md bg-brand/90 ring-0 px-4 py-2.5 text-[14px] leading-[1.5] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.14)] [overflow-wrap:anywhere]">
+                  <p
+                    data-chat-user-bubble=""
+                    className="whitespace-pre-wrap rounded-[18px] rounded-tr-md bg-brand px-4 py-2.5 text-[14px] leading-[1.48] text-white shadow-[0_8px_20px_-12px_rgba(232,24,28,0.85),inset_0_1px_0_rgba(255,255,255,0.16)] [overflow-wrap:anywhere] lg:text-[14.5px]"
+                  >
                     {message.content}
                   </p>
                 </div>
               ) : (
                 <AssistantRow key={`assistant-${index}`} latest={latest} enter={index >= enterFromRef.current}>
                   {index === 0 && message.content === OPENING.content ? (
-                    started ? (
-                      <p className="text-[13px] leading-[1.5] text-cream/80">
+                    <div className="relative overflow-hidden rounded-2xl border border-white/[0.1] bg-gradient-to-br from-brand/[0.18] via-white/[0.04] to-transparent p-4 lg:p-5">
+                      <div
+                        className="pointer-events-none absolute -right-12 -top-12 h-32 w-32 rounded-full bg-brand/25 blur-3xl"
+                        aria-hidden="true"
+                      />
+                      <h2 className="relative font-display text-[21px] font-semibold leading-[1.15] tracking-[-0.025em] text-cream max-[359px]:text-[19px] lg:text-[24px]">
+                        Vamos encontrar o seu próximo veículo.
+                      </h2>
+                      <p className="relative mt-2 max-w-[38ch] text-[13.5px] leading-[1.48] text-cream/78 lg:text-[14px]">
                         {OPENING.content}
                       </p>
-                    ) : (
-                      <div className="rounded-2xl border border-white/20 bg-white/[0.04] p-3">
-                        <p className="text-xs font-semibold uppercase tracking-[0.13em] text-[#ff7378]">
-                          Ajuda para escolher
-                        </p>
-                        <h2 className="mt-1.5 font-display text-[18px] font-semibold leading-[1.2] tracking-[-0.025em] text-cream">
-                          Vamos encontrar o seu próximo veículo.
-                        </h2>
-                        <p className="mt-2 text-[13px] leading-[1.5] text-cream/80">
-                          {OPENING.content}
-                        </p>
-                      </div>
-                    )
+                    </div>
                   ) : (
                     <ChatText
                       text={message.content}
                       vehicles={message.vehicles}
-                      stockHref={message.stockHref}
                       leadCreated={message.leadCreated}
                       research={message.research}
-                      showWhatsApp={!latest || !pending}
-                      userText={
-                        messages
-                          .slice(0, index)
-                          .reverse()
-                          .find((item) => item.role === "user")?.content ?? ""
+                      isStreaming={latest && pending}
+                      followups={
+                        latest && !pending
+                          ? (message.vehicles?.length ?? 0) === 0
+                            ? emptyResultFollowups(message.content, userPrompt)
+                            : chatRefinementFollowups(
+                                userPrompt,
+                                message.vehicles ?? [],
+                                message.hasAutomaticInStock,
+                              )
+                          : []
                       }
-                      contextCards={
-                        messages
-                          .slice(0, index)
-                          .reverse()
-                          .find((item) => item.role === "assistant" && (item.vehicles?.length ?? 0) > 0)
-                          ?.vehicles ?? []
-                      }
-                      vehicleContext={vehicleContext}
-                      followups={[]}
                       onFollowup={(item) => void send(item, "followup")}
                       onVehicleClick={(vehicle) => {
                         trackChatEvent("ChatVehicleClick", {
@@ -1434,15 +1414,6 @@ export function SiteChat() {
                           message_count: messageCountRef.current,
                         });
                       }}
-                      onStockExplore={() => {
-                        trackChatEvent("ChatStockExplore", {
-                          source: sourceRef.current,
-                          intent: lastIntentRef.current,
-                          result_count: message.vehicles?.length ?? 0,
-                          message_count: messageCountRef.current,
-                        });
-                      }}
-                      handoff={sessionHints}
                     />
                   )}
                 </AssistantRow>
@@ -1459,12 +1430,9 @@ export function SiteChat() {
               </AssistantRow>
             ) : null}
             {showSuggestions ? (
-              <div className="!mt-4">
-                <p className="mb-2 px-1 text-xs font-semibold uppercase tracking-[0.12em] text-cream/80">
-                  Por onde você quer começar?
-                </p>
-                <ul className="grid grid-cols-2 gap-2">
-                  {activeSuggestions.map((suggestion, index) => (
+              <div className="space-y-3 pt-0.5">
+                <ul className="space-y-1.5">
+                  {activeSuggestions.map((suggestion) => (
                     <li key={suggestion}>
                       <button
                         type="button"
@@ -1475,41 +1443,72 @@ export function SiteChat() {
                             "suggestion",
                           )
                         }
-                        className="group flex h-full min-h-[64px] w-full flex-col items-start justify-between gap-2 rounded-xl border border-white/20 bg-white/[0.04] p-3 text-left text-[13px] leading-snug text-cream/90 transition hover:border-white/20 hover:bg-white/[0.05] hover:text-cream active:bg-white/[0.06] touch-manipulation"
+                        className="group flex min-h-[46px] w-full items-center gap-3 rounded-2xl border border-white/[0.1] bg-white/[0.035] px-3.5 py-2.5 text-left text-[13.5px] font-medium leading-snug text-cream/92 transition hover:border-brand/45 hover:bg-white/[0.07] hover:text-cream active:bg-white/[0.09] max-[359px]:min-h-[44px] max-[359px]:gap-2.5 max-[359px]:px-3 max-[359px]:text-[13px] lg:text-[14px] touch-manipulation"
                       >
-                        <span className="text-cream/50" aria-hidden="true">
-                          <SuggestionIcon text={suggestion} index={index} />
+                        <span
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/[0.07] text-cream/85 transition group-hover:bg-brand/20 group-hover:text-brand-light"
+                          aria-hidden="true"
+                        >
+                          <SuggestionIcon text={suggestion} />
                         </span>
-                        <span>{suggestion}</span>
+                        <span className="min-w-0 flex-1">{suggestion}</span>
+                        <IconArrowRight className="h-4 w-4 shrink-0 text-cream/35 transition group-hover:translate-x-0.5 group-hover:text-brand-light" />
                       </button>
                     </li>
                   ))}
                 </ul>
+
+                {!vehicleContext && !isVehiclePage ? (
+                  <div>
+                    <p className="mb-2 px-0.5 font-display text-[11px] font-semibold uppercase tracking-[0.1em] text-cream/50">
+                      Outras opções
+                    </p>
+                    <ul className="grid grid-cols-2 gap-1.5">
+                      {SECONDARY_SUGGESTIONS.map((suggestion) => (
+                        <li key={suggestion}>
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => void send(suggestion, "suggestion")}
+                            className="group flex h-full min-h-[44px] w-full items-center gap-2 rounded-xl border border-white/[0.08] bg-white/[0.02] px-2.5 py-2 text-left text-[12px] font-medium leading-snug text-cream/82 transition hover:border-white/[0.2] hover:bg-white/[0.06] hover:text-cream active:bg-white/[0.09] max-[359px]:px-2 max-[359px]:text-[11.5px] lg:text-[12.5px] touch-manipulation"
+                          >
+                            <span className="shrink-0 text-cream/60 transition group-hover:text-brand-light" aria-hidden="true">
+                              <SuggestionIcon text={suggestion} />
+                            </span>
+                            <span className="min-w-0">{suggestion}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
               </div>
             ) : null}
             </div>
           </div>
+          )}
 
           <p role="status" aria-live="polite" className="sr-only">
             {chatLiveAnnouncement(messages, pending)}
           </p>
-          {showLatest ? <button type="button" data-chat-scroll-latest="" aria-label="Ver última resposta" title="Ver última resposta" className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-asphalt/90 text-cream shadow-lg backdrop-blur transition hover:border-brand hover:bg-brand active:scale-95 touch-manipulation animate-[fadeIn_.15s_ease_both] motion-reduce:animate-none" onClick={() => {
+          {showLatest && !visitOpen ? <button type="button" data-chat-scroll-latest="" aria-label="Ver última resposta" title="Ver última resposta" className="absolute bottom-3 right-3 z-10 flex h-10 w-10 items-center justify-center rounded-full border border-white/20 bg-asphalt/90 text-cream shadow-lg backdrop-blur transition hover:border-brand hover:bg-brand active:scale-95 touch-manipulation animate-[fadeIn_.15s_ease_both] motion-reduce:animate-none" onClick={() => {
             followScrollRef.current = true; userScrolledUpRef.current = false; setShowLatest(false); scrollToLatest(true); listRef.current?.focus({ preventScroll: true });
           }}><svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button> : null}
           </div>
-          {visitOpen ? <ChatVisitPanel initialVehicle={vehicleContext && !vehicleContext.sold ? [vehicleContext.label, vehicleContext.year].filter(Boolean).join(" ") : lastChatCards?.[0]?.title} funnel={vehicleContext && !vehicleContext.sold ? chatFunnelRef() : undefined} onClose={() => setVisitOpen(false)} /> : null}
-          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 gap-2 overflow-x-auto px-3 pb-1.5 pt-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <div role="toolbar" aria-label="Ações rápidas" data-chat-quick-actions="" className="flex shrink-0 items-center justify-between gap-1.5 overflow-x-auto border-t border-white/[0.08] bg-asphalt/95 px-2.5 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden max-[359px]:gap-1 max-[359px]:px-1.5 lg:justify-start lg:gap-2">
             <button type="button" aria-pressed={visitOpen} aria-expanded={visitOpen} aria-controls="chat-visit-panel" onClick={() => setVisitOpen(!visitOpen)} className={`${QUICK_ACTION_CLASS} ${visitOpen ? "border-brand/60 bg-brand/15 text-cream" : ""}`}>Marcar visita</button>
-            <ChatVehicleLeadWrapper vehicle={headerLeadVehicle} vehicles={headerLeadVehicles}>
-              <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))} className={QUICK_ACTION_CLASS}><IconWhatsApp className="h-4 w-4 text-[#25D366]" />Falar no WhatsApp</a>
-            </ChatVehicleLeadWrapper>
-            <Link href="/estoque" prefetch={false} onClick={() => trackChatEvent("ChatStockExplore", { source: sourceRef.current, intent: lastIntentRef.current, message_count: messageCountRef.current })} className={QUICK_ACTION_CLASS}>Ver estoque<IconArrowRight className="h-4 w-4" /></Link>
+            {!visitOpen && !failure ? (
+              <ChatVehicleLeadWrapper vehicle={primaryLeadVehicle} vehicles={primaryLeadVehicles}>
+                <a href={headerWhatsAppHref} target="_blank" rel="noopener noreferrer" {...whatsappPreconnectHandlers(headerWhatsAppHref)} onClick={() => trackWhatsAppClick(primaryWhatsAppTracking, chatFunnelRef(primaryLeadVehicle))} className={PRIMARY_WA_ACTION_CLASS}><IconWhatsApp className="h-3.5 w-3.5 shrink-0 text-[#25D366] max-[359px]:h-3 max-[359px]:w-3" />Falar no WhatsApp</a>
+              </ChatVehicleLeadWrapper>
+            ) : null}
+            <Link href={currentStockHref} title={currentStockTitle} prefetch={false} onClick={() => trackChatEvent("ChatStockExplore", { source: sourceRef.current, intent: lastIntentRef.current, result_count: lastChatCards?.length ?? 0, message_count: messageCountRef.current })} className={QUICK_ACTION_CLASS}>Ver estoque<IconArrowRight className="h-3 w-3 shrink-0 text-cream/55 max-[359px]:hidden" /></Link>
             {vehicleContext && started ? activeSuggestions.slice(0, 2).map(suggestion => <button key={suggestion} type="button" disabled={pending} onClick={() => void send(resolveSuggestionPrompt(suggestion, vehicleContext), "suggestion")} className={QUICK_ACTION_CLASS}>{suggestion}</button>) : null}
           </div>
           {failure ? (
             <div
               role="alert"
-              className="mx-3 mb-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl border border-white/20 bg-white/[0.05] px-4 py-3 text-[12px] leading-5 text-cream/85"
+              className="mx-3 mb-2 max-h-40 shrink-0 overflow-y-auto rounded-2xl border border-white/[0.12] bg-white/[0.045] px-3.5 py-2.5 text-[12px] leading-5 text-cream/85"
             >
               <p>{failure}</p>
               <div className="mt-1 flex flex-wrap gap-x-4">
@@ -1530,25 +1529,27 @@ export function SiteChat() {
                 >
                   Rever mensagem
                 </button>
-                <ChatVehicleLeadWrapper vehicle={headerLeadVehicle} vehicles={headerLeadVehicles}>
-                  <a
-                    href={headerWhatsAppHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    {...whatsappPreconnectHandlers(headerWhatsAppHref)}
-                    onClick={() => trackWhatsAppClick("chat", chatFunnelRef(headerLeadVehicle))}
-                    className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#25D366]"
-                  >
-                    <IconWhatsApp className="h-4 w-4" />
-                    Falar no WhatsApp
-                  </a>
-                </ChatVehicleLeadWrapper>
+                {!visitOpen ? (
+                  <ChatVehicleLeadWrapper vehicle={primaryLeadVehicle} vehicles={primaryLeadVehicles}>
+                    <a
+                      href={headerWhatsAppHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      {...whatsappPreconnectHandlers(headerWhatsAppHref)}
+                      onClick={() => trackWhatsAppClick(primaryWhatsAppTracking, chatFunnelRef(primaryLeadVehicle))}
+                      className="inline-flex min-h-11 items-center gap-1.5 font-semibold text-[#25D366]"
+                    >
+                      <IconWhatsApp className="h-4 w-4" />
+                      Falar no WhatsApp
+                    </a>
+                  </ChatVehicleLeadWrapper>
+                ) : null}
               </div>
             </div>
           ) : null}
           <form
             data-chat-composer=""
-            className="shrink-0 border-t border-white/20 bg-asphalt px-3 pb-1 pt-2"
+            className="shrink-0 bg-asphalt px-3 pb-1 pt-1"
             onSubmit={(event) => {
               event.preventDefault();
               void send(draft);
@@ -1557,7 +1558,7 @@ export function SiteChat() {
             <label htmlFor="site-chat-input" className="sr-only">
               Mensagem
             </label>
-            <div className="flex items-end gap-2 rounded-2xl border border-white/20 bg-white/[0.05] p-1.5 pl-4 transition focus-within:border-brand/50 focus-within:shadow-[0_0_0_3px_rgba(232,24,28,0.15)]">
+            <div className="flex items-end gap-2 rounded-2xl border border-white/[0.12] bg-white/[0.045] p-1.5 pl-3.5 transition focus-within:border-brand/55 focus-within:bg-white/[0.06] focus-within:shadow-[0_0_0_3px_rgba(232,24,28,0.14)]">
               <textarea
                 ref={inputRef}
                 id="site-chat-input"
@@ -1617,7 +1618,7 @@ export function SiteChat() {
               </button>
               )}
             </div>
-            <div data-chat-footer="" className="flex h-7 items-center justify-between gap-2 px-1 text-xs text-cream/80">
+            <div data-chat-footer="" className="flex h-6 items-center justify-between gap-2 px-1 text-[11px] text-cream/55">
               <p>Respostas automáticas · confirme no WhatsApp</p>
             </div>
           </form>

@@ -115,7 +115,7 @@ test("filtro automático vazio não cai no estoque inteiro — waitlist + simila
   const autos = filterStockByTransmission([hb20], "Tem automático?");
   assert.equal(autos.length, 0);
   const reply = emptyFilterReply("Tem automático até 40 mil?", [hb20, onix]);
-  assert.match(reply ?? "", /não tem anúncio agora/i);
+  assert.match(reply ?? "", /no estoque agora/i);
   assert.match(reply ?? "", /WhatsApp|wa\.me/);
   assert.match(decodeURIComponent(reply ?? ""), /automático até R\$\s*40\.000/i);
   assert.doesNotMatch(reply ?? "", /·\s*R\$/);

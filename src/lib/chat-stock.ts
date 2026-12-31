@@ -960,9 +960,122 @@ export function formatFocusedConsumptionReply(vehicle: ChatVehicleRecord) {
   return `Para ${subject}, a faixa típica de catálogo fica ${gas} na cidade. ${MEASURED_DISCLAIMER}`;
 }
 
+const ACCESSORY_CATEGORY_PREFIX_RE =
+  /^(?:conforto(?:\s+e\s+conveni[eê]ncia)?|seguran[cç]a|tecnologia|facilidades?|outros?(?:\s+opcionais|\s+itens)?|exterior|interior|multim[ií]dia|performance|desempenho|est[eé]tica|visual|som(?:\s+e\s+multim[ií]dia)?|conveni[eê]ncia|conectividade|ilumina[cç][aã]o|acabamento|bancos?|c[aâ]mbio(?:\s+e\s+dire[cç][aã]o)?|dire[cç][aã]o|itens?\s+de\s+s[eé]rie|opcionais?|equipamentos?|destaques?|extras?|geral|acess[oó]rios?)\s*:\s*/i;
+
+const GENERIC_STORE_ACCESSORY_RE =
+  /^(?:aceita(?:mos)?\s+troca|troca\s+com\s+troco|financia(?:mos|mento)|em\s+at[eé]\s+\d+x|pronta\s+entrega|consulte\s+condi[cç][oõ]es|aceita\s+carta\s+de\s+cr[eé]dito|cons[oó]rcio|pego\s+seu\s+usado|laudo\s+cautelar|ipva\s+pago|licenciado|documenta[cç][aã]o\s+em\s+dia|garantia(?:\s+de\s+f[aá]brica|\s+da\s+loja)?|revisad[oa](?:\s+em\s+concession[aá]ria)?|[uú]nic[oa]\s+don[oa]|manual\s+e\s+chave\s+reserva|chave\s+reserva|todo\s+revisado|impec[aá]vel|extra|nov[oa]|super\s+conservad[oa]|sem\s+detalhes|estado\s+de\s+zero|periciad[oa])$/i;
+
+const PROSE_FORBIDDEN_ACCESSORY_RE =
+  /parcelas?\b|r\$|entrada\s+de|\b\d+\s*(?:cv|cavalos?)\b|\b\d+\s*marchas?\b/i;
+
+const ACCESSORY_TOKEN_CASING: Readonly<Record<string, string>> = {
+  abs: "ABS",
+  ebd: "EBD",
+  esp: "ESP",
+  esc: "ESC",
+  asr: "ASR",
+  tcs: "TCS",
+  isofix: "ISOFIX",
+  gps: "GPS",
+  led: "LED",
+  drl: "DRL",
+  cvt: "CVT",
+  usb: "USB",
+  bluetooth: "Bluetooth",
+  apple: "Apple",
+  carplay: "CarPlay",
+  android: "Android",
+  auto: "Auto",
+  "4x4": "4x4",
+  awd: "AWD",
+  fwd: "FWD",
+  rwd: "RWD",
+  tft: "TFT",
+  hd: "HD",
+  hdmi: "HDMI",
+  "wi-fi": "Wi-Fi",
+  wifi: "Wi-Fi",
+  nfc: "NFC",
+  tpms: "TPMS",
+  hud: "HUD",
+  acc: "ACC",
+  aeb: "AEB",
+  lka: "LKA",
+  bsm: "BSM",
+  hsa: "HSA",
+  hdc: "HDC",
+  hhc: "HHC",
+  "am/fm": "AM/FM",
+  mp3: "MP3",
+  dvd: "DVD",
+  cd: "CD",
+  keyless: "Keyless",
+  "start/stop": "Start/Stop",
+  mylink: "MyLink",
+  uconnect: "Uconnect",
+  sync: "SYNC",
+  media: "Media",
+  nav: "Nav",
+};
+
+/** Remove prefixos crus de categoria ("Conforto:", "Segurança:", etc.) do início do opcional. */
+export function stripAccessoryCategoryPrefix(value: string): string {
+  let clean = value.replace(/\s+/g, " ").trim();
+  while (ACCESSORY_CATEGORY_PREFIX_RE.test(clean)) {
+    clean = clean.replace(ACCESSORY_CATEGORY_PREFIX_RE, "").trim();
+  }
+  return clean;
+}
+
+/** Formata o nome de um acessório para fluir bem no meio de uma frase em português. */
+export function formatAccessoryForProse(value: string): string {
+  const clean = stripAccessoryCategoryPrefix(value);
+  if (!clean) return "";
+  const words = clean.split(/\s+/);
+  return words
+    .map((word, index) => {
+      const match = word.match(/^([("'[\]]*)(.*?)([)"'[\],.;:]*)$/);
+      if (!match) return word;
+      const [, leading = "", core = "", trailing = ""] = match;
+      const lower = core.toLowerCase();
+      const mapped = ACCESSORY_TOKEN_CASING[lower];
+      if (mapped) return `${leading}${mapped}${trailing}`;
+      if (index === 0) {
+        if (/^[A-Z0-9/]{2,}$/.test(core)) return `${leading}${core}${trailing}`;
+        if (/^[A-ZÀ-Ú][a-zà-ú-]+$/.test(core)) {
+          return `${leading}${core.charAt(0).toLowerCase()}${core.slice(1)}${trailing}`;
+        }
+      }
+      return `${leading}${core}${trailing}`;
+    })
+    .join(" ");
+}
+
+/** Limpa, filtra itens de loja e deduplica acessórios para uso em prosa corrida. */
+export function cleanChatAccessoriesForProse(items: string[], limit = 2): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const stripped = stripAccessoryCategoryPrefix(raw);
+    if (!stripped || stripped.length < 2 || stripped.length >= 55) continue;
+    if (/^(?:nas? |nos? |dianteiros? |traseiros? |completo$|completa$|com |e )/i.test(stripped)) continue;
+    if (GENERIC_STORE_ACCESSORY_RE.test(stripped)) continue;
+    if (PROSE_FORBIDDEN_ACCESSORY_RE.test(stripped)) continue;
+    const key = normalize(stripped);
+    if (!key || seen.has(key)) continue;
+    const formatted = formatAccessoryForProse(stripped);
+    if (!formatted) continue;
+    seen.add(key);
+    out.push(formatted);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /** Descarta fragmentos de importação; preserva rótulos completos sem despejar descrições longas. */
 export function normalizeChatAccessories(items: string[]) {
-  return [...new Set(items.map(value => value.replace(/\s+/g, " ").trim())
+  return [...new Set(items.map(value => stripAccessoryCategoryPrefix(value))
     .filter(value => value.length >= 2 && !/^(?:nas? |nos? |dianteiros? |traseiros? |completo$|completa$|com |e )/i.test(value))
     .map(value => value.replace(/\s+(?:com função|com funcao|com sistema|nas? \d|nos? \d).*$/i, "")))];
 }
@@ -1076,7 +1189,7 @@ export function chatUnitName(vehicle: ChatVehicleRecord, stock: ChatVehicleRecor
 
 /** Item longo da ficha vira rótulo curto: "Câmbio borboleta (Paddle Shift) atrás…" → "Câmbio borboleta". */
 function shortAccessory(value: string) {
-  const base = value.split(/\s*[(,;:]/)[0]!.trim();
+  const base = stripAccessoryCategoryPrefix(value).split(/\s*[(,;:]/)[0]!.trim();
   if (base.length <= 28) return base;
   const words = base.split(/\s+/);
   let out = "";
@@ -1442,7 +1555,7 @@ const FICHA_GROUPS: Array<[string, RegExp]> = [
 
 /** Rótulo curto e legível de um item da ficha para o resumo (sem cortar no meio da ideia). */
 function fichaSummaryLabel(item: string) {
-  let short = item.split(/\s*[(;:]/)[0]!.replace(/\s+/g, " ").trim();
+  let short = stripAccessoryCategoryPrefix(item).split(/\s*[(;:]/)[0]!.replace(/\s+/g, " ").trim();
   if (short.length > 50) {
     // Item longo: fica o núcleo antes do "com …" ("Freios ABS com distribuição…" → "Freios ABS").
     const core = short.split(/\s+com\s+/i)[0]!.split(",")[0]!.trim();
@@ -3314,7 +3427,7 @@ export function findMotoAlternatives(
   }
 
   const listing = picks.map(formatVehicleLine).join("\n");
-  const whatsappCta = `Se preferir, o consultor anota e te avisa no WhatsApp assim que entrar uma opção exatamente como você procura: ${waitlistUrl}`;
+  const whatsappCta = `Se quiser ver alternativas parecidas, fale no WhatsApp: ${waitlistUrl}`;
   const question = picks.length === 1 ? "Quer conhecer melhor essa moto?" : "Qual dessas motos você quer conhecer melhor?";
 
   const reply = `${intro}\n\n${listing}\n\n${whatsappCta}\n\n${question}`;
@@ -3528,7 +3641,7 @@ export function emptyFilterReply(
     const offer = noneTurbo && liters == null ? " Separei os mais fortes que temos." : " Separei as opções mais próximas da Garagem.";
     return `${head}${similar.length ? offer : ""}`;
   }
-  const wait = `Se quiser, o consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`;
+  const wait = `Se quiser consultar novidades ou encomenda, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`;
   // "Tem moto automática?": as Biz são semiautomáticas (sem embreagem) — dizer isso, não "não tem anúncio".
   if (resolveChatCategory(mensagem) === "moto" && parseTransmissionFilter(mensagem) === "automatico" && !singleMentionedModelPool(stock, mensagem)) {
     const semi = stock.filter((vehicle) => vehicle.category === "moto" && /semi/.test(normalize(vehicle.transmission ?? "")));
@@ -3557,9 +3670,9 @@ export function emptyFilterReply(
       : `${label} não temos agora. ${wait}`;
   }
   if (similar.length === 0) {
-    return `Nessa combinação${recorte} ainda não tem anúncio agora. ${wait}`;
+    return `Não encontrei veículo com essa combinação${recorte} no estoque agora. ${wait}`;
   }
-  return `Nessa combinação${recorte} ainda não tem anúncio agora. Na mesma ideia, olha o que tem no estoque. ${wait}`;
+  return `Não encontrei exatamente essa combinação${recorte} agora, mas separei opções próximas que temos. ${wait}`;
 }
 
 /**
@@ -3583,7 +3696,7 @@ export function budgetFallbackReply(
     const picks = closest.slice(0, 3);
     const cheapest = closest[0]!;
     return {
-      reply: `Moto até ${formatChatPrice(limit)} não temos agora; a mais próxima é ${talkName(cheapest).labeled} ${cheapest.yearModel} (${formatChatPrice(cheapest.price)}). Separei alternativas na mesma faixa para você conhecer, ou se preferir o consultor te avisa no WhatsApp assim que chegar uma no seu valor: ${chatWaitlistWhatsAppUrl(mensagem)}`,
+      reply: `Moto até ${formatChatPrice(limit)} não temos agora; a mais próxima é ${talkName(cheapest).labeled} ${cheapest.yearModel} (${formatChatPrice(cheapest.price)}). Separei alternativas na mesma faixa para você conhecer, ou fale com a gente no WhatsApp para consultar novidades: ${chatWaitlistWhatsAppUrl(mensagem)}`,
       vehicles: picks,
     };
   }
@@ -3651,7 +3764,7 @@ export function enrichMissingModelReply(
   if (similar.length === 0) {
     if (!/whatsapp|wa\.me/i.test(reply)) {
       return {
-        reply: `${reply.trim()} O consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`,
+        reply: `${reply.trim()} Se quiser ver opções parecidas, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`,
         vehicles: [],
       };
     }
@@ -3663,7 +3776,7 @@ export function enrichMissingModelReply(
   if (alreadyLists) return { reply, vehicles: similar };
   const wait = /whatsapp|wa\.me/i.test(reply)
     ? reply
-    : `${reply.trim()} O consultor anota e te avisa no WhatsApp quando chegar: ${chatWaitlistWhatsAppUrl(mensagem)}`;
+    : `${reply.trim()} Se quiser ver opções parecidas, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(mensagem)}`;
   return { reply: wait, vehicles: similar };
 }
 
@@ -3905,7 +4018,7 @@ export function formatTransmissionCompareReply(
   if (autos.length === 0 && manuals.length === 0) {
     return (
       emptyFilterReply(mensagem, stock) ??
-      `Agora não tenho automático nem manual nessa recorte. O consultor anota e te avisa no WhatsApp quando chegar: ${CHAT_WHATSAPP_URL}`
+      `Agora não tenho automático nem manual nesse recorte. Se quiser ver alternativas, fale no WhatsApp: ${CHAT_WHATSAPP_URL}`
     );
   }
 

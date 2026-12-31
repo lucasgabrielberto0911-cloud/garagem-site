@@ -264,7 +264,7 @@ test("ainda tem civic? fora do estoque vira waitlist, não inventa", async () =>
     generate: blockedGenerate(),
   });
   assert.equal(result.meta?.policy, "waitlist");
-  assert.match(textoVisivelChat(result.reply), /não está na lista atual/i);
+  assert.match(textoVisivelChat(result.reply), /não está no estoque agora/i);
   assert.match(decodeURIComponent(result.reply), /civic/i);
   assert.doesNotMatch(textoVisivelChat(result.reply), /Compass/);
 });
@@ -289,7 +289,7 @@ test("tem civic? fora do estoque não chama Gemini", async () => {
     generate: blockedGenerate(),
   });
   assert.equal(seeksMissingNamedModel("tem civic?", [hb20, onix]), true);
-  assert.match(textoVisivelChat(result.reply), /não está na lista atual/i);
+  assert.match(textoVisivelChat(result.reply), /não está no estoque agora/i);
   assert.match(textoVisivelChat(result.reply), /wa\.me/);
 });
 
@@ -728,7 +728,7 @@ test("automático forte até 109 mil ranqueia 2.0 acima de 1.0 e 1.6", async () 
     },
   });
   assert.equal(cheap.vehicles[0]?.id, hb10.id);
-  assert.match(textoVisivelChat(cheap.reply), /mais em conta/);
+  assert.match(textoVisivelChat(cheap.reply), /menor valor|mais em conta/i);
   assert.doesNotMatch(textoVisivelChat(cheap.reply), /mais fortes/);
 });
 
@@ -949,7 +949,8 @@ test("segunda mensagem herda automático e teto e Nova conversa limpa", async ()
     generate: blockedGenerate(),
   });
   assert.match(textoVisivelChat(fewerKm.reply), /Corolla/);
-  assert.match(textoVisivelChat(fewerKm.reply), /70(?: mil|\.000) km/);
+  assert.match(textoVisivelChat(fewerKm.reply), /menos rodado|rodado menos/i);
+  assert.equal(fewerKm.vehicles[0]?.km, 70000);
   assert.doesNotMatch(textoVisivelChat(fewerKm.reply), /HB20|Gol|Creta/);
   assert.doesNotMatch(textoVisivelChat(fewerKm.reply), /wa\.me|whatsapp/i);
   assert.ok(

@@ -47,48 +47,50 @@ async function ask(dialog: Locator, question: string) {
 
 async function formatAcceptance(answer: Locator, expected: number) {
   const cards = answer.locator("[data-chat-vehicle]");
-  const blocks = answer.locator("[data-chat-car-block]");
+  // Garante unificação: nenhum bloco duplicado separado dos cards.
   await expect(cards).toHaveCount(expected);
-  await expect(blocks).toHaveCount(expected);
+  await expect(answer.locator("[data-chat-car-block]")).toHaveCount(0);
   const firstSentences: string[] = [];
   for (let i = 0; i < expected; i++) {
-    const link = blocks.nth(i).locator('a[href^="/estoque/"]');
+    const card = cards.nth(i);
+    const link = card.locator('a[href^="/estoque/"]');
     await expect(link).toHaveCount(1);
-    const name = (await link.innerText()).trim();
-    expect(name.length).toBeGreaterThan(0);
-    expect(name.length).toBeLessThanOrEqual(40);
-    await expect(link).toHaveAttribute("href", (await cards.nth(i).locator('a[href^="/estoque/"]').getAttribute("href"))!);
-    const prose = await blocks.nth(i).locator("[data-chat-car-prose]").innerText();
+    const title = (await card.locator("h3").innerText()).trim();
+    expect(title.length).toBeGreaterThan(0);
+    expect(title.length).toBeLessThanOrEqual(40);
+    const prose = await card.locator("[data-chat-car-prose]").innerText();
     expect(prose.length).toBeGreaterThanOrEqual(25);
-    expect(prose.length).toBeLessThanOrEqual(260);
+    expect(prose.length).toBeLessThanOrEqual(230);
     expect(prose.split(/[.!?]\s/).length).toBeLessThanOrEqual(2);
-    expect(prose).not.toMatch(/R\$|•|—|vale conhecer|equilibrando|\bcom\s+com\b|SUV com|n[aã]o (tem|possui|vem com) ar-condicionado/i);
-    firstSentences.push(prose.split(/[.!?]\s/)[0]!);
-    const id = await cards.nth(i).getAttribute("data-chat-vehicle");
+    expect(prose).not.toMatch(/R\$|•|—|vale conhecer|equilibrando|\bcom\s+com\b|SUV com|n[aã]o (tem|possui|vem com) ar-condicionado|desta trio/i);
+    const id = await card.getAttribute("data-chat-vehicle");
     const unit = stock.find(v => v.id === id);
+    if (unit) {
+      expect(prose).not.toContain(unit.km.toLocaleString("pt-BR") + " km");
+      expect(prose).not.toMatch(new RegExp(`\\b${unit.yearModel}\\b`));
+    }
+    firstSentences.push(prose.split(/[.!?]\s/)[0]!);
     const spec = unit && findVehicleSpec(unit);
     if (spec && (/\b1[.,]0\b/.test(spec.motor) || specMaxCv(spec) < 90)) expect(prose).not.toMatch(/\b\d{2,3}\s*cv\b|cavalos|pot[eê]ncia/i);
-    expect(await link.evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/Sora/i);
+    expect(await card.locator("h3").evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/Sora/i);
   }
   expect(firstSentences[0]).not.toBe(firstSentences[1]);
   expect(firstSentences[0]!.split(/\s+/).slice(0, 2).join(" ")).not.toBe(firstSentences[1]!.split(/\s+/).slice(0, 2).join(" "));
-  const stockLink = answer.locator('a[href^="/estoque"]').filter({ hasText: /^Ver (todos|o estoque)/ });
-  if (await stockLink.count()) {
-    const href = await stockLink.first().getAttribute("href");
-    const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
-    if (cap) {
-      for (const card of await cards.all()) {
-        const id = await card.getAttribute("data-chat-vehicle");
-        const unit = stock.find(v => v.id === id);
-        expect(unit!.price).toBeLessThanOrEqual(Number(cap));
-      }
+  const stockLink = answer.page().locator('[data-chat-quick-actions] a[href^="/estoque"]');
+  await expect(stockLink).toHaveCount(1);
+  const href = await stockLink.first().getAttribute("href");
+  const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
+  if (cap) {
+    for (const card of await cards.all()) {
+      const id = await card.getAttribute("data-chat-vehicle");
+      const unit = stock.find(v => v.id === id);
+      expect(unit!.price).toBeLessThanOrEqual(Number(cap));
     }
   }
   await expect(answer).not.toContainText(/Linhares|simulador|simula[cç][aã]o|parcel|taxa|juros|entrada m[ií]nima|cidade de|faixa de|abaixo de R\$/i);
   const intro = answer.locator("p").first();
   await expect(intro).not.toContainText(/^Separei \d|^Temos (duas|tr[eê]s) [oó]timas/i);
-  expect(await intro.evaluate((el) => !!(el.compareDocumentPosition(el.closest('[data-chat-latest]')!.querySelector('[data-chat-car-block]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-  expect(await blocks.last().evaluate(el => !!(el.compareDocumentPosition(el.closest('[data-chat-latest]')!.querySelector('[data-chat-vehicle]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  expect(await intro.evaluate((el) => !!(el.compareDocumentPosition(el.closest('[data-chat-latest]')!.querySelector('[data-chat-vehicle]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 }
 
 async function layoutAcceptance(page: Page, dialog: Locator) {
@@ -97,6 +99,9 @@ async function layoutAcceptance(page: Page, dialog: Locator) {
   await expect(toolbar.getByRole("button", { name: "Marcar visita", exact: true })).toHaveCount(1);
   const actions = await toolbar.locator("button, a").allTextContents();
   expect(actions).toEqual(["Marcar visita", "Falar no WhatsApp", "Ver estoque"]);
+  // Garante 1 único contato de WhatsApp no header/cards/resposta (só na barra rápida).
+  await expect(dialog.locator('header a[href*="wa.me"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-chat-vehicle] a[href*="wa.me"]')).toHaveCount(0);
   const scroll = dialog.locator(".site-chat-scroll");
   const form = dialog.locator("form[data-chat-composer]");
   const t = (await toolbar.boundingBox())!;
@@ -114,8 +119,9 @@ async function layoutAcceptance(page: Page, dialog: Locator) {
   expect(await dialog.evaluate(el => getComputedStyle(el).backgroundColor)).toBe("rgb(13, 13, 15)");
   expect(await dialog.innerHTML()).not.toMatch(/#101013|#141417/);
   await expect(dialog.locator('[class*="bg-brand-gradient"]')).toHaveCount(1);
-  const user = dialog.locator(".bg-brand\\/90").first();
+  const user = dialog.locator("[data-chat-user-bubble]").first();
   expect(await user.evaluate(el => getComputedStyle(el).backgroundColor)).toContain(brandChannels);
+  expect(await user.evaluate(el => getComputedStyle(el).color)).toBe("rgb(255, 255, 255)");
   await dialog.locator("textarea").fill("teste");
   const send = dialog.getByRole("button", { name: "Enviar", exact: true });
   // Remover o ponteiro antes de medir a cor base.
@@ -123,15 +129,12 @@ async function layoutAcceptance(page: Page, dialog: Locator) {
   await expect.poll(() => send.evaluate(el => getComputedStyle(el).backgroundColor)).toBe(`rgb(${brandChannels})`);
   await dialog.locator("textarea").fill("");
   for (const card of await dialog.locator('[data-chat-latest="1"] [data-chat-vehicle]').all()) {
-    expect((await card.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.width < 360 ? 112 : 96);
+    expect((await card.boundingBox())!.height).toBeLessThanOrEqual(page.viewportSize()!.width < 360 ? 240 : 210);
     const thumb = (await card.locator("img").boundingBox())!;
-    expect(thumb.width).toBeGreaterThanOrEqual(56);
-    expect(thumb.width).toBeLessThanOrEqual(76);
-    await expect(card.locator("p")).toContainText(/\b(19|20)\d{2} · [\d.]+ km · R\$\s[\d.]+/);
-    const interest = card.getByRole("link", { name: /^Tenho interesse/ });
-    await expect(interest).toHaveCount(1);
-    expect((await interest.boundingBox())!.height).toBeLessThanOrEqual(40);
-    expect(await interest.evaluate(el => parseFloat(getComputedStyle(el, "::before").top))).toBeLessThanOrEqual(-6);
+    expect(thumb.width).toBeGreaterThanOrEqual(72);
+    expect(thumb.width).toBeLessThanOrEqual(120);
+    await expect(card.locator("p").first()).toContainText(/\b(19|20)\d{2} · [\d.]+ km/);
+    await expect(card).toContainText(/R\$\s[\d.]+/);
     await expect(card.locator("span.rounded-md")).toHaveCount(0);
     expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
     expect(await card.locator("h3").evaluate(el => getComputedStyle(el).fontFamily)).toMatch(/Sora/i);
@@ -188,12 +191,12 @@ test.describe("assistente: critérios C da especificação", () => {
     await expect(whatsapp).toHaveAttribute("href", /^https:\/\/wa\.me\//);
     await expect(whatsapp).toHaveAttribute("target", "_blank");
     await expect(whatsapp).toHaveAttribute("rel", /noopener/);
-    await expect(toolbar.getByRole("link", { name: "Ver estoque" })).toHaveAttribute("href", "/estoque");
+    await expect(toolbar.getByRole("link", { name: "Ver estoque" })).toHaveAttribute("href", /^\/estoque(?:\?.*)?$/);
     await page.evaluate(() => document.body.dataset.chatKeyboard = "");
     await expect(toolbar).toBeHidden();
     await page.evaluate(() => delete document.body.dataset.chatKeyboard);
-    const href = (await answer.locator("[data-chat-car-block] a").first().getAttribute("href"))!;
-    await answer.locator("[data-chat-car-block] a").first().click();
+    const href = (await answer.locator('[data-chat-vehicle] a[href^="/estoque/"]').first().getAttribute("href"))!;
+    await answer.locator('[data-chat-vehicle] a[href^="/estoque/"]').first().click();
     await expect(page).toHaveURL(new RegExp(href + "$"));
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   });
@@ -208,15 +211,16 @@ test.describe("assistente: critérios C da especificação", () => {
     await page.evaluate(() => localStorage.setItem("garagem_consent", "accepted"));
     const answer = await ask(dialog, cases[0]!);
     const card = answer.locator("[data-chat-vehicle]").first();
-    const id = (await card.getAttribute("data-chat-vehicle"))!;
+    const toolbar = dialog.locator("[data-chat-quick-actions]");
     const popup = context.waitForEvent("page");
-    const interest = card.getByRole("link", { name: /^Tenho interesse/ });
-    await expect(interest).toHaveAttribute("href", /^https:\/\/wa\.me\//);
-    await expect(interest).toHaveAttribute("target", "_blank");
-    await interest.click();
+    const whatsapp = toolbar.getByRole("link", { name: "Falar no WhatsApp" });
+    await expect(whatsapp).toHaveAttribute("href", /^https:\/\/wa\.me\//);
+    await expect(whatsapp).toHaveAttribute("target", "_blank");
+    await whatsapp.click();
     await (await popup).close();
     const events = await page.evaluate(() => (window as unknown as { __chatMetaEvents: unknown[][] }).__chatMetaEvents);
-    for (const name of ["AddToCart", "Lead"]) expect(events.some(args => args[1] === name && (args[2] as { content_type?: string; content_ids?: string[] })?.content_type === "vehicle" && (args[2] as { content_ids?: string[] }).content_ids?.includes(id))).toBe(true);
+    const shownIds = await answer.locator("[data-chat-vehicle]").evaluateAll(els => els.map(el => el.getAttribute("data-chat-vehicle")!));
+    for (const name of ["AddToCart", "Lead"]) expect(events.some(args => args[1] === name && (args[2] as { content_type?: string; content_ids?: string[] })?.content_type === "vehicle" && shownIds.every(id => (args[2] as { content_ids?: string[] }).content_ids?.includes(id)))).toBe(true);
     const href = (await card.locator('a[href^="/estoque/"]').getAttribute("href"))!;
     await card.locator("img").click({ force: true });
     await expect(page).toHaveURL(new RegExp(href + "$"));
@@ -279,6 +283,36 @@ test.describe("assistente: critérios C da especificação", () => {
     await page.route("**/api/chat", route => route.fulfill({ contentType: "application/json", body: JSON.stringify({ reply: `Este já foi vendido.\n• **[Honda Civic 2015](${vehiclePath(one)})** — O consultor ajuda a encontrar uma unidade parecida.\n${smallResult.reply.split("\n").find(line => line.startsWith("•"))}`, vehicles: [sold, ...smallResult.vehicles] }) }));
     const answer = await ask(dialog, "quero estas unidades");
     await expect(answer.locator(`[data-chat-vehicle="${one.id}"]`)).not.toContainText(/R\$/);
-    await expect(answer.locator("[data-chat-car-block]").last()).not.toContainText(/cv|cavalos|pot[eê]ncia/i);
+    await expect(answer.locator("[data-chat-vehicle]").last()).not.toContainText(/cv|cavalos|pot[eê]ncia/i);
+  });
+
+  test("link da barra rápida respeita o teto de preço explícito", async ({ page }) => {
+    test.skip(live, "Teto controlado usa fixtures isoladas do estoque publicado");
+    const cappedStock: ChatVehicleRecord[] = [
+      ...stock,
+      { ...stock[0]!, id: "ce2ecap0000000000000000001", price: 62900 },
+      { ...stock[1]!, id: "ce2ecap0000000000000000002", price: 69900 },
+    ];
+    const dialog = await openChat(page);
+    await page.route("**/api/chat", async route => {
+      const { mensagem } = route.request().postDataJSON();
+      const result = await runChatTurn({ mensagem, historico: [], stock: cappedStock, readIntent: async () => null, generate: async () => { throw new Error("Local"); } });
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(result) });
+    });
+    const answer = await ask(dialog, "carro até 80 mil");
+    const stockLink = page.locator('[data-chat-quick-actions] a[href^="/estoque"]');
+    await expect(stockLink).toHaveCount(1);
+    const href = await stockLink.first().getAttribute("href");
+    expect(href).toBeTruthy();
+    const cap = new URL(href!, "http://localhost").searchParams.get("maxPrice");
+    expect(cap).toBe("80000");
+    const cards = await answer.locator("[data-chat-vehicle]").all();
+    expect(cards.length).toBeGreaterThan(0);
+    for (const card of cards) {
+      const id = await card.getAttribute("data-chat-vehicle");
+      const unit = cappedStock.find(v => v.id === id);
+      expect(unit).toBeDefined();
+      expect(unit!.price).toBeLessThanOrEqual(Number(cap));
+    }
   });
 });

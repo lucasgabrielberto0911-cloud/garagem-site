@@ -26,12 +26,12 @@ test("chat-replies: respostas de estoque vazio e fallbacks", () => {
   assert.ok(EMPTY_STOCK_REPLIES.zeroKm.includes("seminovos"));
 
   const replySemSimilar = EMPTY_STOCK_REPLIES.missingModel("Civic", "https://wa.me/123", false);
-  assert.ok(replySemSimilar.includes("Civic não está na lista atual"));
-  assert.ok(replySemSimilar.includes("Posso olhar outro na mesma ideia"));
+  assert.ok(replySemSimilar.includes("Civic não está no estoque agora"));
+  assert.ok(replySemSimilar.includes("Posso procurar outro parecido"));
 
   const replyComSimilar = EMPTY_STOCK_REPLIES.missingModel(null, "https://wa.me/123", true);
-  assert.ok(replyComSimilar.includes("Esse modelo não está na lista atual"));
-  assert.ok(replyComSimilar.includes("Separei parecidos"));
+  assert.ok(replyComSimilar.includes("Esse modelo não está no estoque agora"));
+  assert.ok(replyComSimilar.includes("Separei opções próximas"));
 });
 
 test("chat-replies: avisos de veículo vendido nunca mostram preço", () => {
@@ -63,11 +63,11 @@ test("chat-replies: CARD_FORMATTERS formata dados de veículo com precisão", ()
   };
 
   assert.equal(CARD_FORMATTERS.km(v1), "45 mil km");
-  assert.equal(CARD_FORMATTERS.gear(v1), "Auto");
+  assert.equal(CARD_FORMATTERS.gear(v1), "Automático");
   assert.equal(CARD_FORMATTERS.price(v1), formatCurrencyBRL(115000));
   assert.equal(CARD_FORMATTERS.version(v1), "EXL 2.0 Flex");
   assert.equal(CARD_FORMATTERS.label(v1), "Honda Civic EXL 2.0 Flex 2020");
-  assert.equal(CARD_FORMATTERS.meta(v1), "2020 · 45 mil · Auto");
+  assert.equal(CARD_FORMATTERS.meta(v1), "2020 · 45 mil · Automático");
 
   const v2 = {
     km: 8500,

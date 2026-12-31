@@ -3,9 +3,11 @@ import { test } from "node:test";
 import {
   chatCtaIntent,
   chatCtaTopic,
+  chatRefinementFollowups,
   chatSessionHints,
   chatWhatsAppCta,
   displayChatText,
+  formatChatClosingText,
   formatChatHandoffMessage,
   lastShownChatVehicles,
   lastSingleChatVehicleId,
@@ -333,4 +335,168 @@ test("follow-up sem card usa o carro do card anterior só pra parcela/troca/visi
   assert.match(decodeURIComponent(chatWhatsAppCta(reply, null, { userText: "tem mais fotos?" })?.href ?? ""), /queria mais fotos\./);
   // Pergunta geral não vira “Perguntar sobre o HB20S”.
   assert.equal(chatWhatsAppCta(reply, null, { userText: "vocês abrem domingo?", contextVehicle: prev })?.label, "Chamar consultor");
+});
+
+test("resposta de modelo ausente ('não está no estoque agora') mantém lista de espera com o modelo pedido", () => {
+  const reply =
+    "Corolla não está no estoque agora. Separei opções próximas que temos, ou fale com a gente no WhatsApp para consultar novidades: https://wa.me/5527996330706?text=Oi%21%20Procurei%20Corolla%20no%20site";
+  const cta = chatWhatsAppCta(reply, null, {
+    userText: "tem corolla?",
+    handoff: {
+      vehicles: [
+        {
+          id: "civic-1",
+          brand: "Honda",
+          model: "Civic",
+          year: 2020,
+          href: "/estoque/honda-civic-2020",
+        },
+      ],
+    },
+  });
+  assert.equal(cta?.label, "Avisar quando chegar");
+  assert.equal(cta?.vehicle, null);
+  assert.equal(cta?.vehicles, undefined);
+  assert.match(decodeURIComponent(cta?.href ?? ""), /Procurei Corolla/);
+  assert.doesNotMatch(decodeURIComponent(cta?.href ?? ""), /Civic/);
+
+  // 'não temos agora' genérico com alternativas não deve virar lista de espera
+  const altReply =
+    "Moto até R$ 10.000 não temos agora; a mais próxima é Honda Biz 125 2022 (R$ 13.900). Separei alternativas na mesma faixa para você conhecer, ou fale com a gente no WhatsApp para consultar novidades: https://wa.me/5527996330706?text=Oi%21%20Procurei%20moto%20at%C3%A9%2010%20mil";
+  const altCta = chatWhatsAppCta(altReply, null, {
+    userText: "moto ate 10 mil",
+    handoff: {
+      vehicles: [
+        {
+          id: "biz-1",
+          brand: "Honda",
+          model: "Biz 125",
+          year: 2022,
+          price: 13900,
+          href: "/estoque/honda-biz-125-2022",
+        },
+      ],
+      priceLimit: 10000,
+    },
+  });
+  assert.equal(altCta?.label, "Chamar consultor");
+  assert.equal(altCta?.vehicles?.length, 1);
+  assert.match(decodeURIComponent(altCta?.href ?? ""), /Biz 125/);
+});
+
+test("resposta de outro câmbio ('Se preferir outro câmbio... consultar novidades') não registra carro alternativo como lead", () => {
+  const reply =
+    "Não tenho manual nessa faixa com todos os critérios que você pediu agora. Mas tenho automáticos nessa faixa, mantendo os outros filtros:\n\n• HB20 1.0\n\nSe preferir outro câmbio, fale com a gente no WhatsApp para consultar novidades: https://wa.me/5527996330706?text=Oi%21%20Quero%20ser%20avisado%20quando%20chegar%3A%20manual%20at%C3%A9%20R%24%2050.000.\n\nVocê consideraria automáticos?";
+  const hb20 = {
+    id: "hb-1",
+    brand: "Hyundai",
+    model: "HB20",
+    year: 2020,
+    price: 49900,
+    transmission: "Automático",
+    href: "/estoque/hyundai-hb20-2020",
+  };
+  const cta = chatWhatsAppCta(reply, null, {
+    userText: "manual até 50 mil",
+    handoff: {
+      vehicles: [hb20],
+      priceLimit: 50000,
+      transmission: "manual",
+    },
+  });
+  assert.equal(cta?.label, "Avisar quando chegar");
+  assert.equal(cta?.vehicle, null);
+  assert.equal(cta?.vehicles, undefined);
+  assert.match(decodeURIComponent(cta?.href ?? ""), /manual até R\$\s*50\.000/);
+  assert.doesNotMatch(decodeURIComponent(cta?.href ?? ""), /HB20/);
+});
+
+test("respostas reescritas de lista de espera preservam filtro e não registram alternativo como lead", () => {
+  const hb20 = {
+    id: "hb-1",
+    brand: "Hyundai",
+    model: "HB20",
+    year: 2020,
+    price: 49900,
+    transmission: "Automático",
+    href: "/estoque/hyundai-hb20-2020",
+  };
+  const cases = [
+    {
+      name: "novidades ou encomenda (carro manual com apenas HB20 automático)",
+      reply:
+        "Não encontrei exatamente essa combinação (carro manual) agora, mas separei opções próximas que temos. Se quiser consultar novidades ou encomenda, fale no WhatsApp: https://wa.me/5527996330706?text=Oi%21%20Quero%20ser%20avisado%20quando%20chegar%3A%20carro%20manual.",
+      userText: "quero carro manual",
+      expected: /carro manual/,
+    },
+    {
+      name: "ver opções parecidas",
+      reply:
+        "Não temos essa configuração agora. Se quiser ver opções parecidas, fale no WhatsApp: https://wa.me/5527996330706?text=Oi%21%20Quero%20ser%20avisado%20quando%20chegar%3A%20carro%20manual.",
+      userText: "quero carro manual",
+      expected: /carro manual/,
+    },
+    {
+      name: "ver alternativas parecidas (motos)",
+      reply:
+        "Não temos exatamente essa combinação no estoque agora.\n\nSe quiser ver alternativas parecidas, fale no WhatsApp: https://wa.me/5527996330706?text=Oi%21%20Quero%20ser%20avisado%20quando%20chegar%3A%20moto%20manual.",
+      userText: "moto manual",
+      expected: /moto manual/,
+    },
+    {
+      name: "sem automático nem manual nesse recorte",
+      reply:
+        "Agora não tenho automático nem manual nesse recorte. Se quiser ver alternativas, fale no WhatsApp: https://wa.me/5527996330706?text=Oi%21%20Quero%20saber%20sobre%20o%20estoque.",
+      userText: "quero carro manual",
+      expected: /wa\.me/,
+    },
+  ];
+  for (const item of cases) {
+    const cta = chatWhatsAppCta(item.reply, null, {
+      userText: item.userText,
+      handoff: { vehicles: [hb20], transmission: "manual" },
+    });
+    assert.equal(cta?.label, "Avisar quando chegar", item.name);
+    assert.equal(cta?.vehicle, null, item.name);
+    assert.equal(cta?.vehicles, undefined, item.name);
+    assert.match(decodeURIComponent(cta?.href ?? ""), item.expected, item.name);
+    assert.doesNotMatch(decodeURIComponent(cta?.href ?? ""), /HB20/, item.name);
+  }
+});
+
+test("chatRefinementFollowups só mostra 'Só automáticos' com disponibilidade confirmada no estoque", () => {
+  const manualCards = [{ transmission: "Manual" }, { transmission: "Manual" }];
+  assert.ok(chatRefinementFollowups("carros até 60 mil", manualCards, true).includes("Só automáticos"));
+  assert.ok(!chatRefinementFollowups("carros até 60 mil", manualCards, false).includes("Só automáticos"));
+  assert.ok(!chatRefinementFollowups("carros até 60 mil", manualCards, undefined).includes("Só automáticos"));
+  assert.ok(!chatRefinementFollowups("automáticos até 60 mil", manualCards, true).includes("Só automáticos"));
+  assert.ok(!chatRefinementFollowups("carros até 60 mil", [{ transmission: "Automático" }], true).includes("Só automáticos"));
+});
+
+test("formatChatClosingText troca a pergunta incoerente preservando o aviso de consumo", () => {
+  assert.equal(
+    formatChatClosingText("Qual deles você quer conhecer melhor?", true),
+    "Quer refinar a busca?",
+  );
+  assert.equal(
+    formatChatClosingText(
+      "Os números de consumo variam conforme o uso.\n\nQual deles você quer conhecer melhor?",
+      true,
+    ),
+    "Os números de consumo variam conforme o uso.\n\nQuer refinar a busca?",
+  );
+  assert.equal(
+    formatChatClosingText(
+      "Os números de consumo variam conforme o uso.\n\nQual desses você quer conhecer melhor?",
+      true,
+    ),
+    "Os números de consumo variam conforme o uso.\n\nQuer refinar a busca?",
+  );
+  assert.equal(
+    formatChatClosingText(
+      "Os números de consumo variam conforme o uso.\n\nQual deles você quer conhecer melhor?",
+      false,
+    ),
+    "Os números de consumo variam conforme o uso.\n\nQual deles você quer conhecer melhor?",
+  );
 });

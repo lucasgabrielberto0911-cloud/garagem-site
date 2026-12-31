@@ -79,7 +79,7 @@ test("system prompt traz as regras fixas e o WhatsApp oficial sem inventar núme
   assert.match(CHAT_SYSTEM_PROMPT, /eae/);
   assert.match(CHAT_SYSTEM_PROMPT, /um por linha/);
   assert.match(CHAT_SYSTEM_PROMPT, /COMO AJUDAR DE VERDADE/);
-  assert.match(CHAT_SYSTEM_PROMPT, /preço está no card/);
+  assert.match(CHAT_SYSTEM_PROMPT, /já aparecem no card/);
   assert.match(CHAT_SYSTEM_PROMPT, /não pergunte hatch/);
   assert.match(CHAT_SYSTEM_PROMPT, /Não estime km\/l/);
   assert.match(CHAT_SYSTEM_PROMPT, /versão e do ano/);

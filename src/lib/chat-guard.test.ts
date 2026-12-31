@@ -328,7 +328,7 @@ test("filtro vazio oferece waitlist no WhatsApp sem veículos fora da faixa", as
     },
   });
   assert.equal(called, 0);
-  assert.match(result.reply, /não tenho automático até R\$ 40\.000 agora/i);
+  assert.match(result.reply, /não temos automático até R\$ 40\.000 no estoque agora/i);
   assert.match(result.reply, /wa\.me|WhatsApp/i);
   assert.match(decodeURIComponent(result.reply), /automático até R\$\s*40\.000/i);
   assert.deepEqual(result.vehicles, []);

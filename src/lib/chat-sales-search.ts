@@ -121,7 +121,7 @@ export function planChatSalesSearch(
       return {
         policy: initialEmpty ? "waitlist" : "inventory-alternatives",
         picks: alternatives.picks,
-        reply: `${intro} Mas tenho ${kind} ${recorte}, mantendo os outros filtros:\n\n${blocks}${initialEmpty ? `\n\nSe preferir manter o câmbio, o consultor te avisa quando chegar: ${chatWaitlistWhatsAppUrl(scopedMessage)}` : ""}\n\nVocê consideraria ${kind}?`,
+        reply: `${intro} Mas tenho ${kind} ${recorte}, mantendo os outros filtros:\n\n${blocks}${initialEmpty ? `\n\nSe preferir outro câmbio, fale com a gente no WhatsApp para consultar novidades: ${chatWaitlistWhatsAppUrl(scopedMessage)}` : ""}\n\nVocê consideraria ${kind}?`,
       };
     }
   }
@@ -139,7 +139,7 @@ export function planChatSalesSearch(
     }
     return {
       policy: "waitlist", picks: [],
-      reply: `Não tenho ${formatChatWaitlistQuery(scopedMessage)} agora. O consultor pode te avisar quando chegar: ${chatWaitlistWhatsAppUrl(scopedMessage)}\n\nQuer considerar outro câmbio ou ampliar um pouco essa faixa?`,
+      reply: `Não temos ${formatChatWaitlistQuery(scopedMessage)} no estoque agora. Se quiser consultar novidades, fale no WhatsApp: ${chatWaitlistWhatsAppUrl(scopedMessage)}\n\nQuer considerar outro câmbio ou ampliar um pouco essa faixa?`,
     };
   }
 

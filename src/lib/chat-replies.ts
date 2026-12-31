@@ -30,12 +30,12 @@ export const EMPTY_STOCK_REPLIES = {
     `Não consegui concluir sua resposta agora. Um consultor continua com você no WhatsApp: ${CHAT_WHATSAPP_URL}`,
   /** Pergunta sobre modelo específico fora da lista atual. */
   missingModel: (name: string | null, waitUrl: string, hasSimilar: boolean) => {
-    const subject = name ? `${name} não está na lista atual.` : "Esse modelo não está na lista atual.";
-    const wait = `o consultor anota e te avisa no WhatsApp quando chegar: ${waitUrl}`;
+    const subject = name ? `${name} não está no estoque agora.` : "Esse modelo não está no estoque agora.";
+    const wait = `fale com a gente no WhatsApp para consultar novidades: ${waitUrl}`;
     if (!hasSimilar) {
-      return `${subject} Posso olhar outro na mesma ideia, ou ${wait}`;
+      return `${subject} Posso procurar outro parecido ou ${wait}`;
     }
-    return `${subject} Separei parecidos que temos, ou ${wait}`;
+    return `${subject} Separei opções próximas que temos, ou ${wait}`;
   },
   /** Perguntas de disponibilidade ampla ("ainda tem?"). */
   availabilityAsk:
@@ -112,8 +112,9 @@ function formatCardGear(vehicle: CardFormatterVehicle) {
   const raw = vehicle.transmission?.trim();
   if (!raw) return null;
   const folded = fold(raw);
+  if (/semi/.test(folded)) return "Semiautomático";
   if (/cvt/.test(folded) && !/automatic/.test(folded)) return "CVT";
-  if (/automatic|cvt/.test(folded)) return "Auto";
+  if (/automatic|cvt/.test(folded)) return "Automático";
   if (/manual/.test(folded)) return "Manual";
   return raw;
 }

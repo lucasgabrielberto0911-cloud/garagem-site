@@ -318,7 +318,7 @@ Qual perfil te serve?`;
     chatVehicleGear(
       toChatVehicleCard({ ...prisma, transmission: "Automático" }),
     ),
-    "Auto",
+    "Automático",
   );
   assert.deepEqual(chatFollowupsAfterCards(null, cards), [
     "Tem automático?",

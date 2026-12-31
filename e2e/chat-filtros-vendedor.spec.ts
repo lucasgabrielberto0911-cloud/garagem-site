@@ -28,7 +28,7 @@ async function openChat(page: import("@playwright/test").Page) {
   }
 }
 
-test("cada recomendação fecha com WhatsApp, ano e link mesmo sem convite no texto", async ({ page }) => {
+test("contato principal do WhatsApp leva contexto e links dos carros sem duplicar botões", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("garagem_consent", "essential"));
   const vehicles = stock.filter(vehicle => ["hb", "fox"].includes(vehicle.id)).map(toChatVehicleCard);
   await page.route("**/api/chat", route => route.fulfill({
@@ -42,22 +42,22 @@ test("cada recomendação fecha com WhatsApp, ano e link mesmo sem convite no te
   await dialog.getByRole("button", { name: "Enviar", exact: true }).click();
   await expect(dialog).toHaveAttribute("aria-busy", "false");
   const answer = dialog.locator('[data-chat-latest="1"]');
+  // Sem WhatsApp repetido em cada card ou no cabeçalho.
+  await expect(dialog.locator('[data-chat-vehicle] a[href*="wa.me"]')).toHaveCount(0);
+  await expect(dialog.locator('header a[href*="wa.me"]')).toHaveCount(0);
+  await expect(answer.getByRole("link", { name: /Chamar consultor/ })).toHaveCount(0);
+  const mainButton = dialog.locator("[data-chat-quick-actions]").getByRole("link", { name: "Falar no WhatsApp" });
+  await expect(mainButton).toBeVisible();
+  const href = (await mainButton.getAttribute("href"))!;
+  expect(href).toMatch(/^https:\/\/wa\.me\/5527996330706\?/);
+  const finalMessage = new URL(href).searchParams.get("text")!;
   for (const vehicle of vehicles) {
-    const button = answer.locator(`[data-chat-vehicle="${vehicle.id}"]`).getByRole("link", { name: /pelo WhatsApp/ });
-    await expect(button).toBeVisible();
-    const url = new URL((await button.getAttribute("href"))!);
-    expect(url.origin + url.pathname).toBe("https://wa.me/5527996330706");
-    const message = url.searchParams.get("text")!;
-    expect(message).toContain(`${vehicle.brand} ${vehicle.model}`);
-    expect(message).toContain(String(vehicle.year));
-    expect(message).toContain(`https://www.suagaragem.net${vehicle.href}`);
-    expect(message).toMatch(/automático até R\$\s*70\.000/);
-    await expect(button).toHaveCSS("font-family", /Sora/);
+    expect(finalMessage).toContain(`${vehicle.brand} ${vehicle.model}`);
+    expect(finalMessage).toContain(String(vehicle.year));
+    expect(finalMessage).toContain(`https://www.suagaragem.net${vehicle.href}`);
   }
-  const finalButton = answer.getByRole("link", { name: /Chamar consultor/ });
-  await expect(finalButton).toBeVisible();
-  const finalMessage = new URL((await finalButton.getAttribute("href"))!).searchParams.get("text")!;
-  for (const vehicle of vehicles) expect(finalMessage).toContain(`https://www.suagaragem.net${vehicle.href}`);
+  expect(finalMessage).toMatch(/automáticos até R\$\s*70\.000/);
+  await expect(mainButton).toHaveCSS("font-family", /Sora/);
   expect(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
 });
 
@@ -83,7 +83,7 @@ test("vendedor mantém filtros, lembra todos os IDs e oferece continuidade sem r
 
   let answer = await send("Manual de 45 a 50 mil");
   await expect(answer.locator("[data-chat-vehicle]")).toHaveCount(1);
-  await expect(answer.getByRole("link", { name: "Fiat Palio Weekend 2016", exact: true })).toBeVisible();
+  await expect(answer.getByRole("link", { name: /Fiat Palio Weekend.*2016/ })).toBeVisible();
   answer = await send("outro");
   await expect(answer).toContainText("Manual nessa faixa é só esse");
   await expect(answer).toContainText("Mas tenho automáticos nessa faixa");

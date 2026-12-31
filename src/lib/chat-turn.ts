@@ -176,6 +176,7 @@ export type ChatTurnResult = {
   leadCreated: boolean;
   vehicles: ChatVehicleCard[];
   stockHref: string | null;
+  hasAutomaticInStock?: boolean;
   research?: ChatResearch;
   meta?: {
     finishReason?: string | null;
@@ -396,15 +397,21 @@ async function runChatTurnInternal(input: {
       looksLikeMissingModelReply(guarded) &&
       !/whatsapp|wa\.me/i.test(guarded)
     ) {
-      guarded = `${guarded.trim()} Se quiser, o consultor anota e te avisa no WhatsApp: ${CHAT_WHATSAPP_URL}`;
+      guarded = `${guarded.trim()} Se quiser ver alternativas, fale no WhatsApp: ${CHAT_WHATSAPP_URL}`;
     }
     // Estes atalhos já trazem texto conferido da ficha; só recebem a formatação comum.
     if (["opinion", "sold", "media", "media-ask", "seven-seats", "stock-equipment", "similar-to", "stock-color", "diesel", "zero", "budget", "waitlist", "inventory-search"].includes(opts.policy ?? "")) guarded = reply;
     const vehicles = picked.map(toChatVehicleCard);
+    const hasAutomaticInStock = input.stock.some(
+      (vehicle) =>
+        /autom|cvt/i.test(vehicle.transmission ?? "") &&
+        !/semi/i.test(vehicle.transmission ?? ""),
+    );
     const result = formatChatResult({
       reply: guarded,
       leadCreated,
       vehicles,
+      hasAutomaticInStock,
       ...(research && !research.unavailable ? { research } : {}),
       stockHref: allowCards
         ? chatStockExploreHref(scopedMessage, input.stock, vehicles.length)
@@ -422,8 +429,16 @@ async function runChatTurnInternal(input: {
       },
     }, input, picked);
     result.reply = sanitizePower(result.reply, expertPlan?.subject.vehicles.length ? expertPlan.subject.vehicles : picked.length ? picked : activeVehicle ? [activeVehicle] : []);
-    // O convite vem após toda a formatação, inclusive depois de links de WhatsApp.
-    if (!/\?\s*$/u.test(result.reply.trim().replace(/[\p{Extended_Pictographic}\u200d\ufe0f]+$/u, "").trim())) {
+    // O convite só faz sentido quando há carro/opções mostradas; em busca sem resultado
+    // evitamos perguntas soltas como "Qual outro detalhe você quer conhecer?".
+    const isEmptyResult =
+      vehicles.length === 0 &&
+      (looksLikeMissingModelReply(result.reply) ||
+        /n[aã]o (?:encontrei|temos|est[aá] no estoque)|ainda n[aã]o tem|nessa combina[cç][aã]o/i.test(result.reply));
+    if (
+      !isEmptyResult &&
+      !/\?\s*$/u.test(result.reply.trim().replace(/[\p{Extended_Pictographic}\u200d\ufe0f]+$/u, "").trim())
+    ) {
       const convite = "\n\nQual outro detalhe você quer conhecer?";
       result.reply += convite;
       if (streamed) input.onToken?.(convite);

@@ -5,6 +5,7 @@ import { runChatTurn } from "./chat-turn";
 import { scopeChatMessage, formatChatWaitlistQuery, similarAfterEmptyFilter, type ChatVehicleRecord } from "./chat-stock";
 import { parsePriceLimit } from "./chat-prompt";
 import { asksForMoreChatVehicles, parseChatSearchRanges } from "./chat-search-filters";
+import { chatWhatsAppCta } from "./chat-text";
 
 const car = (id: string, model: string, price: number, transmission = "Manual", yearModel = 2016): ChatVehicleRecord => ({
   id, brand: "Fiat", model, price, transmission, yearModel, version: "1.0", engine: "1.0", km: 50000,
@@ -93,11 +94,12 @@ test("sem veículos na faixa não usa fallback acima do teto ou abaixo do piso",
   assert.equal(formatChatWaitlistQuery("manual de 45 a 50 mil"), "manual de R$ 45.000 a R$ 50.000");
 });
 
-test("sem motos informa ausência, sem mostrar carros e com convite final", async () => {
+test("sem motos informa ausência, sem mostrar carros e sem pergunta incoerente", async () => {
   const result = await runChatTurn({ mensagem: "tem moto?", historico: [], stock: stock.filter(v => v.category !== "moto"), generate });
   assert.deepEqual(result.vehicles, []);
-  assert.match(result.reply, /moto.*ainda não tem anúncio/);
-  assert.match(result.reply.trim(), /\?$/);
+  assert.match(result.reply, /moto.*no estoque agora/);
+  assert.doesNotMatch(result.reply, /Qual outro detalhe você quer conhecer\?/i);
+  assert.match(result.reply, /https:\/\/wa\.me\//);
 });
 
 test("convite fecha políticas, comparações e respostas geradas após o polimento", async () => {
@@ -199,4 +201,52 @@ test("busca por moto abaixo do valor disponível ('moto até 10 mil') sugere as 
   assert.ok(result.vehicles.length > 0);
   assert.ok(result.vehicles.every(v => v.category === "moto"));
   assert.match(result.reply, /10\.000/);
+});
+
+test("manual ausente com HB20 automático alternativo não registra HB20 como lead no WhatsApp e preserva filtro", async () => {
+  const onlyAutoInRange = stock.filter(v => v.id === "hb");
+  const result = await runChatTurn({
+    mensagem: "manual de 45 a 50 mil",
+    historico: [],
+    stock: onlyAutoInRange,
+    generate,
+  });
+  assert.equal(result.vehicles.length, 1);
+  assert.equal(result.vehicles[0]?.id, "hb");
+  const cta = chatWhatsAppCta(result.reply, result.vehicles[0] ? {
+    id: result.vehicles[0].id,
+    label: result.vehicles[0].title,
+    brand: result.vehicles[0].brand,
+    model: result.vehicles[0].model,
+    year: result.vehicles[0].year,
+    price: result.vehicles[0].price,
+    path: result.vehicles[0].href,
+  } : null, {
+    userText: "manual de 45 a 50 mil",
+    handoff: {
+      vehicles: result.vehicles,
+      priceLimit: 50000,
+      transmission: "manual",
+    },
+  });
+  assert.equal(cta?.label, "Avisar quando chegar");
+  assert.equal(cta?.vehicle, null);
+  assert.equal(cta?.vehicles, undefined);
+  assert.match(decodeURIComponent(cta?.href ?? ""), /manual de R\$\s*45\.000 a R\$\s*50\.000/);
+  assert.doesNotMatch(decodeURIComponent(cta?.href ?? ""), /HB20/);
+});
+
+test("hasAutomaticInStock reflete estoque real e ignora semiautomático", async () => {
+  const manualOnly = [car("palio", "Palio", 24900, "Manual", 2008)];
+  const semiOnly = [{ ...car("biz", "BIZ 125", 13900, "Semi-automático", 2022), brand: "Honda", category: "moto" as const, engine: "125cc" }];
+  const withAuto = [...manualOnly, car("hb", "HB20", 49900, "Automático", 2020)];
+
+  const rManual = await runChatTurn({ mensagem: "quero um carro", historico: [], stock: manualOnly, generate });
+  assert.equal(rManual.hasAutomaticInStock, false);
+
+  const rSemi = await runChatTurn({ mensagem: "tem moto?", historico: [], stock: semiOnly, generate });
+  assert.equal(rSemi.hasAutomaticInStock, false);
+
+  const rAuto = await runChatTurn({ mensagem: "quero um carro", historico: [], stock: withAuto, generate });
+  assert.equal(rAuto.hasAutomaticInStock, true);
 });

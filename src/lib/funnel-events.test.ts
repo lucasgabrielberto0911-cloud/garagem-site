@@ -568,7 +568,19 @@ test("Favoritos, Comparador e SiteChat usam os helpers de catálogo nos CTAs de 
   assert.match(favorites, /trackVehiclesWhatsAppLead\(ordered,\s*"Favoritos"\)/);
 
   const chat = readFileSync("src/components/site/SiteChat.tsx", "utf8");
-  assert.match(chat, /<ChatWhatsAppButton[\s\S]*vehicle=\{cta\.vehicle !== undefined \? cta\.vehicle : ctaVehicle\}/);
+  assert.match(chat, /<ChatVehicleLeadWrapper vehicle=\{primaryLeadVehicle\} vehicles=\{primaryLeadVehicles\}>/);
+  // CTA de lista de espera / sem veículo (vehicle: null) não deve cair em lastChatCards.
+  assert.match(chat, /contextualCta\?\.vehicle !== null/);
+  // Explicação não casada com card não é renderizada como Markdown bruto em closingText.
+  assert.match(chat, /closingHasMarkdown \? \(\s*<ChatBubbleBody text=\{closingText\} \/>/);
+  // Ajustes de texto e layout pedidos para o assistente.
+  assert.doesNotMatch(chat, /Atendimento rápido/);
+  assert.doesNotMatch(chat, /Picapes disponíveis/);
+  assert.doesNotMatch(chat, /Ver SUVs disponíveis/);
+  assert.match(chat, /data-chat-quick-actions=""[\s\S]*lg:justify-start/);
+  assert.match(chat, /formatChatClosingText\(/);
+  const chatText = readFileSync("src/lib/chat-text.ts", "utf8");
+  assert.match(chatText, /Quer refinar a busca\?/);
 });
 
 test("trackVehicleLeadHit: reservado, vendido ou sem catalog=true nunca mandam content_ids nem AddToCart", () => {
